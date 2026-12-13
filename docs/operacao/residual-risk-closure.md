@@ -2,7 +2,7 @@
 
 > **Referência** · Público: liderança, release e auditoria · Responsável: Plataforma/SRE · Última validação: 2026-08-13.
 
-Este documento transforma as lacunas residuais da rodada técnica em controles
+Este documento associa os riscos residuais a controles
 versionados, comandos verificáveis e bloqueios de release. Ele não substitui
 decisões humanas, DPO/jurídico, contrato com fornecedor, hardware físico, conta
 cloud, DNS, TLS real ou scanners instalados; ele impede que esses pontos sejam
@@ -12,7 +12,7 @@ tratados como "resolvidos" sem evidência.
 
 | Risco residual | Correção implementada no repositório | Verificação | Bloqueio externo restante |
 | --- | --- | --- | --- |
-| Provedor de nuvem, DNS e TLS produtivos | `ops.example.json` agora exige `deployment.provider`, `productionHost`, responsáveis por DNS/TLS, renovação, dimensionamento, reversão e estado de aprovação. | `tools/operational-readiness-check.ps1 -RequireConfig` falha se `ops.local.json` mantiver valores de exemplo ou estado pendente. | Escolha/aprovação real de provedor, domínio, certificado e responsáveis. |
+| Provedor de nuvem, DNS e TLS produtivos | `ops.example.json` exige `deployment.provider`, `productionHost`, responsáveis por DNS/TLS, renovação, dimensionamento, reversão e estado de aprovação. | `tools/operational-readiness-check.ps1 -RequireConfig` falha se `ops.local.json` mantiver valores de exemplo ou estado pendente. | Escolha/aprovação real de provedor, domínio, certificado e responsáveis. |
 | Sizing e capacidade de produção | Template operacional exige base de sizing e status validado; [docs/operacao/finops-capacity.md](finops-capacity.md) define limites e alertas. | `tools/finops-capacity-check.ps1 -FailOnWarnings` e release gate. | Medidas do host/provedor real e decisão de capacidade. |
 | RTO/RPO e restauração real | `ops.example.json` já exige RTO/RPO, cópia externa e data de validação; a restauração local tem teste seguro. | `tools/backup-sqlite-operational.ps1 -RunRestoreSmoke` e `tools/operational-readiness-check.ps1 -RequireConfig`. | Restauração real no ambiente-alvo, destino fora do host e aprovação de RTO/RPO. |
 | Bases legais, DPA e RIPD | Template operacional exige status de base legal, DPA, RIPD, canal do titular e evidência DPO. | `tools/operational-readiness-check.ps1 -RequireConfig` bloqueia status pendente. | Validação jurídica/DPO formal e evidências fora do Git. |
@@ -76,7 +76,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\operational-readiness-check.ps1
 
 ## Estado final desta correção
 
-Todas as lacunas residuais conhecidas agora possuem pelo menos um destes
+Todas as lacunas residuais conhecidas possuem pelo menos um destes
 controles:
 
 - campo obrigatório em `ops.example.json`;

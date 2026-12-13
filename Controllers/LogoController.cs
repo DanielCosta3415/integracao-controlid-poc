@@ -145,7 +145,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 additionalQuery: $"id={id.Value}",
                 cancellationToken: HttpContext.RequestAborted);
             if (!result.Success)
-                return NotFound();
+                return OfficialApiDownloadResponse.AbortIfStarted(Response) ? new EmptyResult() : NotFound();
 
             return new EmptyResult();
         }

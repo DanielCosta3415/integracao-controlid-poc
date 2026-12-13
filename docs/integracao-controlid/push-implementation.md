@@ -14,12 +14,12 @@ O ciclo principal é:
 
 ```text
 Usuário enfileira comando na PoC
-  -> comando fica com status pending
-  -> equipamento chama GET /push
-  -> PoC entrega o payload e marca como delivered
+  -> comando fica com status queued
+  -> equipamento chama GET /push a partir de uma origem vinculada
+  -> PoC reserva o comando e registra delivery_uncertain antes de responder
   -> equipamento executa comando
   -> equipamento chama POST /result
-  -> PoC registra o resultado e marca como completed ou status recebido
+  -> PoC confirma o resultado associado como completed ou failed
 ```
 
 A tela operacional principal é `PushCenter`.
@@ -61,24 +61,27 @@ classDiagram
     class PushCommandWorkflowService {
         +QueueAsync(model)
         +DeliverNextAsync(deviceId)
-        +StoreResultAsync(commandId, status, body, idempotencyKey)
-        +StoreLegacyEventAsync(body, commandId)
+        +StoreResultAsync(commandId, body, deviceId, userId, status, eventId)
+        +StoreLegacyEventAsync(body, eventId, origin)
         +ClearAsync()
         +PurgeOlderThanAsync(cutoffUtc)
     }
     class PushCommandRepository {
         +AddPushCommandAsync(command)
         +ClaimNextPendingCommandForDeliveryAsync(deviceId)
-        +UpdatePushCommandAsync(command)
+        +MarkDeliveryUncertainAsync(id, deviceId)
+        +ConfirmResultAsync(id, deviceId, status, result)
     }
     class PushIdempotencyKeyResolver {
-        +Resolve(request)
+        +TryResolve(request, endpoint, origin, eventId)
     }
     class PushCommandStatuses {
         <<static>>
-        +Pending
-        +Delivered
+        +Queued
+        +Reserved
+        +DeliveryUncertain
         +Completed
+        +Failed
         +Received
     }
     class PushCommandLocal {
@@ -165,8 +168,8 @@ O usuário preenche o formulário da central com:
 `PushCenterController.Queue` valida o `ModelState` e delega o caso de uso para `PushCommandWorkflowService.QueueAsync`, que valida o JSON e cria um `PushCommandLocal` com:
 
 ```text
-Status = pending
-RawJson = Payload
+Status = queued
+RawJson = push-queue:v2
 Payload = Payload
 CreatedAt = DateTime.UtcNow
 CommandId = Guid.NewGuid()
@@ -188,32 +191,31 @@ A PoC também aceita o parâmetro legado:
 GET /push?deviceid=<id-do-equipamento>
 ```
 
-O controller resolve o dispositivo usando `device_id` ou `deviceid` e chama `PushCommandWorkflowService.DeliverNextAsync`, que consulta:
+Configure a associação de IP remoto a dispositivo no servidor, por exemplo:
 
-```csharp
-_pushCommandRepository.GetNextPendingCommandAsync(resolvedDeviceId)
+```json
+{
+  "Push": {
+    "Origins": [
+      { "RemoteIp": "192.0.2.10", "DeviceId": "device-1" }
+    ]
+  }
+}
 ```
 
-A consulta pega o primeiro comando com `Status == "pending"`, ordenado por `CreatedAt`.
+Use um IP distinto por dispositivo e um vínculo único por `DeviceId`. O vínculo
+usa o IP remoto efetivo da conexão; em topologias com proxy, verifique o IP que a
+PoC realmente recebe. Não use apenas a query para identificar o equipamento.
+`device_id` e `deviceid` são opcionais; valores vazios, repetidos ou conflitantes
+geram `400`, e uma alegação diferente do vínculo gera `403`. Sem vínculo único,
+o poll aceito pelos controles de ingresso responde `{}` sem consumir a fila.
 
-Se `device_id` foi informado, a PoC entrega comandos com:
-
-```text
-command.DeviceId == deviceId
-```
-
-ou comandos sem dispositivo específico:
-
-```text
-string.IsNullOrEmpty(command.DeviceId)
-```
-
-Quando encontra um comando:
-
-1. O status muda para `delivered`.
-2. `UpdatedAt` recebe `DateTime.UtcNow`.
-3. O comando é atualizado no SQLite.
-4. O `Payload` é retornado como `application/json`.
+Entre os comandos `queued` da fila atual, concorrem os destinados ao equipamento
+vinculado e os sem destino. A ordem é por `CreatedAt`, com desempate por
+`CommandId`. A atualização condicional reserva um comando como `reserved` e
+grava o destino efetivo, inclusive para comando sem destino original. Em seguida,
+a PoC grava `delivery_uncertain` e responde com o `Payload` JSON, o cabeçalho
+`X-ControlID-Command-Id` e `Cache-Control: no-store`. Isso não comprova recebimento.
 
 Se não houver comando, a PoC retorna:
 
@@ -233,14 +235,24 @@ O corpo da requisição é lido como texto bruto.
 
 O fluxo de `PushCenterController.Result` é:
 
-1. Ler `command_id` da query string, quando enviado.
-2. Quando `command_id` não vem, resolver chave opcional `Idempotency-Key` ou `idempotency_key`.
-3. Ler o corpo bruto da requisição.
-4. Delegar persistência para `PushCommandWorkflowService.StoreResultAsync`.
-5. Se existir comando, atualizar `Payload`, `Status` e `UpdatedAt`, mantendo `RawJson` vazio para não duplicar o corpo.
-6. Se não existir, criar um novo registro do tipo `result`.
-7. Se a query `status` não vier preenchida, usar `completed`.
-8. Retornar `200 OK`.
+1. Após os controles de ingresso e a leitura limitada do corpo, validar os
+   identificadores, a origem e o status. Status ausente, vazio, `completed` ou
+   `success` vira `completed`; `failed`, `error` ou `fail` vira `failed`.
+   Outro valor gera `400`.
+2. Com `command_id`, aceitar apenas um comando da fila atual em
+   `delivery_uncertain`, da mesma origem vinculada. O resultado é armazenado
+   separadamente do payload original. Repetir o mesmo status normalizado e corpo
+   após a conclusão retorna `200`; ID desconhecido, estado incompatível, origem
+   não associada ou resultado divergente geram `409`. Alegação de dispositivo
+   diferente da origem vinculada gera `403`.
+3. Sem `command_id`, registrar um resultado avulso; ele nunca confirma a entrega
+   de um comando. Com chave idempotente válida, repetir o mesmo evento não altera
+   o registro; conteúdo divergente gera `409`. Sem chave, cada aceite cria registro.
+
+`Idempotency-Key` ou `idempotency_key` exige origem vinculada. A chave deve ter
+até 128 caracteres, sem caracteres de controle, não pode ser vazia ou repetida
+e, se vier nos dois lugares, deve coincidir. Seu escopo é a rota de ingresso e a
+origem; ela identifica eventos, não substitui `command_id`.
 
 Exemplo:
 
@@ -263,32 +275,33 @@ sequenceDiagram
     Admin->>UI: Enfileira payload JSON e destino
     UI->>Workflow: QueueAsync(model)
     Workflow->>Workflow: Valida JSON e cria command_id
-    Workflow->>Repo: Persiste status pending
+    Workflow->>Repo: Persiste status queued
     Repo->>DB: INSERT transacional
     DB-->>UI: Comando confirmado
 
     Device->>Security: GET /push com controles de origem
     Security->>UI: Requisição permitida
-    UI->>Workflow: DeliverNextAsync(device_id)
-    Workflow->>Repo: Claim atômico do próximo pending
-    Repo->>DB: UPDATE pending para delivered
+    UI->>Workflow: DeliverNextAsync com origem vinculada
+    Workflow->>Repo: Reserva atômica do próximo queued
+    Repo->>DB: UPDATE queued para reserved
     alt Comando elegível
-        DB-->>Device: Payload JSON após commit
+        Repo->>DB: UPDATE reserved para delivery_uncertain
+        UI-->>Device: Payload JSON e identificador após commit
         Device->>Device: Executa o comando
-        Device->>Security: POST /result com command_id ou chave idempotente
+        Device->>Security: POST /result com command_id
         Security->>UI: Corpo limitado e autenticado
         UI->>Workflow: StoreResultAsync(...)
         Workflow->>Repo: Atualiza o mesmo registro
-        Repo->>DB: UPDATE status, payload e UpdatedAt
+        Repo->>DB: UPDATE status, resultado separado e UpdatedAt
         DB-->>Device: 200 somente após persistência
     else Fila vazia
         DB-->>Device: Retorna objeto JSON vazio
     end
 ```
 
-Uma falha após a entrega e antes do resultado deixa o comando `delivered`. A PoC
-não o recoloca automaticamente em `pending`, porque a execução física pode ter
-ocorrido mesmo sem confirmação de rede.
+Uma interrupção pode deixar a reserva em `reserved` ou a resposta preparada em
+`delivery_uncertain`. Não há reenfileiramento automático: concilie o estado
+com o equipamento antes de decidir um reenvio.
 
 ## Persistência local
 
@@ -318,9 +331,9 @@ Campos principais:
 | `CommandId` | Identificador GUID do comando/evento. |
 | `ReceivedAt` | Data/hora de recebimento ou registro. |
 | `CommandType` | Tipo do comando, por exemplo `custom`, `result` ou tipo enviado no evento legado. |
-| `RawJson` | Envelope JSON bruto somente quando ele difere do `Payload`; permanece vazio nos demais fluxos. |
+| `RawJson` | Marcador interno da fila atual e, após o resultado associado, também o corpo da resposta; no legado pode guardar o envelope bruto. |
 | `Status` | Estado operacional do item. |
-| `Payload` | Conteúdo entregue ao equipamento ou resultado recebido. |
+| `Payload` | Comando original, ou conteúdo recebido quando o registro é avulso ou legado. |
 | `DeviceId` | Dispositivo alvo ou origem. |
 | `UserId` | Usuário relacionado, quando houver. |
 | `CreatedAt` | Data/hora de criação local. |
@@ -330,13 +343,13 @@ Campos principais:
 
 | Status | Quando aparece |
 | --- | --- |
-| `pending` | Comando criado pela tela e aguardando consumo pelo equipamento. |
-| `delivered` | Comando entregue por `GET /push`. |
-| `completed` | Resultado recebido em `POST /result` sem status explícito. |
+| `queued` | Comando da fila atual aguardando reserva. |
+| `reserved` | Reserva persistida para um equipamento. |
+| `delivery_uncertain` | Resposta preparada; recebimento e execução não confirmados. |
+| `completed` | Resultado de sucesso aceito. |
+| `failed` | Resultado de falha aceito. |
 | `received` | Evento recebido pela rota legada `POST /Push/Receive`. |
-| Valor enviado em `status` | Quando `POST /result` informa um status específico na query string. |
-
-A UI também possui espaço visual para estados como erro/concluído, mas o fluxo atual usa os estados acima de forma direta.
+| `pending`, `delivered` e outros valores antigos | Histórico; não são convertidos nem retomados automaticamente como comandos da fila atual. |
 
 ## Recebimento legado em `/Push/Receive`
 
@@ -345,14 +358,16 @@ A rota `POST /Push/Receive` aceita um corpo bruto e tenta interpretar alguns cam
 | Campo tentado | Uso |
 | --- | --- |
 | `command_type`, `type` ou `event` | Define `CommandType`. |
-| `status` | Define `Status`. |
-| `device_id` ou `deviceid` | Define `DeviceId`. |
+| `status` | Não altera o estado local `received`. |
+| `device_id` ou `deviceid` | Metadado usado quando não há vínculo de origem. |
 | `user_id` ou `userid` | Define `UserId`. |
 | `payload` ou `data` | Define `Payload`. |
 
-Quando a origem envia `Idempotency-Key` ou `idempotency_key`, a PoC deriva um identificador determinístico e atualiza o mesmo evento nas novas tentativas, evitando duplicatas acidentais no legado.
+Com origem vinculada e chave idempotente válida, a PoC aceita a repetição do
+mesmo evento sem sobrescrevê-lo. Uma repetição divergente retorna `409`.
 
-Se o JSON for inválido, a PoC registra warning e ainda salva o corpo bruto como evento legado com `CommandType = "legacy_push_event"` e `Status = "received"`.
+Se o corpo não for um objeto JSON, a PoC o salva como evento opaco
+`legacy_push_event` em `received`, nunca como comando de fila.
 
 ## Relação com Monitor
 
@@ -409,12 +424,12 @@ A suíte cobre:
 
 | Cenário | Cobertura |
 | --- | --- |
-| Enfileirar comando válido | Cria item `pending`. |
+| Enfileirar comando válido | Cria item `queued`. |
 | Enfileirar payload inválido | Rejeita antes de persistir. |
-| Poll com comando pendente | Retorna payload e marca `delivered`. |
-| Resultado sem `command_id` | Cria registro `result` com status `completed`; se houver chave idempotente, retries atualizam o mesmo registro. |
+| Poll de origem vinculada com comando elegível | Retorna payload e registra `delivery_uncertain`. |
+| Resultado sem `command_id` | Cria registro avulso `result`; com chave válida, só a repetição equivalente é aceita. |
 | Evento legado inválido | Persiste corpo bruto como `legacy_push_event` com status `received`. |
-| Evento legado JSON estruturado | Extrai tipo, status, dispositivo, usuário e payload no serviço de workflow. |
+| Evento legado JSON estruturado | Extrai metadados e payload sem aceitar estado informado pelo remetente. |
 | Segurança de ingress | Rejeita requisição sem shared key quando obrigatória. |
 
 ## Limitações atuais
@@ -423,36 +438,35 @@ A suíte cobre:
 | --- | --- |
 | Equipamento real | O ciclo completo depende de um dispositivo consultando `GET /push` e enviando `POST /result`. |
 | Autenticação dos endpoints Push | Usa `CallbackSecurityEvaluator`; a robustez depende de configurar shared key/IPs em ambientes expostos. |
-| Status padronizados | A PoC aceita status livres vindos de `/result`, o que é flexível, mas pode exigir normalização futura. |
+| Status padronizados | Confirme os valores usados pelo firmware antes de ativar o fluxo; status fora do contrato são rejeitados. |
 | Concorrência | O repositório reivindica atomicamente um único comando pendente no SQLite, e a suíte cobre consultas simultâneas; outra persistência exigirá nova validação. |
 
 ## Máquina de estados
 
 ```mermaid
 stateDiagram-v2
-    [*] --> pending: comando enfileirado
-    pending --> delivered: GET /push reivindica atomicamente
-    delivered --> completed: POST /result confirma sucesso
-    delivered --> failed: POST /result informa falha
-    pending --> cleared: limpeza administrativa confirmada
-    delivered --> delivered: resultado repetido com mesma chave idempotente
+    [*] --> queued: comando enfileirado
+    queued --> reserved: GET /push reserva atomicamente
+    reserved --> delivery_uncertain: resposta preparada
+    delivery_uncertain --> completed: POST /result confirma sucesso
+    delivery_uncertain --> failed: POST /result informa falha
     completed --> completed: repetição idempotente
     failed --> failed: repetição idempotente
 ```
 
-Os nomes recebidos do equipamento podem ser preservados para diagnóstico, mas a
-PoC usa constantes para seus estados próprios. Não crie nova tentativa automática
-de comando físico não idempotente; reenvio exige chave estável ou confirmação do
-operador.
+O diagrama representa comandos da fila atual, não resultados avulsos nem eventos
+legados. O expurgo por idade usa `UpdatedAt` ou, na ausência, `ReceivedAt`, e
+alcança apenas `completed`, `failed` e `received`. Limpeza integral é uma ação
+administrativa distinta e exige confirmação.
 
 ## Recuperação operacional
 
 | Sintoma | Verificação | Ação segura |
 | --- | --- | --- |
-| Poll retorna vazio | Device ID, fila `pending` e segurança do ingresso | Corrigir contexto; não duplicar comando manualmente |
+| Poll retorna vazio | Vínculo em `Push:Origins`, fila `queued` e segurança do ingresso | Corrigir contexto; não duplicar comando manualmente |
 | Mesmo comando aparece duas vezes | Chave idempotente e transação de claim | Interromper produtor e preservar evidência |
 | Resultado não atualiza | `command_id`, body limite e commit SQLite | Reprocessar apenas a resposta idempotente |
-| Comando fica `delivered` | Conectividade e execução física | Conciliar com o equipamento antes de qualquer reenvio |
+| Comando fica `reserved` ou `delivery_uncertain` | Conectividade e execução física | Conciliar com o equipamento antes de qualquer reenvio |
 | Banco falha | Readiness, permissões e espaço | Restaurar persistência; não responder falso ACK |
 
 Após recuperação, execute o contrato com stub, confira métricas de fila e registre
@@ -462,15 +476,16 @@ correlation ID, command ID e decisão de reenvio sem payload sensível.
 
 | Estado canônico local | Origem | Significado |
 | --- | --- | --- |
-| `pending` | Enfileiramento | Disponível para reivindicação pelo equipamento |
-| `delivered` | Poll bem-sucedido | Entregue ao equipamento, execução ainda não confirmada |
-| `completed` | Resultado sem estado explícito | Conclusão padrão registrada pela PoC |
+| `queued` | Enfileiramento | Disponível para reserva pelo equipamento vinculado |
+| `reserved` | Poll elegível | Destino fixado; resposta ainda não preparada |
+| `delivery_uncertain` | Preparação da resposta | Execução ainda não confirmada |
+| `completed` / `failed` | Resultado aceito | Estado terminal; apenas repetição equivalente é aceita |
 | `received` | Recebimento legado | Evento legado persistido sem ciclo de fila moderno |
 
-O endpoint `/result` ainda preserva estado explícito informado pelo equipamento;
-portanto, valores externos podem existir além da lista canônica. Não normalize ou
-rejeite novos valores sem decisão de produto e contrato por firmware. Relatórios
-devem distinguir estados canônicos de valores externos observados.
+Na atualização, inventarie os dispositivos e proxies que consultam ou enviam
+resultados. Confirme o vínculo pelo IP efetivo e o uso de `command_id` e dos
+status aceitos. Concilie os registros históricos antes de qualquer reemissão;
+o estado antigo por si só não comprova a execução física.
 
 ## Navegação documental
 

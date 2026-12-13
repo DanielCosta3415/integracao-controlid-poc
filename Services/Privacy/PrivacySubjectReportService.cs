@@ -19,12 +19,40 @@ public sealed class PrivacySubjectReportService
 
     public async Task<PrivacySubjectReportViewModel> BuildReportAsync(string identifier, CancellationToken cancellationToken = default)
     {
+        var kind = long.TryParse(identifier, out _) ? PrivacyIdentifierKind.Id :
+            identifier.Contains('@') ? PrivacyIdentifierKind.Email : PrivacyIdentifierKind.Username;
+        return await BuildReportAsync(identifier, kind, cancellationToken);
+    }
+
+    public async Task<PrivacySubjectReportViewModel> BuildReportAsync(
+        string identifier, PrivacyIdentifierKind kind, CancellationToken cancellationToken = default)
+    {
         var normalizedIdentifier = (identifier ?? string.Empty).Trim();
         var identifierRef = PrivacyLogHelper.PseudonymizeIdentifier(normalizedIdentifier, "ref:not-informed");
-        var matchedUsers = await FindMatchingUsersAsync(normalizedIdentifier, cancellationToken);
-        var userIds = BuildCandidateUserIds(normalizedIdentifier, matchedUsers.Select(user => user.Id));
-        var userKeys = BuildCandidateUserKeys(normalizedIdentifier, userIds, matchedUsers.Select(user => user.Username), matchedUsers.Select(user => user.Registration));
-        var counts = await CountRelatedRecordsAsync(userIds, userKeys, cancellationToken);
+        var matchedUsers = await FindMatchingUsersAsync(normalizedIdentifier, kind, cancellationToken);
+        if (matchedUsers.Count > 1)
+            return new() { GeneratedAtUtc = DateTime.UtcNow, IdentifierRef = identifierRef, IsAmbiguous = true };
+
+        var userIds = BuildCandidateUserIds(kind == PrivacyIdentifierKind.Id ? normalizedIdentifier : "", matchedUsers.Select(user => user.Id));
+        var candidateKeys = BuildCandidateUserKeys("", userIds, matchedUsers.Select(user => user.Username), matchedUsers.Select(user => user.Registration));
+        var userKeys = new List<string>();
+        foreach (var key in candidateKeys)
+        {
+            if (long.TryParse(key, out var numericKey) && userIds.Contains(numericKey))
+            {
+                var owners = await FindMatchingUsersAsync(key, null, cancellationToken);
+                if (owners.All(owner => owner.Id == numericKey))
+                    userKeys.Add(key);
+            }
+            else
+            {
+                var keyMatches = await FindMatchingUsersAsync(key, null, cancellationToken);
+                if (keyMatches.Count == 1 && userIds.Contains(keyMatches[0].Id))
+                    userKeys.Add(key);
+            }
+        }
+        var counts = await CountRelatedRecordsAsync(userIds, userKeys,
+            matchedUsers.Select(user => user.Username), cancellationToken);
 
         var report = new PrivacySubjectReportViewModel
         {
@@ -38,90 +66,91 @@ public sealed class PrivacySubjectReportService
         };
 
         report.DataCategories.Add(Category(
-            "Usuarios locais",
+            "Usuários locais",
             "Pessoal comum e credencial derivada",
             matchedUsers.Count,
-            "Enquanto a conta local for necessaria; exclusao exige avaliacao de acesso administrativo.",
-            "Confirmar titularidade e usar os fluxos administrativos de usuario; nunca expor hash, salt ou senha."));
+            "Enquanto a conta local for necessária; exclusão exige avaliação de acesso administrativo.",
+            "Confirmar titularidade e usar os fluxos administrativos de usuário; nunca expor hash, salt ou senha."));
 
         report.DataCategories.Add(Category(
-            "Sessoes locais",
-            "Credencial/confidencial e tecnico identificavel",
+            "Sessões locais",
+            "Credencial/confidencial e técnico identificável",
             counts.Sessions,
-            "Curto prazo; sessoes podem ser encerradas pelo administrador.",
-            "Encerrar sessoes ativas antes de exportar ou eliminar dados relacionados."));
+            "Curto prazo; sessões podem ser encerradas pelo administrador.",
+            "Encerrar sessões ativas antes de exportar ou eliminar dados relacionados."));
 
         report.DataCategories.Add(Category(
             "Fotos faciais locais",
-            "Sensivel quando identifica pessoa",
+            "Sensível quando identifica pessoa",
             counts.Photos,
-            "Minimo necessario para homologacao; evitar dados reais na PoC.",
-            "Confirmar base legal/RIPD antes de compartilhar ou eliminar; nao exportar Base64 por este relatorio."));
+            "Mínimo necessário para homologação; evitar dados reais na PoC.",
+            "Confirmar base legal/RIPD antes de compartilhar ou eliminar; não exportar Base64 por este relatório."));
 
         report.DataCategories.Add(Category(
-            "Templates biometricos locais",
-            "Sensivel",
+            "Templates biométricos locais",
+            "Sensível",
             counts.BiometricTemplates,
-            "Minimo necessario; alto risco.",
-            "Exigir decisao DPO/juridico e nao exportar template bruto por canais inseguros."));
+            "Mínimo necessário; alto risco.",
+            "Exigir decisão DPO/jurídico e não exportar template bruto por canais inseguros."));
 
         report.DataCategories.Add(Category(
-            "Cartoes RFID/tags",
-            "Pessoal e credencial de acesso fisico",
+            "Cartões RFID/tags",
+            "Pessoal e credencial de acesso físico",
             counts.Cards,
-            "Minimo necessario para controle de acesso.",
-            "Tratar valor do cartao como segredo operacional; revogar antes de eliminar quando aplicavel."));
+            "Mínimo necessário para controle de acesso.",
+            "Tratar valor do cartão como segredo operacional; revogar antes de eliminar quando aplicável."));
 
         report.DataCategories.Add(Category(
             "QR Codes",
-            "Pessoal e credencial de acesso fisico",
+            "Pessoal e credencial de acesso físico",
             counts.QrCodes,
-            "Minimo necessario para controle de acesso.",
-            "Tratar valor do QR Code como segredo operacional; revogar antes de eliminar quando aplicavel."));
+            "Mínimo necessário para controle de acesso.",
+            "Tratar valor do QR Code como segredo operacional; revogar antes de eliminar quando aplicável."));
 
         report.DataCategories.Add(Category(
             "Logs de acesso locais",
             "Pessoal/operacional",
             counts.AccessLogs,
-            "Minimo necessario para auditoria e QA.",
-            "Avaliar obrigacao de preservacao antes de anonimizar, bloquear ou eliminar."));
+            "Mínimo necessário para auditoria e QA.",
+            "Avaliar obrigação de preservação antes de anonimizar, bloquear ou eliminar."));
 
         report.DataCategories.Add(Category(
             "Callbacks e monitoramento",
-            "Pessoal, tecnico e possivelmente sensivel",
+            "Pessoal, técnico e possivelmente sensível",
             counts.MonitorEvents,
-            "Curto prazo; expurgo guiado por retencao.",
-            "Payload bruto nao aparece neste relatorio; usar expurgo por retencao quando autorizado."));
+            "Curto prazo; expurgo guiado por retenção.",
+            "Payload bruto não aparece neste relatório; usar expurgo por retenção quando autorizado."));
 
         report.DataCategories.Add(Category(
             "Push e resultados",
-            "Pessoal, tecnico e possivelmente sensivel",
+            "Pessoal, técnico e possivelmente sensível",
             counts.PushCommands,
-            "Curto prazo; expurgo guiado por retencao.",
-            "Payload bruto nao aparece neste relatorio; usar expurgo por retencao quando autorizado."));
+            "Curto prazo; expurgo guiado por retenção.",
+            "Payload bruto não aparece neste relatório; usar expurgo por retenção quando autorizado."));
 
         report.RightsCoverage =
         [
-            "Confirmacao/acesso: este relatorio informa categorias e contagens sem payload sensivel bruto.",
-            "Correcao: usar telas administrativas especificas apos confirmar titularidade.",
-            "Eliminacao/bloqueio/anonimizacao: exige decisao humana, verificacao de obrigacao de retencao e confirmacao por fluxo de alto impacto.",
-            "Portabilidade: exportacao bruta por titular ainda requer formato aprovado e revisao DPO/juridico.",
-            "Informacao sobre compartilhamento: consultar docs/seguranca-privacidade/privacy-and-data-retention.md e docs/seguranca-privacidade/privacy-governance-runbook.md."
+            "Confirmação/acesso: este relatório informa categorias e contagens sem payload sensível bruto.",
+            "Correção: usar telas administrativas específicas após confirmar titularidade.",
+            "Eliminação/bloqueio/anonimização: exige decisão humana, verificação de obrigação de retenção e confirmação por fluxo de alto impacto.",
+            "Portabilidade: exportação bruta por titular ainda requer formato aprovado e revisão DPO/jurídico.",
+            "Informação sobre compartilhamento: consultar docs/seguranca-privacidade/privacy-and-data-retention.md e docs/seguranca-privacidade/privacy-governance-runbook.md."
         ];
 
         report.RequiredHumanDecisions =
         [
-            "Validar base legal do tratamento antes de cumprir a solicitacao.",
-            "Confirmar identidade, poderes do solicitante e escopo da solicitacao.",
-            "Verificar se existe obrigacao de preservacao de logs, auditoria, seguranca ou defesa de direitos.",
-            "Registrar decisao do controlador/DPO antes de qualquer exclusao, exportacao bruta ou compartilhamento.",
-            "Acionar runbook de incidente se a solicitacao revelar tratamento indevido ou vazamento."
+            "Validar base legal do tratamento antes de cumprir a solicitação.",
+            "Confirmar identidade, poderes do solicitante e escopo da solicitação.",
+            "Verificar se existe obrigação de preservação de logs, auditoria, segurança ou defesa de direitos.",
+            "Registrar decisão do controlador/DPO antes de qualquer exclusão, exportação bruta ou compartilhamento.",
+            "Acionar runbook de incidente se a solicitação revelar tratamento indevido ou vazamento."
         ];
 
         return report;
     }
 
-    private async Task<List<MatchedUser>> FindMatchingUsersAsync(string identifier, CancellationToken cancellationToken)
+    private async Task<List<MatchedUser>> FindMatchingUsersAsync(
+        string identifier, PrivacyIdentifierKind? kind, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(identifier))
             return [];
@@ -131,11 +160,11 @@ public sealed class PrivacySubjectReportService
 
         return await _dbContext.Users
             .Where(user =>
-                (numericId.HasValue && user.Id == numericId.Value) ||
-                user.Registration == identifier ||
-                user.NormalizedUsername == normalized ||
-                user.NormalizedEmail == normalized ||
-                user.Phone == identifier)
+                ((kind == null || kind == PrivacyIdentifierKind.Id) && numericId.HasValue && user.Id == numericId.Value) ||
+                ((kind == null || kind == PrivacyIdentifierKind.Registration) && user.Registration == identifier) ||
+                ((kind == null || kind == PrivacyIdentifierKind.Username) && user.NormalizedUsername == normalized) ||
+                ((kind == null || kind == PrivacyIdentifierKind.Email) && user.NormalizedEmail == normalized) ||
+                ((kind == null || kind == PrivacyIdentifierKind.Phone) && user.Phone == identifier))
             .Select(user => new MatchedUser(user.Id, user.Username, user.Registration))
             .Take(25)
             .ToListAsync(cancellationToken);
@@ -193,6 +222,7 @@ public sealed class PrivacySubjectReportService
     private async Task<RelatedRecordCounts> CountRelatedRecordsAsync(
         IReadOnlyCollection<long> userIds,
         IReadOnlyCollection<string> userKeys,
+        IEnumerable<string> sessionUsernames,
         CancellationToken cancellationToken)
     {
         if (userIds.Count == 0 && userKeys.Count == 0)
@@ -208,9 +238,10 @@ public sealed class PrivacySubjectReportService
             await using var command = connection.CreateCommand();
             var userIdParameters = AddParameters(command, "userId", userIds.Cast<object>());
             var userKeyParameters = AddParameters(command, "userKey", userKeys.Cast<object>());
+            var sessionParameters = AddParameters(command, "sessionUser", sessionUsernames.Cast<object>());
             command.CommandText = $"""
                 SELECT
-                    (SELECT COUNT(*) FROM "Sessions" WHERE "Username" IN ({userKeyParameters})),
+                    (SELECT COUNT(*) FROM "Sessions" WHERE "Username" IN ({sessionParameters})),
                     (SELECT COUNT(*) FROM "Photos" WHERE "UserId" IN ({userIdParameters})),
                     (SELECT COUNT(*) FROM "BiometricTemplates" WHERE "UserId" IN ({userIdParameters})),
                     (SELECT COUNT(*) FROM "Cards" WHERE "UserId" IN ({userIdParameters})),

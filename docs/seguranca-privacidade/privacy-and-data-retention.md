@@ -6,7 +6,7 @@ Esta é uma revisão técnica de privacidade da PoC. O documento não constitui 
 
 ## Escopo funcional
 
-Esta PoC ASP.NET Core MVC integra com equipamentos Control iD para autenticação, catálogo de endpoints oficiais, cadastros, callbacks, monitoramento, fila Push e persistência local em SQLite. A aplicação pode tratar dados pessoais comuns, dados técnicos identificáveis, credenciais e dados sensíveis como foto, biometria, cartões, QR codes e logs de acesso.
+Esta PoC ASP.NET Core MVC integra-se a equipamentos Control iD para autenticação, catálogo de endpoints oficiais, cadastros, callbacks, monitoramento, fila Push e persistência local em SQLite. A aplicação pode tratar dados pessoais comuns, dados técnicos identificáveis, credenciais e dados sensíveis como foto, biometria, cartões, QR codes e logs de acesso.
 
 ## Inventário e classificação de dados
 
@@ -52,7 +52,7 @@ Todas as bases acima são hipóteses técnicas. A definição final depende do c
 
 ## Princípios LGPD avaliados
 
-| Principio | Estado técnico | Lacunas |
+| Princípio | Estado técnico | Lacunas |
 | --- | --- | --- |
 | Finalidade | Fluxos estão ligados a operação Control iD e QA local | Formalizar finalidade por ambiente/projeto real. |
 | Adequação | Dados se relacionam a controle de acesso e integração | Confirmar adequação com política do controlador. |
@@ -71,7 +71,7 @@ Todas as bases acima são hipóteses técnicas. A definição final depende do c
 | --- | --- | --- |
 | Confirmação e acesso | Admin consegue gerar relatório minimizado em `Privacy/Index` e consultar usuários/eventos no equipamento/local | Canal formal e SLA dependem de DPO/jurídico. |
 | Correção | Admin pode editar usuários/credenciais no equipamento | Necessita procedimento de solicitação e registro. |
-| Anonimização, bloqueio e eliminação | Existem exclusoes por entidade e expurgo de MonitorEvents/PushCommands | Não há workflow consolidado por titular em todos os dados. |
+| Anonimização, bloqueio e eliminação | Existem exclusões por entidade e expurgo de MonitorEvents/PushCommands | Não há workflow consolidado por titular em todos os dados. |
 | Portabilidade | `Privacy/Export` gera JSON minimizado, sem payload bruto | Definir formato final, escopo e segurança para exportação bruta. |
 | Informação sobre compartilhamento | Documentação lista Control iD/equipamento e artefatos locais | DPA/contratos e terceiros reais precisam validação. |
 | Revogação | Não há consentimento modelado no sistema | Se consentimento for usado, criar registro e revogação. |
@@ -108,18 +108,24 @@ Procedimento mínimo recomendado para incidente:
 2. Preservar evidências sem copiar dados pessoais para canais inseguros.
 3. Identificar titulares, categorias de dados, período e sistemas afetados.
 4. Rotacionar secrets, shared keys, sessões e credenciais impactadas.
-5. Acionar DPO/jurídico para avaliar notificação a ANPD e titulares.
+5. Acionar DPO/jurídico para avaliar a notificação à ANPD e aos titulares.
 6. Registrar causa raiz, mitigações, risco residual e decisão formal.
 
 ## Controles técnicos aplicados
 
-- Logs HTTP agora registram `IPRef` e `UserRef`, sem IP remoto ou usuário bruto.
+- Logs HTTP registram `IPRef` e `UserRef`, sem IP remoto ou usuário bruto.
 - Logs de autenticação local e login/logout de equipamento usam referências pseudonimizadas.
 - Logs de sessão, callbacks, Push, usuários, fotos, biometria, cartões e QR codes usam `PrivacyLogHelper` para ids sensíveis.
 - Alvo de observabilidade da Access API usa referência pseudonimizada de endpoint, sem host, caminho, query ou sessão.
 - Mensagem de sucesso do teste de conectividade deixou de exibir o endpoint bruto informado.
-- `Privacy/Index` gera relatório minimizado de atendimento a direitos do titular por ID, matrícula, usuário, e-mail ou telefone.
-- `Privacy/Export` exporta JSON minimizado sem foto Base64, biometria bruta, hashes, sessões, payloads, cartões ou QR codes.
+- `GET /Privacy/Index` abre somente o formulário. A consulta por
+  `POST /Privacy/Index` exige selecionar o tipo de identificador: ID, matrícula,
+  usuário, e-mail ou telefone. Consulta e exportação exigem administrador,
+  token antifalsificação e respostas sem cache; o identificador vai no corpo.
+- `POST /Privacy/Export` exporta JSON minimizado sem foto Base64, biometria
+  bruta, hashes, conteúdo de sessões, payloads, cartões ou QR codes. Se o
+  identificador corresponder a mais de uma conta, a consulta orienta o uso do ID
+  e a exportação retorna `409`, sem agregar titulares distintos.
 - Analytics de produto usa somente métricas agregadas por fluxo/evento allowlist, sem identificador pessoal, IP, session, query string, body ou payload bruto.
 - Respostas dinâmicas usam `Cache-Control: no-store`; recursos estáticos versionados preservam cache próprio.
 - Testes unitários cobrem estabilidade e não exposição de usuário, IP, endpoint e identificador pseudonimizados.
@@ -133,7 +139,10 @@ Procedimento mínimo recomendado para incidente:
 - Usar User Secrets, variáveis de ambiente ou cofre externo para credenciais e `CallbackSecurity:SharedKey`.
 - Validar `AllowedHosts`, shared key, assinatura HMAC e IPs permitidos antes de expor a PoC fora de localhost.
 - Limpar `MonitorEvents` e `PushCommands` apenas por ação manual confirmada na UI.
-- Preferir expurgo por retenção (`EXPURGAR EVENTOS` ou `EXPURGAR PUSH`) a limpeza total quando o objetivo for reduzir histórico.
+- Preferir expurgo por retenção (`EXPURGAR EVENTOS` ou `EXPURGAR PUSH`) à limpeza total quando o objetivo for reduzir histórico.
+- O expurgo Push por idade só remove `completed`, `failed` e `received`, com
+  base na última atualização ou, se ausente, no recebimento. Preserve comandos
+  sem conclusão para conciliação operacional.
 - Tratar backups SQLite como dados sensíveis; backups novos são protegidos por DPAPI por padrão.
 - Exigir volume criptografado, certificado de Data Protection e verificação de
   colunas legadas antes de servir tráfego fora de `Development`.

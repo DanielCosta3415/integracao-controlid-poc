@@ -68,6 +68,17 @@
                              aria-hidden="true"
                              hidden></div>
                     </div>
+                    <details class="app-module-collections" id="moduleCollections" hidden>
+                        <summary class="app-topbar__link" aria-label="Favoritos e recentes" title="Favoritos e recentes">
+                            <span aria-hidden="true">★</span>
+                        </summary>
+                        <div class="app-module-collections__panel">
+                            <h2 id="favoriteModulesTitle">Favoritos</h2>
+                            <div id="favoriteModules" class="collection-list" role="group" aria-labelledby="favoriteModulesTitle"></div>
+                            <h2 id="recentModulesTitle">Recentes</h2>
+                            <div id="recentModules" class="collection-list" role="group" aria-labelledby="recentModulesTitle"></div>
+                        </div>
+                    </details>
                 </div>
 
                 <div class="app-topbar__right">
@@ -141,8 +152,8 @@
                 <partial name="_ConnectionPanel" model="shellContext.ConnectionPanel" />
             </div>
 
-            <section class="app-page-context" aria-label="Contexto da pagina">
-                <nav class="app-breadcrumbs" aria-label="Breadcrumb">
+            <section class="app-page-context" aria-label="Contexto da página">
+                <nav class="app-breadcrumbs" aria-label="Caminho de navegação">
                     <ol class="app-breadcrumbs__list">
                         <li><a href="@Url.Action("Index", "Home")">PoC</a></li>
                         @if (shellContext.CurrentDomain != null)
@@ -189,10 +200,19 @@
         @foreach (var domain in domains)
         {
             <a href="@Url.Action("Domain", "Workspace", new { id = domain.Id })" data-search-entry data-module-key="domain:@domain.Id" data-module-label="@domain.Title" data-module-group="Domínio" data-module-tags="@domain.Description @domain.Summary" data-module-short="@domain.Icon"></a>
+            @foreach (var module in domain.Modules)
+            {
+                var moduleUrl = Url.Action(module.Action, module.Controller);
+                if (moduleUrl != null)
+                {
+                    <a href="@moduleUrl" data-search-entry data-module-key="@module.Key" data-module-label="@module.Label" data-module-group="@domain.Title" data-module-tags="@module.Tags" data-module-short="@module.ShortLabel"></a>
+                }
+            }
         }
     </div>
 
     <script src="~/js/site-forms.js" asp-append-version="true"></script>
+    <script src="~/js/site-content.js" asp-append-version="true"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>

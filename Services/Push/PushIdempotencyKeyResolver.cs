@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 
 namespace Integracao.ControlID.PoC.Services.Push;
@@ -8,35 +9,24 @@ public sealed class PushIdempotencyKeyResolver
 {
     private const int MaxKeyLength = 128;
 
-    public Guid? Resolve(HttpRequest request)
+    public bool TryResolve(HttpRequest request, string endpoint, string? origin, out Guid? eventId)
     {
-        var key = ResolveRawKey(request);
-        if (string.IsNullOrWhiteSpace(key) || key.Length > MaxKeyLength)
-            return null;
+        eventId = null;
+        var hasQuery = request.Query.TryGetValue("idempotency_key", out var query);
+        var hasHeader = request.Headers.TryGetValue("Idempotency-Key", out var header);
+        if (!hasQuery && !hasHeader)
+            return true;
 
-        key = key.Trim();
-        return Guid.TryParse(key, out var explicitGuid)
-            ? explicitGuid
-            : CreateDeterministicGuid(key);
-    }
+        if (origin == null || (hasQuery && query.Count != 1) || (hasHeader && header.Count != 1) ||
+            (hasQuery && hasHeader && query[0] != header[0]))
+            return false;
 
-    private static string? ResolveRawKey(HttpRequest request)
-    {
-        if (request.Query.TryGetValue("idempotency_key", out var queryKey) &&
-            queryKey.Count > 0 &&
-            !string.IsNullOrWhiteSpace(queryKey.ToString()))
-        {
-            return queryKey.ToString();
-        }
+        var key = hasQuery ? query[0] : header[0];
+        if (string.IsNullOrWhiteSpace(key) || key.Length > MaxKeyLength || key.Any(char.IsControl))
+            return false;
 
-        if (request.Headers.TryGetValue("Idempotency-Key", out var headerKey) &&
-            headerKey.Count > 0 &&
-            !string.IsNullOrWhiteSpace(headerKey.ToString()))
-        {
-            return headerKey.ToString();
-        }
-
-        return null;
+        eventId = CreateDeterministicGuid(JsonSerializer.Serialize(new[] { "push-event-v2", endpoint, origin, key }));
+        return true;
     }
 
     private static Guid CreateDeterministicGuid(string key)

@@ -88,7 +88,9 @@ O teste integrado também inicia a aplicação e o simulador localmente:
 powershell -ExecutionPolicy Bypass -File .\tools\smoke-localhost.ps1
 ```
 
-Backup local não destrutivo do SQLite:
+Backup local não destrutivo do SQLite, com a aplicação compilada. O fluxo
+protegido exige EFS na área temporária do Windows. Para recuperar dados
+protegidos e aplicar retenção, siga o [procedimento de recuperação](docs/dados/data-model-and-recovery.md):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\tools\backup-sqlite.ps1
@@ -151,7 +153,7 @@ Notas:
 
 ### Comandos indisponíveis ou não padronizados
 
-- `npm`, `pnpm`, `yarn`: não há gerenciador de pacotes do frontend configurado.
+- A aplicação não exige Node.js. Apenas a cobertura do JavaScript usa npm em `tests/browser-coverage`; veja o [guia de qualidade](docs/qualidade/ci-cd-quality-gates.md). Não há pnpm nem yarn.
 - Migrations CLI destrutivas: não há fluxo documentado; não execute sem aprovação humana.
 - Deploy automático/provedor cloud: não há provedor/manifesto de hospedagem versionado.
 
@@ -190,6 +192,9 @@ Notas:
   [docs/integracao-controlid/endpoint-validation-matrix.md](docs/integracao-controlid/endpoint-validation-matrix.md) antes de promover evidência simulada para
   compatibilidade física.
 - Preserve compatibilidade de callbacks oficiais e endpoints push (`/push`, `/result`, `Push/Receive`).
+- Preserve o vínculo de origem em `Push:Origins` e a distinção entre
+  `delivery_uncertain` e resultado confirmado. Parâmetro de dispositivo não
+  autentica origem, e chave idempotente de evento não substitui `command_id`.
 - Normalize entradas de URL, consulta, corpo e arquivo usando utilitários existentes quando disponíveis.
 - Quando usar `ControlIdCallbackSigningProxy`, mantenha allowlist de IP, limite de body e remoção/reassinatura de headers sensíveis antes do encaminhamento.
 
@@ -212,6 +217,8 @@ Notas:
 - Fora de `Development`, `AllowedHosts` não pode ser `*`, `OpenApi:Enabled` deve ser `false`, HTTPS deve ser obrigatório, `CallbackSecurity:RequireSharedKey` e `CallbackSecurity:RequireSignedRequests` devem ser `true`, `SharedKey` deve existir e `ControlIDApi` deve exigir HTTPS e listar hosts permitidos.
 - Preserve validação de callbacks, push e `user_get_image.fcgi` via `CallbackSecurityEvaluator` e `CallbackSignatureValidator`.
 - Não enfraqueça headers de segurança, validação antiforgery ou sanitização sem justificativa forte.
+- Preserve POST com antifalsificação e sem cache para consulta e exportação de
+  titulares; não inclua identificadores no caminho ou na query.
 
 ### LGPD e privacidade
 
@@ -266,6 +273,8 @@ Notas:
 - Não reduza retenção, registros de segurança ou redundância operacional apenas por custo; documente a contrapartida em [docs/operacao/finops-capacity.md](docs/operacao/finops-capacity.md).
 - Fora de `Development`, não use `AllowedHosts=*`, chave compartilhada de exemplo, OpenAPI habilitado, métricas anônimas ou cabeçalhos encaminhados sem proxy conhecido.
 - Mudanças em CI devem refletir comandos reais locais.
+- Na CI, valide espaços em branco entre a base do evento e `HEAD`. A publicação
+  E2E é limitada às capturas PNG previstas, não ao diretório inteiro.
 - Artefatos `bin/`, `obj/`, `Logs/`, `artifacts/` e banco local devem permanecer fora do Git.
 
 ### Documentação

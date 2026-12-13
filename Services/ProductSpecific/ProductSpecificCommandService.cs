@@ -110,8 +110,9 @@ public sealed class ProductSpecificCommandService
             () => _apiService.InvokeJsonAsync("get-sip-status"),
             document =>
             {
-                if (document == null)
-                    return Task.CompletedTask;
+                if (document?.RootElement.ValueKind != JsonValueKind.Object ||
+                    _reader.GetRootInt(document.RootElement, "status", int.MinValue) == int.MinValue)
+                    throw new InvalidOperationException("O equipamento não informou um status SIP reconhecido.");
 
                 model.SipStatusCode = _reader.GetRootInt(document.RootElement, "status", model.SipStatusCode);
                 model.SipInCall = _reader.GetRootBool(document.RootElement, "in_call");
@@ -150,7 +151,11 @@ public sealed class ProductSpecificCommandService
             () => _apiService.InvokeJsonAsync("has-pjsip-audio-message"),
             document =>
             {
-                model.SipAudioExists = document != null && _reader.GetRootBool(document.RootElement, "file_exists");
+                if (document?.RootElement.ValueKind != JsonValueKind.Object ||
+                    !document.RootElement.TryGetProperty("file_exists", out var value) ||
+                    value.ToString().ToLowerInvariant() is not ("true" or "false" or "0" or "1"))
+                    throw new InvalidOperationException("O equipamento não informou se há toque SIP cadastrado.");
+                model.SipAudioExists = _reader.GetRootBool(document.RootElement, "file_exists");
                 model.ResultMessage = model.SipAudioExists
                     ? "O dispositivo possui um toque customizado."
                     : "Não há toque customizado cadastrado.";

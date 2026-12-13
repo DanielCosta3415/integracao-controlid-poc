@@ -76,6 +76,36 @@ public class CallbackIngressServiceTests
         Assert.Empty(await repository.GetAllMonitorEventsAsync());
     }
 
+    [Fact]
+    public async Task PersistAsync_RejectsReusedSignedNonceAcrossValidatorInstances()
+    {
+        using var database = new SqliteTestDatabase();
+        var key = Guid.NewGuid().ToString("N");
+        void Configure(CallbackSecurityOptions options)
+        {
+            options.SharedKey = key;
+            options.RequireSignedRequests = true;
+        }
+        var options = new CallbackSecurityOptions();
+        Configure(options);
+        var signer = new CallbackSignatureValidator(Microsoft.Extensions.Options.Options.Create(options),
+            NullLogger<CallbackSignatureValidator>.Instance);
+        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var (body, expected) in new[] { ("{}", 200), ("{}", 409), ("{\"event\":1}", 409) })
+        {
+            var context = CreateHttpContext("/new_card.fcgi", body);
+            var request = context.Request;
+            request.Method = HttpMethods.Post;
+            request.Headers[options.TimestampHeaderName] = timestamp;
+            request.Headers[options.NonceHeaderName] = "fixture";
+            request.Headers[options.SignatureHeaderName] = signer.ComputeSignature(request, body, timestamp, "fixture");
+            var result = await CreateService(database, Configure).PersistAsync(context, "identification", TestContext.Current.CancellationToken);
+            Assert.Equal(expected, result.StatusCode);
+            database.Context.ChangeTracker.Clear();
+        }
+        Assert.Single(await CreateRepository(database).GetAllMonitorEventsAsync());
+    }
+
     private static CallbackIngressService CreateService(
         SqliteTestDatabase database,
         Action<CallbackSecurityOptions>? configure = null)

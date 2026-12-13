@@ -8,7 +8,7 @@ public class DeploymentEnvironmentContractTests
         var dockerfile = ReadRepoFile("Dockerfile");
 
         Assert.Contains("ARG DOTNET_SDK_VERSION=10.0.302", dockerfile);
-        Assert.Contains("ARG DOTNET_RUNTIME_VERSION=10.0.11", dockerfile);
+        Assert.Contains("ARG DOTNET_RUNTIME_VERSION=10.0.16", dockerfile);
         Assert.Contains("FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_SDK_VERSION}-noble AS build", dockerfile);
         Assert.Contains("FROM mcr.microsoft.com/dotnet/aspnet:${DOTNET_RUNTIME_VERSION}-noble AS runtime", dockerfile);
         Assert.Contains("dotnet restore ./Integracao.ControlID.PoC.csproj --locked-mode", dockerfile);

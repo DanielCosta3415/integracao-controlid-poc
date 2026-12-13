@@ -30,9 +30,14 @@ namespace Integracao.ControlID.PoC.Services.Database
         public async Task<UserLocal> AddUserAsync(UserLocal user)
         {
             NormalizeIdentity(user);
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+            if (await HasIdentityCollisionAsync(user))
+                throw new InvalidOperationException("Local identity already exists.");
+
             user.CreatedAt = DateTime.UtcNow;
             _dbContext.Users.Add(user);
             await _dbContext.SaveChangesAsync();
+            await transaction.CommitAsync();
             return user;
         }
 
@@ -41,7 +46,7 @@ namespace Integracao.ControlID.PoC.Services.Database
         /// </summary>
         public async Task<UserLocal?> GetUserByIdAsync(long id)
         {
-            return await _dbContext.Users.FindAsync(id);
+            return await _dbContext.Users.AsNoTracking().SingleOrDefaultAsync(user => user.Id == id);
         }
 
         public async Task<int> CountUsersAsync()
@@ -52,17 +57,20 @@ namespace Integracao.ControlID.PoC.Services.Database
         public async Task<UserLocal?> GetUserByUsernameOrEmailAsync(string usernameOrEmail)
         {
             var normalized = LocalIdentityPolicy.NormalizeIdentifier(usernameOrEmail);
-            return await _dbContext.Users
+            var matches = await _dbContext.Users
                 .AsNoTracking()
-                .OrderBy(u => u.Id)
-                .FirstOrDefaultAsync(u =>
+                .Where(u =>
                     u.NormalizedUsername == normalized ||
-                    u.NormalizedEmail == normalized);
+                    u.NormalizedEmail == normalized)
+                .Take(2)
+                .ToListAsync();
+            return matches.Count == 1 ? matches[0] : null;
         }
 
         public async Task<LocalUserRegistrationResult> RegisterLocalUserAsync(
             UserLocal user,
             bool allowAdditionalUsers,
+            bool allowBootstrapAdministrator,
             CancellationToken cancellationToken = default)
         {
             NormalizeIdentity(user);
@@ -79,8 +87,16 @@ namespace Integracao.ControlID.PoC.Services.Database
 
             try
             {
+                var hasUsers = await _dbContext.Users.AnyAsync(cancellationToken);
+                if (hasUsers ? !allowAdditionalUsers : !allowBootstrapAdministrator)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return LocalUserRegistrationResult.RegistrationClosed();
+                }
+
                 if (await _dbContext.Users.AnyAsync(
-                        item => item.NormalizedUsername == user.NormalizedUsername,
+                        item => item.NormalizedUsername == user.NormalizedUsername ||
+                                item.NormalizedEmail == user.NormalizedUsername,
                         cancellationToken))
                 {
                     await transaction.RollbackAsync(cancellationToken);
@@ -88,18 +104,12 @@ namespace Integracao.ControlID.PoC.Services.Database
                 }
 
                 if (await _dbContext.Users.AnyAsync(
-                        item => item.NormalizedEmail == user.NormalizedEmail,
+                        item => item.NormalizedEmail == user.NormalizedEmail ||
+                                item.NormalizedUsername == user.NormalizedEmail,
                         cancellationToken))
                 {
                     await transaction.RollbackAsync(cancellationToken);
                     return LocalUserRegistrationResult.DuplicateEmail();
-                }
-
-                var hasUsers = await _dbContext.Users.AnyAsync(cancellationToken);
-                if (hasUsers && !allowAdditionalUsers)
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    return LocalUserRegistrationResult.RegistrationClosed();
                 }
 
                 user.Role = hasUsers ? AppSecurityRoles.Operator : AppSecurityRoles.Administrator;
@@ -143,10 +153,43 @@ namespace Integracao.ControlID.PoC.Services.Database
         public async Task<bool> UpdateUserAsync(UserLocal user)
         {
             NormalizeIdentity(user);
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+            if (await HasIdentityCollisionAsync(user))
+                return false;
+
             user.UpdatedAt = DateTime.UtcNow;
             _dbContext.Users.Update(user);
             await _dbContext.SaveChangesAsync();
+            await transaction.CommitAsync();
             return true;
+        }
+
+        public async Task<bool> TryUpdatePasswordAsync(UserLocal user, string newHash, CancellationToken cancellationToken = default)
+        {
+            var updatedAt = DateTime.UtcNow;
+            var updated = await _dbContext.Users
+                .Where(item => item.Id == user.Id && item.PasswordHash == user.PasswordHash &&
+                    item.Salt == user.Salt && item.UpdatedAt == user.UpdatedAt && item.CreatedAt == user.CreatedAt &&
+                    item.Status == user.Status && item.Role == user.Role)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(item => item.PasswordHash, newHash)
+                    .SetProperty(item => item.Salt, string.Empty)
+                    .SetProperty(item => item.UpdatedAt, updatedAt),
+                    cancellationToken);
+            if (updated != 1)
+                return false;
+
+            user.PasswordHash = newHash;
+            user.Salt = string.Empty;
+            user.UpdatedAt = updatedAt;
+            return true;
+        }
+
+        private Task<bool> HasIdentityCollisionAsync(UserLocal user)
+        {
+            return _dbContext.Users.AnyAsync(item => item.Id != user.Id &&
+                (item.NormalizedUsername == user.NormalizedUsername || item.NormalizedEmail == user.NormalizedUsername ||
+                 item.NormalizedUsername == user.NormalizedEmail || item.NormalizedEmail == user.NormalizedEmail));
         }
 
         /// <summary>

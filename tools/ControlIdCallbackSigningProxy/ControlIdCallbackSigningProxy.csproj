@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Integracao.ControlID.PoC.Tests" />
     <Compile Include="..\..\Services\Callbacks\CallbackSignatureCanonicalizer.cs" Link="Shared\CallbackSignatureCanonicalizer.cs" />
   </ItemGroup>
 

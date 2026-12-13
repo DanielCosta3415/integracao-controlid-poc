@@ -27,6 +27,7 @@ namespace Integracao.ControlID.PoC.Controllers
         private readonly CallbackRequestBodyReader _bodyReader;
         private readonly PushIdempotencyKeyResolver _idempotencyKeyResolver;
         private readonly ILogger<PushCenterController> _logger;
+        private readonly IConfiguration? _configuration;
 
         public PushCenterController(
             PushCommandWorkflowService pushWorkflowService,
@@ -34,7 +35,8 @@ namespace Integracao.ControlID.PoC.Controllers
             CallbackSignatureValidator signatureValidator,
             CallbackRequestBodyReader bodyReader,
             PushIdempotencyKeyResolver idempotencyKeyResolver,
-            ILogger<PushCenterController> logger)
+            ILogger<PushCenterController> logger,
+            IConfiguration? configuration = null)
         {
             _pushWorkflowService = pushWorkflowService;
             _securityEvaluator = securityEvaluator;
@@ -42,6 +44,7 @@ namespace Integracao.ControlID.PoC.Controllers
             _bodyReader = bodyReader;
             _idempotencyKeyResolver = idempotencyKeyResolver;
             _logger = logger;
+            _configuration = configuration;
         }
 
         /// <summary>
@@ -210,7 +213,16 @@ namespace Integracao.ControlID.PoC.Controllers
             if (signatureRejection != null)
                 return signatureRejection;
 
-            var resolvedDeviceId = string.IsNullOrWhiteSpace(deviceId) ? legacyDeviceId : deviceId;
+            Response.Headers.CacheControl = "no-store";
+            if (!PushIngressOrigin.TryReadDeviceClaim(Request, out var claim))
+                return BadRequest(new { error = "Identificador de equipamento invalido." });
+
+            var resolvedDeviceId = PushIngressOrigin.Resolve(Request, _configuration);
+            if (resolvedDeviceId == null)
+                return Ok(new { });
+            if (claim != null && claim != resolvedDeviceId)
+                return StatusCode(StatusCodes.Status403Forbidden);
+
             try
             {
                 var command = await _pushWorkflowService.DeliverNextAsync(resolvedDeviceId);
@@ -219,11 +231,12 @@ namespace Integracao.ControlID.PoC.Controllers
 
                 _logger.LogInformation(
                     OperationalEventIds.PushDelivered,
-                    "Push poll delivered command {CommandId} to device {DeviceRef}. PayloadBytes {PayloadBytes}.",
+                    "Push response prepared for command {CommandId} and device {DeviceRef}; receipt unconfirmed. PayloadBytes {PayloadBytes}.",
                     command.CommandId,
                     PrivacyLogHelper.PseudonymizeIdentifier(resolvedDeviceId),
                     Encoding.UTF8.GetByteCount(command.Payload ?? string.Empty));
 
+                Response.Headers["X-ControlID-Command-Id"] = command.CommandId.ToString();
                 return Content(string.IsNullOrWhiteSpace(command.Payload) ? "{}" : command.Payload, "application/json", Encoding.UTF8);
             }
             catch (Exception ex)
@@ -237,7 +250,7 @@ namespace Integracao.ControlID.PoC.Controllers
         /// Recebe o resultado de execução enviado pelo equipamento após consumir um comando Push.
         /// </summary>
         /// <param name="commandId">Identificador do comando entregue previamente, quando informado pelo equipamento.</param>
-        /// <returns>OK quando o resultado foi persistido; erro 500 quando a persistência falha.</returns>
+        /// <returns>OK para resultado aceito, conflito para transicao ou repeticao divergente.</returns>
         [HttpPost("/result")]
         [AllowAnonymous]
         [IgnoreAntiforgeryToken]
@@ -265,32 +278,30 @@ namespace Integracao.ControlID.PoC.Controllers
             if (signatureRejection != null)
                 return signatureRejection;
 
+            var origin = PushIngressOrigin.Resolve(Request, _configuration);
+            if (!PushIngressOrigin.TryReadDeviceClaim(Request, out var claim) ||
+                (Request.Query.TryGetValue("command_id", out var ids) &&
+                 (ids.Count != 1 || !Guid.TryParse(ids[0], out var parsedId) || commandId != parsedId)))
+                return BadRequest(new { error = "Identificador Push invalido." });
+            if (origin != null && claim != null && origin != claim)
+                return StatusCode(StatusCodes.Status403Forbidden);
+
+            var status = Request.Query["status"].ToString();
+            if (PushCommandWorkflowService.NormalizeResultStatus(status) == null ||
+                !_idempotencyKeyResolver.TryResolve(Request, "result", origin, out var eventId))
+                return BadRequest(new { error = "Status ou chave idempotente invalida." });
+
             try
             {
-                var resolvedCommandId = commandId ?? _idempotencyKeyResolver.Resolve(Request);
-
-                if (!commandId.HasValue && resolvedCommandId.HasValue)
-                {
-                    _logger.LogInformation(
-                        "Push result received with idempotency key resolved to command {CommandId}. Device {DeviceRef}.",
-                        resolvedCommandId.Value,
-                        PrivacyLogHelper.PseudonymizeIdentifier(Request.Query["device_id"].ToString()));
-                }
-
-                if (!resolvedCommandId.HasValue)
-                {
-                    _logger.LogWarning(
-                        "Push result received without command_id. Device {DeviceRef}. BodyBytes {BodyBytes}.",
-                        PrivacyLogHelper.PseudonymizeIdentifier(Request.Query["device_id"].ToString()),
-                        Encoding.UTF8.GetByteCount(body));
-                }
-
                 var command = await _pushWorkflowService.StoreResultAsync(
-                    resolvedCommandId,
+                    commandId,
                     body,
-                    Request.Query["device_id"].ToString(),
+                    origin ?? (commandId.HasValue ? string.Empty : claim ?? string.Empty),
                     Request.Query["user_id"].ToString(),
-                    Request.Query["status"].ToString());
+                    status,
+                    eventId);
+                if (command == null)
+                    return Conflict(new { error = "Resultado Push nao pode ser associado ou diverge do registro existente." });
 
                 _logger.LogInformation(
                     OperationalEventIds.PushResultStored,
@@ -382,7 +393,11 @@ namespace Integracao.ControlID.PoC.Controllers
                 EventId = command.CommandId,
                 ReceivedAt = command.ReceivedAt,
                 CommandType = command.CommandType,
-                RawJson = command.RawJson,
+                RawJson = command.RawJson == PushCommandStatuses.QueueOrigin
+                    ? string.Empty
+                    : command.RawJson.StartsWith(PushCommandStatuses.ResultPrefix, StringComparison.Ordinal)
+                        ? command.RawJson[PushCommandStatuses.ResultPrefix.Length..]
+                        : command.RawJson,
                 Status = command.Status,
                 Payload = command.Payload,
                 DeviceId = command.DeviceId,

@@ -13,8 +13,8 @@ namespace Integracao.ControlID.PoC.ViewModels.OfficialApi
         [BindNever]
         public string SessionString { get; set; } = string.Empty;
         [StringLength(4096, ErrorMessage = "A query adicional excede o limite aceito pela PoC.")]
-        public string AdditionalQuery { get; set; } = string.Empty;
-        public string RequestBody { get; set; } = string.Empty;
+        public string? AdditionalQuery { get; set; }
+        public string? RequestBody { get; set; }
         public string ErrorMessage { get; set; } = string.Empty;
         public OfficialApiEndpointDefinition? Endpoint { get; set; }
         public OfficialApiContractViewModel? Contract { get; set; }

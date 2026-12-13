@@ -100,7 +100,7 @@ namespace Integracao.ControlID.PoC.Services.Callbacks
             var path = httpContext.Request.Path.Value ?? string.Empty;
             var monitorEvent = new MonitorEventLocal
             {
-                EventId = Guid.NewGuid(),
+                EventId = signatureResult.ReceiptId ?? Guid.NewGuid(),
                 ReceivedAt = DateTime.UtcNow,
                 RawJson = string.Empty,
                 EventType = $"{eventFamily}:{path}",
@@ -113,10 +113,17 @@ namespace Integracao.ControlID.PoC.Services.Callbacks
 
             try
             {
-                await _monitorEventRepository.AddMonitorEventAsync(monitorEvent);
+                if (signatureResult.ReceiptId is null)
+                    await _monitorEventRepository.AddMonitorEventAsync(monitorEvent);
+                else if (!await _monitorEventRepository.TryAddSignedEventAsync(monitorEvent, cancellationToken))
+                {
+                    OperationalMetrics.RecordCallbackIngress(eventFamily, path, "signature_rejected", StatusCodes.Status409Conflict);
+                    return CallbackIngressResult.Rejected(StatusCodes.Status409Conflict, "Callback nonce was already used.");
+                }
             }
             catch (Exception ex)
             {
+                signatureResult.ReleaseAfterFailedPersistence();
                 OperationalMetrics.RecordCallbackIngress(
                     eventFamily,
                     path,
@@ -133,7 +140,7 @@ namespace Integracao.ControlID.PoC.Services.Callbacks
 
                 return CallbackIngressResult.Rejected(
                     StatusCodes.Status500InternalServerError,
-                    "Nao foi possivel persistir o callback recebido.");
+                    "Não foi possível persistir o callback recebido.");
             }
 
             OperationalMetrics.RecordCallbackIngress(

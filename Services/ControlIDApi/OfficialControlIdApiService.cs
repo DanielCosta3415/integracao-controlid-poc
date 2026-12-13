@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Integracao.ControlID.PoC.Models.ControlIDApi;
+using Integracao.ControlID.PoC.Services.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
@@ -9,21 +10,25 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
     {
         private const string SessionDeviceAddressKey = "ControlID_DeviceAddress";
         private const string SessionSessionStringKey = "ControlID_SessionString";
+        private const string SessionDeviceOriginKey = "ControlID_SessionDeviceOrigin";
 
         private readonly IHttpContextAccessor _httpContextAccessor;
         private readonly OfficialApiCatalogService _catalogService;
         private readonly OfficialApiInvokerService _invokerService;
+        private readonly ControlIdInputSanitizer _inputSanitizer;
         private readonly ILogger<OfficialControlIdApiService> _logger;
 
         public OfficialControlIdApiService(
             IHttpContextAccessor httpContextAccessor,
             OfficialApiCatalogService catalogService,
             OfficialApiInvokerService invokerService,
+            ControlIdInputSanitizer inputSanitizer,
             ILogger<OfficialControlIdApiService> logger)
         {
             _httpContextAccessor = httpContextAccessor;
             _catalogService = catalogService;
             _invokerService = invokerService;
+            _inputSanitizer = inputSanitizer;
             _logger = logger;
         }
 
@@ -32,15 +37,12 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
         /// </summary>
         /// <param name="deviceAddress">Saida com o endereco persistido do equipamento.</param>
         /// <param name="sessionString">Saida com a sessao oficial persistida.</param>
-        /// <returns>True quando endereco e sessao estao presentes ao mesmo tempo.</returns>
+        /// <returns>True quando ha uma sessao vinculada ao endereco atual.</returns>
         public bool TryGetConnection(out string deviceAddress, out string sessionString)
         {
-            var httpContext = _httpContextAccessor.HttpContext;
-
-            deviceAddress = httpContext?.Session.GetString(SessionDeviceAddressKey) ?? string.Empty;
-            sessionString = httpContext?.Session.GetString(SessionSessionStringKey) ?? string.Empty;
-
-            return !string.IsNullOrWhiteSpace(deviceAddress) && !string.IsNullOrWhiteSpace(sessionString);
+            deviceAddress = GetDeviceAddress();
+            sessionString = GetSessionStringForDevice(deviceAddress);
+            return !string.IsNullOrWhiteSpace(sessionString);
         }
 
         /// <summary>
@@ -58,7 +60,54 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
         /// <returns>Token de sessao oficial ou string vazia quando nao houver autenticacao ativa.</returns>
         public string GetSessionString()
         {
-            return _httpContextAccessor.HttpContext?.Session.GetString(SessionSessionStringKey) ?? string.Empty;
+            return GetSessionStringForDevice(GetDeviceAddress());
+        }
+
+        public string GetSessionStringForDevice(string deviceAddress)
+        {
+            var session = _httpContextAccessor.HttpContext?.Session;
+            var origin = session?.GetString(SessionDeviceOriginKey);
+            if (origin == null ||
+                !IsSameOrigin(GetDeviceAddress(), origin) ||
+                !IsSameOrigin(deviceAddress, origin))
+            {
+                return string.Empty;
+            }
+
+            return session!.GetString(SessionSessionStringKey) ?? string.Empty;
+        }
+
+        // Only the login flow should bind the token returned by the device.
+        public void SetDeviceSession(string deviceAddress, string sessionString)
+        {
+            var origin = _inputSanitizer.NormalizeDeviceAddress(deviceAddress);
+            var token = _inputSanitizer.NormalizeSessionString(sessionString);
+            var session = _httpContextAccessor.HttpContext?.Session
+                ?? throw new InvalidOperationException("A sessao HTTP nao esta disponivel.");
+            if (token.Length == 0 || !IsSameOrigin(GetDeviceAddress(), origin))
+                throw new InvalidOperationException("A sessao oficial nao corresponde ao equipamento conectado.");
+
+            session.SetString(SessionDeviceOriginKey, origin);
+            session.SetString(SessionSessionStringKey, token);
+        }
+
+        public void ClearDeviceSession()
+        {
+            var session = _httpContextAccessor.HttpContext?.Session;
+            session?.Remove(SessionSessionStringKey);
+            session?.Remove(SessionDeviceOriginKey);
+        }
+
+        public void InvalidateDeviceSessionOnDestinationChange(string deviceAddress)
+        {
+            if (string.IsNullOrWhiteSpace(GetSessionStringForDevice(deviceAddress)))
+                ClearDeviceSession();
+        }
+
+        private bool IsSameOrigin(string deviceAddress, string normalizedOrigin)
+        {
+            return _inputSanitizer.TryNormalizeBaseAddress(deviceAddress, "http", null, out var normalizedAddress, out _) &&
+                string.Equals(normalizedAddress, normalizedOrigin, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -166,7 +215,9 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
             return await _invokerService.InvokeAsync(
                 endpoint,
                 deviceAddress,
-                sessionString,
+                string.Equals(sessionString, GetSessionStringForDevice(deviceAddress), StringComparison.Ordinal)
+                    ? sessionString
+                    : string.Empty,
                 additionalQuery,
                 serializedPayload,
                 cancellationToken);

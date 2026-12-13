@@ -10,6 +10,12 @@ namespace Integracao.ControlID.PoC.Tests.TestSupport;
 
 public static class OfficialApiTestFactory
 {
+    // HttpContextAccessor compartilha AsyncLocal e apaga o contexto de requisições simuladas concorrentes.
+    private sealed class TestAccessor(HttpContext context) : IHttpContextAccessor
+    {
+        public HttpContext? HttpContext { get; set; } = context;
+    }
+
     public static OfficialControlIdApiService Create(
         HttpContext httpContext,
         RecordingHttpMessageHandler handler)
@@ -17,9 +23,10 @@ public static class OfficialApiTestFactory
         var invoker = CreateInvoker(httpContext, handler);
 
         return new OfficialControlIdApiService(
-            new HttpContextAccessor { HttpContext = httpContext },
+            new TestAccessor(httpContext),
             new OfficialApiCatalogService(),
             invoker,
+            new ControlIdInputSanitizer(),
             NullLogger<OfficialControlIdApiService>.Instance);
     }
 
@@ -43,7 +50,7 @@ public static class OfficialApiTestFactory
                 Enabled = false
             })),
             new OfficialApiConcurrencyLimiter(Microsoft.Extensions.Options.Options.Create(new ControlIdConcurrencyOptions())),
-            new HttpContextAccessor { HttpContext = httpContext },
+            new TestAccessor(httpContext),
             configuration);
     }
 }

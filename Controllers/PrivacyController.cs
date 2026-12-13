@@ -18,26 +18,30 @@ public sealed class PrivacyController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? identifier, CancellationToken cancellationToken)
-    {
-        var model = new PrivacySubjectRequestViewModel
-        {
-            Identifier = identifier ?? string.Empty
-        };
+    public IActionResult Index() => View(new PrivacySubjectRequestViewModel());
 
-        if (!string.IsNullOrWhiteSpace(identifier))
-            model.Report = await _subjectReportService.BuildReportAsync(identifier, cancellationToken);
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> Index(PrivacySubjectRequestViewModel model, CancellationToken cancellationToken)
+    {
+        if (ModelState.IsValid)
+            model.Report = await _subjectReportService.BuildReportAsync(model.Identifier, model.IdentifierKind, cancellationToken);
 
         return View(model);
     }
 
-    [HttpGet]
-    public async Task<IActionResult> Export(string identifier, CancellationToken cancellationToken)
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> Export(PrivacySubjectRequestViewModel model, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(identifier))
+        if (!ModelState.IsValid)
             return BadRequest("Informe um identificador do titular.");
 
-        var report = await _subjectReportService.BuildReportAsync(identifier, cancellationToken);
+        var report = await _subjectReportService.BuildReportAsync(model.Identifier, model.IdentifierKind, cancellationToken);
+        if (report.IsAmbiguous)
+            return Conflict("O identificador corresponde a mais de um titular. Use o ID da conta.");
         var bytes = JsonSerializer.SerializeToUtf8Bytes(report, new JsonSerializerOptions
         {
             WriteIndented = true

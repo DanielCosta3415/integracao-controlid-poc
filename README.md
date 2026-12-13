@@ -47,7 +47,7 @@ o software oficial nem representa controle de acesso pronto para produção.
 | Qualidade | xUnit, ASP.NET Core MVC Testing, Playwright, axe, verificação integrada e testes de contrato | Cobrir regras, integração, navegador, acessibilidade e regressões |
 | Compilação e dependências | CLI `dotnet`, NuGet com arquivos de bloqueio, `dotnet-ef` `10.0.11` e `dotnet format` | Garantir restauração, compilação e análise reproduzíveis |
 | Infraestrutura e integração contínua | Docker multiestágio, Docker Compose e GitHub Actions | Validar imagem Linux não privilegiada e critérios de qualidade a cada envio |
-| IDE obrigatória | Visual Studio 2026 18.6 ou mais recente | Carregar, executar e depurar completamente a solução `net10.0` com a banda `10.0.3xx` |
+| IDE de referência | Visual Studio 2026 18.6 ou mais recente | Carregar, executar e depurar a solução `net10.0` no fluxo da IDE |
 
 > [!IMPORTANT]
 > O **Visual Studio 2026 18.6 ou mais recente é obrigatório para a experiência
@@ -102,12 +102,12 @@ desempenho real, rede do local ou particularidades do produto.
 ### Pré-requisitos
 
 - Git;
-- Visual Studio 2026 18.6 ou mais recente, com a carga de trabalho
+- Para o fluxo pela IDE, Visual Studio 2026 18.6 ou mais recente, com a carga de trabalho
   **ASP.NET e desenvolvimento Web**;
 - .NET SDK `10.0.302`, conforme `global.json`;
 - Windows PowerShell 5.1 ou PowerShell 7.
 
-O Visual Studio 2026 é requisito do fluxo completo. Execute os comandos abaixo
+O fluxo pela linha de comando usa o SDK e dispensa a IDE. Execute os comandos abaixo
 no terminal integrado da IDE ou em um PowerShell aberto na raiz do repositório.
 
 ### 1. Preparar o repositório
@@ -121,8 +121,8 @@ dotnet restore .\tools\ControlIdDeviceStub\ControlIdDeviceStub.csproj --locked-m
 dotnet tool restore
 ```
 
-O resultado de `dotnet --version` deve pertencer à banda `10.0.3xx` aceita por
-`global.json`.
+O resultado de `dotnet --version` deve ser `10.0.302` ou uma correção posterior
+da banda `10.0.3xx`, conforme a política `latestPatch` de `global.json`.
 
 ### 2. Iniciar o simulador no Terminal 1
 
@@ -130,8 +130,8 @@ O resultado de `dotnet --version` deve pertencer à banda `10.0.3xx` aceita por
 dotnet run --project .\tools\ControlIdDeviceStub\ControlIdDeviceStub.csproj --no-launch-profile
 ```
 
-O simulador escuta em `http://127.0.0.1:6600` e aceita exclusivamente as
-credenciais fictícias `stub-admin` e `stub-password`.
+O simulador escuta em `http://127.0.0.1:6600`. Use as credenciais fictícias
+`stub-admin` e `stub-password`. Esse login não comprova autenticação física.
 
 ### 3. Configurar e iniciar a PoC no Terminal 2
 
@@ -149,7 +149,8 @@ Abra `https://localhost:5001` ou `http://localhost:5000`:
 1. Em `/Auth/Register`, crie a primeira conta local com dados fictícios e senha
    de 12 a 128 caracteres. Ela receberá o papel `Administrator`.
 2. Entre em `/Auth/LocalLogin`.
-3. Em `/Auth/Login`, confirme a conexão com o simulador.
+3. No painel inicial, conecte-se a `127.0.0.1` na porta `6600` por HTTP.
+   Faça o login do simulador em `/Auth/Login` e confira `/Auth/Status`.
 4. Em `OfficialApi`, invoque `system_information.fcgi`.
 5. Em `/Development/Simulator`, altere o cenário ou perfil simulado quando
    quiser exercitar falhas.
@@ -166,8 +167,8 @@ Para executar essa jornada automaticamente:
 powershell -ExecutionPolicy Bypass -File .\tools\smoke-localhost.ps1
 ```
 
-O relatório é criado localmente em `artifacts/smoke/`; esse diretório é ignorado
-pelo Git e, por isso, não é vinculado como arquivo versionado neste README.
+O Git ignora o diretório `artifacts/smoke/`, onde a verificação integrada
+grava o relatório local.
 
 ## Arquitetura resumida
 
@@ -185,12 +186,11 @@ flowchart TB
 Os pontos de entrada são `Program.cs`, `Controllers/`, `Services/`, `Models/`,
 `Data/`, `Views/`, `tests/` e `tools/`. O
 [mapa de responsabilidades](docs/arquitetura/project-file-responsibilities.md)
-explica os módulos e a direção das dependências sem listar manualmente cada
-arquivo.
+explica a função dos módulos e a direção das dependências.
 
 ## Conta local e sessão Control iD
 
-O fluxo humano usa duas autenticações distintas:
+O acesso à PoC e ao equipamento exige duas autenticações distintas:
 
 | Credencial | Protege | Origem | Duração |
 | --- | --- | --- | --- |
@@ -218,6 +218,12 @@ para a matriz completa de permissões.
 - Callbacks e Push de equipamento não usam cookie de navegador nem antiforgery:
   a fronteira correta é chave compartilhada, HMAC, timestamp, nonce, allowlist e
   limite de requisições.
+- A fila Push associa o IP efetivo do equipamento a um `DeviceId` em
+  `Push:Origins`. A resposta de polling não comprova entrega: o estado fica
+  `delivery_uncertain` até um resultado associado. Consulte a
+  [implementação Push](docs/integracao-controlid/push-implementation.md).
+- A consulta e a exportação de privacidade usam POST com antifalsificação e
+  sem cache, para manter o identificador do titular fora da URL.
 - Logs neutralizam separadores de registro e pseudonimizam identificadores. Os
   endpoints públicos de saúde expõem apenas o estado geral; detalhes exigem
   `Administrator`.
@@ -227,6 +233,8 @@ para a matriz completa de permissões.
 Detalhes, configuração e conversão segura de dados legados estão em
 [fortalecimento da segurança](docs/seguranca-privacidade/security-hardening.md)
 e [modelo de dados e recuperação](docs/dados/data-model-and-recovery.md).
+No Windows, o backup protegido usa snapshot SQLite, EFS na área temporária e
+DPAPI na cópia final. A retenção destrutiva preserva duas gerações verificadas.
 
 ## Desenvolvimento e validação
 

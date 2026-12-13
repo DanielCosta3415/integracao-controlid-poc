@@ -34,7 +34,7 @@ public static class RuntimeCapacityMetricsProvider
         RecordStorageSize("sqlite", ResolveSqliteFileSet(configuration, contentRoot), maxFilesPerScope);
         RecordStorageSize("logs", ResolvePath(contentRoot, configuration?["Logging:File:Path"] ?? "Logs"), maxFilesPerScope);
         RecordStorageSize("artifacts", ResolvePath(contentRoot, "artifacts"), maxFilesPerScope);
-        RecordStorageSize("reports", ResolvePath(contentRoot, Path.Combine("docs", "reports")), maxFilesPerScope);
+        RecordStorageSize("reports", ResolvePath(contentRoot, Path.Combine("docs", "historico", "relatorios")), maxFilesPerScope);
 
         RecordDiskCapacity("data", ResolveDirectoryForDisk(ResolveSqliteDataSource(configuration, contentRoot)));
         RecordDiskCapacity("logs", ResolvePath(contentRoot, configuration?["Logging:File:Path"] ?? "Logs"));
@@ -64,18 +64,17 @@ public static class RuntimeCapacityMetricsProvider
 
     private static void RecordDiskCapacity(string scope, string path)
     {
+        var available = false;
         try
         {
-            var directory = Directory.Exists(path) ? path : Path.GetDirectoryName(path);
-            if (string.IsNullOrWhiteSpace(directory))
-                return;
-
-            var root = Path.GetPathRoot(Path.GetFullPath(directory));
-            if (string.IsNullOrWhiteSpace(root))
-                return;
-
-            var drive = new DriveInfo(root);
-            if (!drive.IsReady || drive.TotalSize <= 0)
+            var directory = Path.GetFullPath(path);
+            while (!Directory.Exists(directory) && Path.GetDirectoryName(directory) is { } parent)
+                directory = parent;
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var drive = DriveInfo.GetDrives()
+                .Where(candidate => IsWithinMount(directory, candidate.Name, comparison))
+                .MaxBy(candidate => candidate.Name.Length);
+            if (drive is null || !drive.IsReady || drive.TotalSize <= 0)
                 return;
 
             OperationalMetrics.RecordGauge(DiskTotalMetric, drive.TotalSize, ("scope", scope));
@@ -84,6 +83,7 @@ public static class RuntimeCapacityMetricsProvider
                 DiskFreePercentMetric,
                 Math.Round((double)drive.AvailableFreeSpace / drive.TotalSize * 100, 3),
                 ("scope", scope));
+            available = true;
         }
         catch (IOException)
         {
@@ -97,6 +97,18 @@ public static class RuntimeCapacityMetricsProvider
         {
             return;
         }
+        finally
+        {
+            OperationalMetrics.RecordGauge("controlid.runtime.disk.measurement.available", available ? 1 : 0, ("scope", scope));
+        }
+    }
+
+    private static bool IsWithinMount(string directory, string mount, StringComparison comparison)
+    {
+        var normalized = Path.TrimEndingDirectorySeparator(mount);
+        return directory.Equals(normalized, comparison) ||
+               directory.StartsWith(Path.EndsInDirectorySeparator(normalized)
+                   ? normalized : normalized + Path.DirectorySeparatorChar, comparison);
     }
 
     private static IEnumerable<string> ResolveSqliteFileSet(IConfiguration? configuration, string contentRoot)

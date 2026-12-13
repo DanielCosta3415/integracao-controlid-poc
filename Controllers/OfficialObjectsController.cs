@@ -58,20 +58,30 @@ namespace Integracao.ControlID.PoC.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Load(OfficialObjectsViewModel model)
         {
+            var isAdministrator = User.IsInRole(AppSecurityRoles.Administrator);
+            if (!isAdministrator && (!User.IsInRole(AppSecurityRoles.Operator) ||
+                !string.Equals(model.SelectedObjectName, "areas", StringComparison.OrdinalIgnoreCase)))
+                return Forbid();
+
             model.ActiveSection = "load";
+            model.ResponseJson = string.Empty;
             PopulateDefinitions(model);
             if (!EnsureConnected(model))
                 return View("Index", model);
 
             try
             {
-                var payload = BuildObjectPayload(model.SelectedObjectName, ("where", model.LoadWhereJson));
+                var payload = isAdministrator
+                    ? BuildObjectPayload(model.SelectedObjectName, ("where", model.LoadWhereJson))
+                    : BuildOperatorAreaPayload(model.LoadWhereJson);
 
                 var (result, document) = await _apiService.InvokeJsonAsync("load-objects", payload);
                 EnsureSuccess(result, "Erro ao carregar objetos");
+                model.ResponseJson = isAdministrator
+                    ? FormatJson(result.ResponseBody, document)
+                    : ProjectOperatorAreas(document);
                 model.ResultMessage = $"Consulta do objeto '{model.SelectedObjectName}' concluida com sucesso.";
                 model.ResultStatusType = "success";
-                model.ResponseJson = FormatJson(result.ResponseBody, document);
             }
             catch (Exception ex)
             {
@@ -229,6 +239,37 @@ namespace Integracao.ControlID.PoC.Controllers
             return JsonSerializer.Serialize(payload);
         }
 
+        private static string BuildOperatorAreaPayload(string whereJson)
+        {
+            using var filter = JsonDocument.Parse(whereJson);
+            if (filter.RootElement.ValueKind != JsonValueKind.Object ||
+                !filter.RootElement.TryGetProperty("areas", out var areas) || areas.ValueKind != JsonValueKind.Object ||
+                !areas.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.Number || !id.TryGetInt64(out var areaId) ||
+                filter.RootElement.EnumerateObject().Count() != 1 || areas.EnumerateObject().Count() != 1)
+                throw new InvalidOperationException("A consulta de áreas aceita apenas um filtro por ID.");
+
+            return JsonSerializer.Serialize(new
+            {
+                @object = "areas",
+                fields = new[] { "id", "name" },
+                where = new { areas = new { id = areaId } }
+            });
+        }
+
+        private static string ProjectOperatorAreas(OfficialApiJsonPayload? document)
+        {
+            if (document is null || document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty("areas", out var areas) || areas.ValueKind != JsonValueKind.Array)
+                throw new InvalidOperationException("Resposta de consulta de áreas inválida.");
+
+            var projected = areas.EnumerateArray().Select(area => new
+            {
+                id = area.GetProperty("id").GetInt64(),
+                name = area.GetProperty("name").GetString()
+            });
+            return JsonSerializer.Serialize(new { areas = projected }, new JsonSerializerOptions { WriteIndented = true });
+        }
+
         private static IReadOnlyList<OfficialObjectDefinition> BuildDefinitions()
         {
             static OfficialObjectDefinition D(string name, string summary, string keys, string createJson, string loadWhereJson, string modifyWhereJson, string modifyValuesJson, string dedicated = "") =>
@@ -282,10 +323,12 @@ namespace Integracao.ControlID.PoC.Controllers
 
         private void PopulateDefinitions(OfficialObjectsViewModel model, bool resetSamples = false)
         {
-            model.Definitions = Definitions;
+            model.Definitions = User.IsInRole(AppSecurityRoles.Administrator)
+                ? Definitions
+                : Definitions.Where(item => item.Name == "areas").ToArray();
 
-            var definition = Definitions.FirstOrDefault(item => item.Name.Equals(model.SelectedObjectName, StringComparison.OrdinalIgnoreCase))
-                ?? Definitions.First(item => item.Name.Equals("areas", StringComparison.OrdinalIgnoreCase));
+            var definition = model.Definitions.FirstOrDefault(item => item.Name.Equals(model.SelectedObjectName, StringComparison.OrdinalIgnoreCase))
+                ?? model.Definitions.First(item => item.Name.Equals("areas", StringComparison.OrdinalIgnoreCase));
 
             model.SelectedObjectName = definition.Name;
 

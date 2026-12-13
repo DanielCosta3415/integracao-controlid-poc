@@ -19,12 +19,13 @@ public static class AccessLogQueryBuilder
         var timeRange = new Dictionary<string, long>();
         if (startDate.HasValue)
         {
-            timeRange[">="] = new DateTimeOffset(startDate.Value).ToUnixTimeSeconds();
+            timeRange[">="] = MidnightUtc(startDate.Value).ToUnixTimeSeconds();
         }
 
         if (endDate.HasValue)
         {
-            timeRange["<"] = new DateTimeOffset(endDate.Value.Date.AddDays(1)).ToUnixTimeSeconds();
+            if (endDate.Value.Date < DateTime.MaxValue.Date)
+                timeRange["<"] = MidnightUtc(endDate.Value.Date.AddDays(1)).ToUnixTimeSeconds();
         }
 
         if (timeRange.Count > 0)
@@ -35,9 +36,12 @@ public static class AccessLogQueryBuilder
             @object = "access_logs",
             fields = new[] { "id", "time", "event", "device_id", "user_id", "portal_id" },
             where = new Dictionary<string, object> { ["access_logs"] = filters },
-            order = new[] { "time", "descending" }
+            order = new[] { "time", "descending", "id" }
         };
     }
+
+    private static DateTimeOffset MidnightUtc(DateTime date) =>
+        new(DateTime.SpecifyKind(date.Date, DateTimeKind.Utc));
 
     private static void Add<T>(Dictionary<string, object> filters, string name, T? value)
         where T : struct

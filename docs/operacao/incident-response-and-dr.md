@@ -85,12 +85,12 @@ de autorização que permita acesso indevido.
 | Campo | Procedimento |
 | --- | --- |
 | Sintoma | `/health/live` falha, porta não responde, container/processo encerrado ou erro de startup. |
-| Severidade | SEV1 se indisponibilidade total; SEV2 se há instancia alternativa funcional. |
+| Severidade | SEV1 se indisponibilidade total; SEV2 se houver uma instância alternativa funcional. |
 | Impacto | UI, callbacks, push, métricas e operação local indisponíveis. |
 | Como detectar | Alerta `OBS-001`, probe de `/health/live`, logs de supervisor/container. |
 | Métricas/registros | `controlid_http_requests_total`, registros de inicialização, saída/erro padrão e eventos de implantação. |
 | Diagnóstico | Confirmar processo, porta 8080/porta configurada, variáveis obrigatórias, último commit/tag, `AllowedHosts`, shared key e paths de volume. |
-| Contenção | Pausar novo tráfego, remover instancia quebrada do balanceador ou voltar para imagem anterior se existir. |
+| Contenção | Pausar novo tráfego, retirar a instância com falha do balanceador ou voltar à imagem anterior, se disponível. |
 | Mitigação | Corrigir configuração ausente, reiniciar processo/contêiner ou aplicar reversão técnica documentada. |
 | Recuperação | Validar `/health/live`, `/health/ready`, login local e uma rota segura de leitura. |
 | Comunicação | Informar indisponibilidade, impacto funcional, workaround e próxima atualização interna. |

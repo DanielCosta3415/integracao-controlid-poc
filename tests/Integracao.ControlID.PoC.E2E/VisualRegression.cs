@@ -22,11 +22,12 @@ internal static class VisualRegression
 
         var baselinePath = Path.Combine(baselineDirectory, name + ".png");
         var update = string.Equals(Environment.GetEnvironmentVariable("UPDATE_VISUAL_BASELINES"), "1", StringComparison.Ordinal);
-        if (update || !File.Exists(baselinePath))
+        if (update)
         {
             await File.WriteAllBytesAsync(baselinePath, screenshot, TestContext.Current.CancellationToken);
             return;
         }
+        Assert.True(File.Exists(baselinePath), $"Baseline visual ausente: {baselinePath}");
 
         var baseline = await File.ReadAllBytesAsync(baselinePath, TestContext.Current.CancellationToken);
         var difference = await page.EvaluateAsync<double>(

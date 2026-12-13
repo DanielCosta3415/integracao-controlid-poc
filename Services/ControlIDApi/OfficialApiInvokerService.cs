@@ -11,6 +11,7 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
 {
     public class OfficialApiInvokerService
     {
+        internal const string HttpClientName = "ControlID";
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly ILogger<OfficialApiInvokerService> _logger;
         private readonly ControlIdInputSanitizer _inputSanitizer;
@@ -170,13 +171,16 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
                 return result;
             }
 
-            var client = _httpClientFactory.CreateClient();
+            using var client = _httpClientFactory.CreateClient(HttpClientName);
             client.Timeout = Timeout.InfiniteTimeSpan;
             var requestAborted = cancellationToken.CanBeCanceled
                 ? cancellationToken
                 : _httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
             using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
             timeoutSource.CancelAfter(_requestTimeout);
+            OfficialApiCircuitBreaker.Receipt? receipt = null;
+            var sendStarted = false;
+            var responseCompleted = false;
 
             try
             {
@@ -188,7 +192,13 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
                 requestUrl = BuildUrl(normalizedDeviceAddress, endpoint.Path, normalizedSessionString, normalizedQuery);
                 deviceTarget = BuildMonitoringTarget(normalizedDeviceAddress);
 
-                if (!_circuitBreaker.TryAcquire(endpoint.Id, deviceTarget, out var retryAfter))
+                timeoutSource.Token.ThrowIfCancellationRequested();
+                using var concurrencyLease = await _concurrencyLimiter.AcquireAsync(
+                    deviceTarget,
+                    timeoutSource.Token);
+
+                timeoutSource.Token.ThrowIfCancellationRequested();
+                if (!_circuitBreaker.TryAcquire(endpoint.Id, deviceTarget, out var retryAfter, out receipt))
                 {
                     OperationalMetrics.RecordOfficialApiInvocation(
                         endpoint.Id,
@@ -209,9 +219,13 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
                     return result;
                 }
 
-                using var concurrencyLease = await _concurrencyLimiter.AcquireAsync(
-                    deviceTarget,
-                    timeoutSource.Token);
+                using var request = new HttpRequestMessage(new HttpMethod(endpoint.Method), requestUrl)
+                {
+                    Content = contentFactory()
+                };
+
+                AddCorrelationHeader(request);
+                result.RequestUrl = BuildSafeDisplayUrl(requestUrl);
 
                 _logger.LogInformation(
                     OperationalEventIds.OfficialApiInvocationStarted,
@@ -221,27 +235,21 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
                     PrivacyLogHelper.SanitizeForLog(endpoint.Path),
                     PrivacyLogHelper.SanitizeForLog(deviceTarget));
 
-                using var request = new HttpRequestMessage(new HttpMethod(endpoint.Method), requestUrl)
-                {
-                    Content = contentFactory()
-                };
-
-                AddCorrelationHeader(request);
-
-                result.RequestUrl = BuildSafeDisplayUrl(requestUrl);
-
+                timeoutSource.Token.ThrowIfCancellationRequested();
+                sendStarted = true;
                 using var response = await client.SendAsync(
                     request,
                     HttpCompletionOption.ResponseHeadersRead,
                     timeoutSource.Token);
                 var responseContentType = response.Content.Headers.ContentType?.MediaType ?? string.Empty;
 
-                result.Success = response.IsSuccessStatusCode;
                 result.StatusCode = (int)response.StatusCode;
                 result.ResponseContentType = responseContentType;
-                if (responseDestination != null && result.Success)
+                var hasResponseBody = request.Method != HttpMethod.Head &&
+                    result.StatusCode is not (StatusCodes.Status204NoContent or StatusCodes.Status304NotModified);
+                if (responseDestination != null && response.IsSuccessStatusCode)
                 {
-                    if (response.Content.Headers.ContentLength > _maxStreamingResponseBytes)
+                    if (hasResponseBody && response.Content.Headers.ContentLength > _maxStreamingResponseBytes)
                         throw new InvalidDataException("Response Content-Length exceeds the configured streaming limit.");
 
                     await onResponseHeaders!(
@@ -250,18 +258,24 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
                             responseContentType,
                             response.Content.Headers.ContentLength),
                         timeoutSource.Token);
-                    result.ResponseBodyLength = await OfficialApiResponseBodyReader.CopyToAsync(
-                        response.Content,
-                        responseDestination,
-                        _maxStreamingResponseBytes,
-                        timeoutSource.Token);
+                    if (hasResponseBody)
+                    {
+                        var copiedBytes = await OfficialApiResponseBodyReader.CopyToAsync(
+                            response.Content,
+                            responseDestination,
+                            _maxStreamingResponseBytes,
+                            timeoutSource.Token);
+                        EnsureCompleteBody(response.Content, copiedBytes);
+                        result.ResponseBodyLength = copiedBytes;
+                    }
                 }
-                else
+                else if (hasResponseBody)
                 {
                     var responseBytes = await OfficialApiResponseBodyReader.ReadAsync(
                         response.Content,
                         _maxResponseBodyBytes,
                         timeoutSource.Token);
+                    EnsureCompleteBody(response.Content, responseBytes.LongLength);
                     result.ResponseBodyLength = responseBytes.LongLength;
 
                     if (OfficialApiResponseBodyReader.IsBinaryContentType(responseContentType))
@@ -275,25 +289,27 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
                     }
                 }
 
+                timeoutSource.Token.ThrowIfCancellationRequested();
+                responseCompleted = true;
                 if (OfficialApiCircuitBreaker.IsTransientStatusCode(result.StatusCode))
                 {
-                    _circuitBreaker.RecordFailure(endpoint.Id, deviceTarget);
+                    receipt?.RecordFailure();
                 }
                 else
                 {
-                    _circuitBreaker.RecordSuccess(endpoint.Id, deviceTarget);
+                    receipt?.RecordSuccess();
                 }
 
                 stopwatch.Stop();
                 OperationalMetrics.RecordOfficialApiInvocation(
                     PrivacyLogHelper.SanitizeForLog(endpoint.Id),
                     endpoint.Method,
-                    result.Success ? "success" : "http_error",
+                    response.IsSuccessStatusCode ? "success" : "http_error",
                     result.StatusCode,
                     stopwatch.Elapsed.TotalMilliseconds);
 
                 _logger.Log(
-                    result.Success ? LogLevel.Information : LogLevel.Warning,
+                    response.IsSuccessStatusCode ? LogLevel.Information : LogLevel.Warning,
                     OperationalEventIds.OfficialApiInvocationCompleted,
                     "Official endpoint {EndpointId} completed with status {StatusCode} in {ElapsedMs} ms. Target {DeviceTarget}. ContentType {ContentType}.",
                     endpoint.Id,
@@ -302,6 +318,7 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
                     PrivacyLogHelper.SanitizeForLog(deviceTarget),
                     PrivacyLogHelper.SanitizeForLog(responseContentType));
 
+                result.Success = response.IsSuccessStatusCode;
                 return result;
             }
             catch (OfficialApiConcurrencyRejectedException ex)
@@ -323,7 +340,7 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
                     PrivacyLogHelper.SanitizeForLog(deviceTarget));
                 return result;
             }
-            catch (InvalidOperationException ex)
+            catch (InvalidOperationException ex) when (!sendStarted)
             {
                 stopwatch.Stop();
                 OperationalMetrics.RecordOfficialApiInvocation(
@@ -346,13 +363,13 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
                     "Nao foi possivel validar os dados enviados ao endpoint.");
                 return result;
             }
-            catch (InvalidDataException ex)
+            catch (InvalidDataException ex) when (sendStarted)
             {
                 stopwatch.Stop();
                 result.Success = false;
                 result.StatusCode = StatusCodes.Status502BadGateway;
                 result.ErrorMessage = "A resposta do equipamento excedeu o limite de tamanho configurado.";
-                _circuitBreaker.RecordFailure(endpoint.Id, deviceTarget);
+                receipt?.RecordFailure();
                 OperationalMetrics.RecordOfficialApiInvocation(
                     endpoint.Id,
                     endpoint.Method,
@@ -368,10 +385,35 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
                     PrivacyLogHelper.SanitizeForLog(deviceTarget));
                 return result;
             }
-            catch (OperationCanceledException ex) when (!requestAborted.IsCancellationRequested)
+            catch (OperationCanceledException) when (requestAborted.IsCancellationRequested)
             {
                 stopwatch.Stop();
-                _circuitBreaker.RecordFailure(endpoint.Id, deviceTarget);
+                OperationalMetrics.RecordOfficialApiInvocation(
+                    endpoint.Id,
+                    endpoint.Method,
+                    "cancelled",
+                    result.StatusCode == 0 ? null : result.StatusCode,
+                    stopwatch.Elapsed.TotalMilliseconds);
+                result.ErrorMessage = "A comunicação com o equipamento foi cancelada.";
+                return result;
+            }
+            catch (OperationCanceledException ex) when (timeoutSource.IsCancellationRequested)
+            {
+                stopwatch.Stop();
+                if (!sendStarted)
+                {
+                    result.StatusCode = StatusCodes.Status429TooManyRequests;
+                    result.ErrorMessage = "Tempo limite local excedido antes do envio ao equipamento. Tente novamente em instantes.";
+                    OperationalMetrics.RecordOfficialApiInvocation(
+                        endpoint.Id,
+                        endpoint.Method,
+                        "blocked_local_timeout",
+                        result.StatusCode,
+                        stopwatch.Elapsed.TotalMilliseconds);
+                    return result;
+                }
+
+                receipt?.RecordFailure();
                 OperationalMetrics.RecordOfficialApiInvocation(
                     endpoint.Id,
                     endpoint.Method,
@@ -390,27 +432,16 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
                 result.ErrorMessage = "Tempo limite excedido ao comunicar com o equipamento.";
                 return result;
             }
-            catch (OperationCanceledException)
-            {
-                stopwatch.Stop();
-                OperationalMetrics.RecordOfficialApiInvocation(
-                    endpoint.Id,
-                    endpoint.Method,
-                    "cancelled",
-                    null,
-                    stopwatch.Elapsed.TotalMilliseconds);
-                result.ErrorMessage = "A comunicação com o equipamento foi cancelada.";
-                return result;
-            }
             catch (Exception ex)
             {
                 stopwatch.Stop();
-                _circuitBreaker.RecordFailure(endpoint.Id, deviceTarget);
+                if (sendStarted)
+                    receipt?.RecordFailure();
                 OperationalMetrics.RecordOfficialApiInvocation(
                     endpoint.Id,
                     endpoint.Method,
                     "unexpected_failure",
-                    null,
+                    result.StatusCode == 0 ? null : result.StatusCode,
                     stopwatch.Elapsed.TotalMilliseconds);
 
                 _logger.LogError(
@@ -424,6 +455,25 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
                 result.ErrorMessage = SecurityTextHelper.BuildSafeUserMessage("Falha ao invocar o endpoint oficial", ex);
                 return result;
             }
+            finally
+            {
+                receipt?.Dispose();
+                if (!string.IsNullOrEmpty(result.ErrorMessage))
+                    result.Success = false;
+
+                if (!responseCompleted && sendStarted &&
+                    !HttpMethods.IsGet(endpoint.Method) && !HttpMethods.IsHead(endpoint.Method) &&
+                    !HttpMethods.IsOptions(endpoint.Method))
+                {
+                    result.ErrorMessage += " O efeito no equipamento não foi confirmado; verifique antes de repetir.";
+                }
+            }
+        }
+
+        private static void EnsureCompleteBody(HttpContent content, long receivedBytes)
+        {
+            if (content.Headers.ContentLength is { } expectedBytes && receivedBytes != expectedBytes)
+                throw new IOException("Response body does not match its declared Content-Length.");
         }
 
         /// <summary>

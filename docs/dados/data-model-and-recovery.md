@@ -113,23 +113,46 @@ Use o script abaixo antes de validar mudanças de schema em um SQLite local com 
 powershell -ExecutionPolicy Bypass -File .\tools\backup-sqlite.ps1
 ```
 
-O script copia o arquivo `.db` e, se existirem, os arquivos `-wal` e `-shm` para `artifacts/backups/sqlite-<timestamp>/`, junto com um manifesto. Ele não altera o banco de origem.
+Com a aplicação compilada, o script usa a API de backup on-line do SQLite para
+criar um snapshot consistente em uma nova geração em `artifacts/backups/`, com
+manifesto. A origem é aberta somente para leitura; os dados confirmados visíveis
+ao SQLite entram no snapshot sem copiar `-wal` e `-shm` separadamente.
 
 Para operação real, prefira o wrapper operacional, que pode espelhar o backup
-para destino fora do host, executar restore-smoke e aplicar retenção somente com
-confirmação textual:
+para destino fora do host e executar o ensaio de restauração da própria geração:
 
 ```powershell
 $env:CONTROLID_BACKUP_MIRROR_DIRECTORY = "\\servidor-seguro\backups\controlid-poc"
 powershell -ExecutionPolicy Bypass -File .\tools\backup-sqlite-operational.ps1 -RunRestoreSmoke
 ```
 
-Backups novos são protegidos por DPAPI por padrão e recebem extensão `.protected`. Use `-Unprotected` apenas para interoperabilidade local temporária e registre a justificativa. O manifesto informa `Protected`, `Protection` e `ProtectionScope`.
+No Windows, o backup protegido exige diretório temporário com ACL restrita e
+EFS verificado. Sem EFS, o script falha; não use `-Unprotected` como alternativa
+para dados reais. O snapshot final recebe proteção DPAPI e extensão
+`.protected`. O manifesto registra o mecanismo e o escopo da proteção. Uma
+cópia espelhada não prova que a identidade do ambiente-alvo consegue abri-la.
+
+Para bancos com dados protegidos, informe `-KeyRingPath` para embutir os XML
+do chaveiro com proteção DPAPI. Para o ensaio, forneça `-CertificatePath` e
+`-CertificatePasswordFile` quando o chaveiro usar PKCS#12, e
+`-ApplicationName` se o nome original não for o padrão. Guarde certificado
+e acesso à senha separadamente, sob controle de recuperação.
+
+A retenção por idade é simulada por padrão. Quando houver gerações vencidas, a
+exclusão exige `-ApplyRetention`, a confirmação `EXCLUIR BACKUPS ANTIGOS`
+e um ensaio bem-sucedido da nova geração na mesma execução. O wrapper grava
+`restore-verified.marker` com caminhos relativos e hashes SHA-256 após
+confirmar que os arquivos não mudaram durante o ensaio. Só expurga se encontrar
+duas gerações distintas do mesmo banco com recibos ainda compatíveis com os
+arquivos. Ambas são preservadas mesmo se estiverem vencidas. O caminho do banco
+e o nome original da geração devem coincidir com o manifesto. Cópias renomeadas,
+outras origens e manifestos antigos sem geração ficam fora da contagem e do
+expurgo automático. O recibo local não substitui um ensaio no alvo.
 
 Recomendações:
 
-- Pare a aplicação antes do backup quando possível, para reduzir risco de cópia parcial.
-- Se o banco estiver em WAL mode, preserve sempre `.db`, `-wal` e `-shm` juntos.
+- Para contenção ou restauração real, pare os escritores e preserve juntos o
+  banco ativo e seus arquivos auxiliares; isso é distinto do snapshot on-line.
 - Proteja backups como dados sensíveis; eles podem conter usuários, sessões, fotos, biometria, logs e payloads brutos.
 - Restrinja permissões locais de SQLite, logs e backups com `powershell -ExecutionPolicy Bypass -File .\tools\harden-local-state.ps1`.
 - Não versionar backups.
@@ -142,7 +165,10 @@ Restore sobrescreve estado local e exige confirmação humana. Procedimento reco
 1. Parar a aplicação e qualquer processo que esteja usando o SQLite.
 2. Fazer backup do estado atual com `tools/backup-sqlite.ps1`.
 3. Validar o backup escolhido com `tools/restore-smoke-sqlite.ps1`.
-4. Com confirmação humana, copiar a cópia restaurada validada para o caminho configurado em `ConnectionStrings:DefaultConnection`, preservando também `-wal` e `-shm` quando existirem.
+4. Com confirmação humana, materializar a mesma geração validada no destino
+   configurado em `ConnectionStrings:DefaultConnection`, com o chaveiro
+   correspondente e sem misturar arquivos auxiliares de gerações diferentes.
+   O ensaio remove sua própria cópia temporária; não a use como destino de restore.
 5. Rodar `dotnet build .\Integracao.ControlID.PoC.sln --no-restore -v:minimal`.
 6. Subir a aplicação em ambiente local controlado e validar os fluxos afetados.
 
@@ -152,13 +178,13 @@ Restore sobrescreve estado local e exige confirmação humana. Procedimento reco
 flowchart TD
     Change["Mudança de schema, implantação ou incidente"]
     Stop{"É possível parar a aplicação?"}
-    Quiesce["Parar escritores e preservar DB, WAL e SHM"]
+    Quiesce["Parar escritores e preservar o estado antes da mudança"]
     Record["Registrar origem, commit, horário e responsável"]
     Backup["Executar backup protegido e gerar manifesto"]
     Mirror{"Destino externo aprovado está disponível?"}
     External["Espelhar cópia criptografada fora do host"]
     Smoke["Executar restore-smoke em cópia temporária"]
-    Valid{"Integridade e migrações foram validadas?"}
+    Valid{"Migrações, integridade, esquema e valores protegidos foram verificados?"}
     Proceed["Autorizar mudança ou restauração real"]
     Preserve["Preservar estado atual antes de sobrescrever"]
     Restore["Restaurar somente com confirmação humana"]
@@ -185,13 +211,21 @@ flowchart TD
     Fail --> Evidence
 ```
 
-O caminho “não” para parada não declara consistência garantida: o manifesto deve
-registrar que houve processo ativo, e o restore-smoke decide se a cópia pode ser
-usada. A restauração real continua proibida sem confirmação humana.
+O snapshot pode ser criado com o processo ativo. Registre o contexto e verifique
+a geração antes de usá-la; a restauração real exige parar escritores e obter
+confirmação humana.
 
 RTO/RPO não estão garantidos para produção até existir validação no ambiente-alvo. Para a release operacional, `ops.local.json` deve registrar os valores aprovados, e `tools/operational-readiness-check.ps1 -RequireConfig` bloqueia status pendente. O fechamento completo está em [docs/operacao/residual-risk-closure.md](../operacao/residual-risk-closure.md).
 
 ## Teste de restauração em cópia temporária
+
+Após compilar em Debug, execute no Windows `python tests/scripts/test_sqlite_backup.py`
+para validar o snapshot com uma escrita WAL pendente e a decisão de retenção
+sem excluir backups. Em perfil descartável já configurado para EFS, acrescente
+`--protected` para incluir a ida e volta por DPAPI. O teste .NET
+`SqliteRecoveryTests` verifica separadamente o chaveiro com certificado
+PKCS#12 temporário e rejeita senha incorreta. Esses testes não comprovam
+a recuperação em outro computador.
 
 Para validar que um backup pode ser aberto e receber migrations sem sobrescrever o banco real:
 
@@ -199,9 +233,29 @@ Para validar que um backup pode ser aberto e receber migrations sem sobrescrever
 powershell -ExecutionPolicy Bypass -File .\tools\restore-smoke-sqlite.ps1
 ```
 
-Sem parâmetro, o script usa a cópia de segurança mais recente em `artifacts/backups/`. Ele copia ou descriptografa o arquivo para `artifacts/restore-smoke/`, executa `dotnet ef database update --no-build --connection ...` sobre essa cópia e grava um manifesto do teste.
+Sem `-BackupDirectory`, o script seleciona a geração mais recente em
+`artifacts/backups/`. A cópia de trabalho fica em diretório temporário com
+ACL restrita e EFS verificado ao abrir entrada protegida ou chaveiro embutido.
+Antes de migrar, o script verifica a integridade e a presença das 17 tabelas
+iniciais. Isso impede a aprovação de um arquivo vazio por recriação do esquema,
+mas não comprova a presença de todas as linhas esperadas.
+O script aplica migrações do EF apenas nessa cópia, verifica integridade,
+chaves estrangeiras, tabelas e colunas do modelo, índices únicos de identidade e
+a abertura de cada valor `dp:v1:` nas colunas catalogadas, sem gerar novas chaves.
+Para verificação criptográfica, usa o chaveiro embarcado ou o indicado por
+`-KeyRingPath`; uma base sem valores protegidos não testa a disponibilidade de
+chaves para outra geração. A cópia temporária é removida; em
+`artifacts/restore-smoke/` fica o manifesto do ensaio, não o banco restaurado.
 
 ## Proteção criptográfica do estado sensível
+
+Antes de executar a conversão, confira o chaveiro, o nome da aplicação e o
+certificado usados pela instância que lerá os dados. Os padrões do script são
+`artifacts/runtime/data-protection-keys` e `Integracao.ControlID.PoC`.
+Se a configuração diferir, informe `-DataProtectionKeyPath` e `-ApplicationName`.
+Após a conversão, o script verifica a leitura em outro processo com esses
+parâmetros e o certificado informado. Em caso de falha, preserve a cópia de
+segurança e o chaveiro. A verificação não desfaz a conversão.
 
 Novas gravações protegem, antes da persistência, sessão oficial, template
 biométrico, valor de cartão e QR Code, imagem de foto, valor de configuração e
@@ -211,8 +265,9 @@ criptográfico no SQLite; a aplicação devolve o valor lógico após a abertura
 Essa proteção não cifra tabelas, índices, identificadores, datas nem o arquivo
 SQLite inteiro. Fora de `Development`, o host deve atestar volume criptografado,
 persistir o chaveiro e protegê-lo por certificado PKCS#12. Backups recuperáveis
-precisam incluir banco, arquivos `-wal`/`-shm` quando existirem, chaveiro,
-certificado e acesso à senha correspondente.
+precisam incluir o snapshot e acesso ao chaveiro, ao certificado e à senha
+correspondentes. Preserve o conjunto `.db`, `-wal` e `-shm` apenas ao lidar
+com estado ativo ou com gerações legadas que tenham sido copiadas nesse formato.
 
 Para dados legados, não habilite conversão automática em um banco real. Execute
 o procedimento confirmado, que cria backup protegido e ensaia restauração antes

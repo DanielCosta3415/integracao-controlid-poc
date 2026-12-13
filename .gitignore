@@ -12,6 +12,7 @@ obj/
 # Local runtime data
 Logs/
 artifacts/
+.guardian-state/
 integracao_controlid.db
 integracao_controlid.db-shm
 integracao_controlid.db-wal
@@ -31,3 +32,4 @@ app-run.err.log
 # OS/editor noise
 .DS_Store
 Thumbs.db
+tests/browser-coverage/node_modules/

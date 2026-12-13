@@ -1,158 +1,264 @@
+<#
+.SYNOPSIS
+Verifica uma instancia dedicada do simulador Control iD em loopback.
+.PARAMETER StrictContract
+Exercita o subconjunto estrito de fixtures. Sem a opcao, roda apenas o smoke
+permissivo; nenhum dos modos comprova compatibilidade fisica.
+#>
 [CmdletBinding()]
 param(
     [string]$StubUrl = "http://127.0.0.1:6600",
     [string]$ReportPath = ".\artifacts\reports\controlid-stub-contract-latest.md",
-    [int]$TimeoutSec = 20
+    [ValidateRange(1, 300)][int]$TimeoutSec = 20,
+    [switch]$StrictContract
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+$baseUri = [Uri]$StubUrl
+if (-not $baseUri.IsAbsoluteUri -or $baseUri.Scheme -ne "http" -or
+    $baseUri.Host -notin @("127.0.0.1", "[::1]") -or $baseUri.Port -lt 1 -or
+    $baseUri.AbsolutePath -ne "/" -or $baseUri.UserInfo -or $baseUri.Query -or $baseUri.Fragment) {
+    throw "Informe uma URL HTTP de origem em loopback literal (127.0.0.1 ou [::1])."
+}
+
+Add-Type -AssemblyName System.Net.Http, System.IO.Compression
+
 $root = Split-Path -Parent $PSScriptRoot
-$stubProject = Join-Path $root "tools\ControlIdDeviceStub\ControlIdDeviceStub.csproj"
-$artifactsDir = Join-Path $root "artifacts\device-contract"
+$stubDir = Join-Path $PSScriptRoot "ControlIdDeviceStub"
+$stubProject = Join-Path $stubDir "ControlIdDeviceStub.csproj"
+$stubDll = Join-Path $stubDir "bin\Debug\net10.0\ControlIdDeviceStub.dll"
+$reportFullPath = if ([IO.Path]::IsPathRooted($ReportPath)) { $ReportPath } else { Join-Path $root $ReportPath }
+$mode = if ($StrictContract) { "strict" } else { "permissive" }
 $startedProcess = $null
+$handler = [Net.Http.HttpClientHandler]::new()
+$handler.UseProxy = $false
+$handler.AllowAutoRedirect = $false
+$client = [Net.Http.HttpClient]::new($handler)
+$client.BaseAddress = $baseUri
+$client.Timeout = [TimeSpan]::FromSeconds($TimeoutSec)
+$checks = [System.Collections.Generic.List[string]]::new()
 
-function Test-StubReady {
-    param([Parameter(Mandatory = $true)][string]$BaseUrl)
+function Invoke-Fixture {
+    param(
+        [string]$Path,
+        [string]$Method = "POST",
+        [object]$Body,
+        [string]$RawBody,
+        [int]$Expected = 200,
+        [string]$ErrorCode,
+        [string]$ContentType = "application/json"
+    )
 
+    $request = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::new($Method), $Path)
     try {
-        Invoke-WebRequest -Uri ($BaseUrl.TrimEnd("/") + "/system_information.fcgi") -Method Get -TimeoutSec 2 -UseBasicParsing | Out-Null
-        return $true
-    }
-    catch {
-        return $false
-    }
-}
-
-function Wait-StubReady {
-    param(
-        [Parameter(Mandatory = $true)][string]$BaseUrl,
-        [Parameter(Mandatory = $true)][int]$TimeoutSeconds
-    )
-
-    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-    while ((Get-Date) -lt $deadline) {
-        if (Test-StubReady -BaseUrl $BaseUrl) {
-            return
+        if ($PSBoundParameters.ContainsKey("Body")) {
+            $RawBody = $Body | ConvertTo-Json -Depth 10 -Compress
         }
-
-        Start-Sleep -Milliseconds 500
+        if ($PSBoundParameters.ContainsKey("Body") -or $PSBoundParameters.ContainsKey("RawBody")) {
+            $request.Content = [Net.Http.StringContent]::new($RawBody, [Text.Encoding]::UTF8, $ContentType)
+        }
+        $response = $client.SendAsync($request).GetAwaiter().GetResult()
+        try {
+            if ([int]$response.StatusCode -ne $Expected) {
+                throw "$Method ${Path}: HTTP $([int]$response.StatusCode), esperado $Expected."
+            }
+            if ($Expected -eq 405 -and $response.Content.Headers.Allow -notcontains "POST") {
+                throw "$Method ${Path}: resposta 405 sem Allow: POST."
+            }
+            if ($response.Content.Headers.ContentType.MediaType -eq "application/zip") {
+                return ,$response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
+            }
+            $json = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+            if ($ErrorCode -and $json.code -ne $ErrorCode) {
+                throw "$Method ${Path}: codigo '$($json.code)', esperado '$ErrorCode'."
+            }
+            return $json
+        }
+        finally {
+            $response.Dispose()
+        }
     }
-
-    throw "Stub Control iD nao respondeu em $TimeoutSeconds segundos."
-}
-
-function Start-HiddenDotnetProcess {
-    param(
-        [Parameter(Mandatory = $true)][string]$Arguments,
-        [Parameter(Mandatory = $true)][string]$WorkingDirectory
-    )
-
-    $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
-    $startInfo.FileName = (Get-Command dotnet).Source
-    $startInfo.Arguments = $Arguments
-    $startInfo.WorkingDirectory = $WorkingDirectory
-    $startInfo.UseShellExecute = $false
-    $startInfo.CreateNoWindow = $true
-    $startInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
-    return [System.Diagnostics.Process]::Start($startInfo)
+    finally {
+        $request.Dispose()
+    }
 }
 
 Push-Location $root
 try {
-    if (-not (Test-Path $artifactsDir)) {
-        New-Item -ItemType Directory -Force -Path $artifactsDir | Out-Null
+    dotnet build $stubProject --no-restore -c Debug -v:minimal
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar o simulador." }
+
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = (Get-Command dotnet).Source
+    $start.Arguments = "`"$stubDll`""
+    $start.WorkingDirectory = $stubDir
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+    $start.EnvironmentVariables["CONTROLID_STUB_URL"] = $baseUri.GetLeftPart([UriPartial]::Authority)
+    $start.EnvironmentVariables["Stub__StrictContract"] = [string][bool]$StrictContract
+    $startedProcess = [Diagnostics.Process]::Start($start)
+
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSec)
+    $status = $null
+    $readinessError = "resposta sem o PID esperado"
+    do {
+        if ($startedProcess.HasExited) { throw "O simulador encerrou antes de ficar pronto." }
+        try { $status = Invoke-Fixture "/__stub/status" -Method GET } catch { $readinessError = $_.Exception.Message }
+        if ($null -ne $status -and $status.process_id -eq $startedProcess.Id) { break }
+        $status = $null
+        Start-Sleep -Milliseconds 200
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if ($null -eq $status -or $status.contract_mode -ne $mode -or $status.evidence -ne "synthetic") {
+        throw "Nao foi possivel identificar a instancia sintetica em modo ${mode}: $readinessError."
     }
 
-    dotnet build $stubProject --no-restore -v:minimal
-    if ($LASTEXITCODE -ne 0) {
-        exit $LASTEXITCODE
-    }
+    $session = (Invoke-Fixture "/login.fcgi" -Body @{ login = "stub-admin"; password = [Guid]::NewGuid().ToString("N") }).session
+    if (-not $session) { throw "Login sem sessao sintetica." }
+    $sessionQuery = "?session=$([Uri]::EscapeDataString($session))"
+    if (-not (Invoke-Fixture "/session_is_valid.fcgi$sessionQuery").session_is_valid) { throw "Sessao sintetica rejeitada." }
+    if (-not (Invoke-Fixture "/system_information.fcgi").product_name) { throw "Identidade sintetica ausente." }
+    Invoke-Fixture "/logout.fcgi$sessionQuery" | Out-Null
+    $checks.Add("Sessao e informacoes do sistema: POST, respostas sinteticas verificadas.")
 
-    $alreadyRunning = Test-StubReady -BaseUrl $StubUrl
-    if (-not $alreadyRunning) {
-        $arguments = "run --project `"$stubProject`" --no-build --no-launch-profile"
-        $startedProcess = Start-HiddenDotnetProcess -Arguments $arguments -WorkingDirectory $root
-        Wait-StubReady -BaseUrl $StubUrl -TimeoutSeconds $TimeoutSec
-    }
-
-    powershell -ExecutionPolicy Bypass -File ".\tools\contract-controlid-device.ps1" `
-        -DeviceUrl $StubUrl `
-        -Username "stub-admin" `
-        -Password "stub-password" `
-        -ReportPath $ReportPath
-    if ($LASTEXITCODE -ne 0) {
-        throw "O contrato principal com o simulador falhou."
-    }
-
-    $managementUrl = $StubUrl.TrimEnd("/") + "/__stub"
-    $catalog = Invoke-RestMethod -Uri "$managementUrl/catalog" -Method Get -TimeoutSec $TimeoutSec
-    $requiredScenarios = @("normal", "slow", "bad-request", "unauthorized", "rate-limited", "invalid-json", "oversized-response", "session-expired", "network-drop")
-    foreach ($scenario in $requiredScenarios) {
-        if ($catalog.scenarios -notcontains $scenario) {
-            throw "Cenario obrigatorio ausente no simulador: $scenario"
+    if ($StrictContract) {
+        $probe = Join-Path $PSScriptRoot "contract-controlid-device.ps1"
+        $syntheticPassword = [Guid]::NewGuid().ToString("N")
+        foreach ($probeCase in @("normal", "session-expired")) {
+            if ($probeCase -eq "session-expired") {
+                Invoke-Fixture "/__stub/scenario" -Body @{ name = $probeCase; endpoint = "/session_is_valid.fcgi" } | Out-Null
+            }
+            $probeReport = "artifacts/reports/synthetic-device-$probeCase.md"
+            & powershell -NoProfile -ExecutionPolicy Bypass -File $probe -DeviceUrl $StubUrl -Username "fixture" -Password $syntheticPassword -ReportPath $probeReport
+            $expectedExit = if ($probeCase -eq "normal") { 0 } else { 1 }
+            if ($LASTEXITCODE -ne $expectedExit) { throw "Unexpected probe status: $probeCase" }
+            if ($expectedExit -eq 1 -and -not (Select-String -LiteralPath $probeReport -SimpleMatch "[FAIL] session_is_valid.fcgi" -Quiet)) {
+                throw "The expired session was not rejected by the validity check."
+            }
         }
-    }
+        Invoke-Fixture "/__stub/reset" -Body @{} | Out-Null
+        $checks.Add("Consumidor de bancada: sessao valida aceita e expirada recusada em loopback.")
+        Invoke-Fixture "/not-in-fixture.fcgi" -Method PUT -Expected 404 -ErrorCode "unknown_route" | Out-Null
+        Invoke-Fixture "/system_information.fcgi" -Method GET -Expected 405 -ErrorCode "invalid_method" | Out-Null
+        Invoke-Fixture "/system_information.fcgi" -Body @{} -Expected 400 -ErrorCode "unexpected_body" | Out-Null
+        Invoke-Fixture "/load_objects.fcgi" -Expected 400 -ErrorCode "missing_body" | Out-Null
+        Invoke-Fixture "/load_objects.fcgi" -RawBody "{" -Expected 400 -ErrorCode "invalid_body" | Out-Null
+        Invoke-Fixture "/load_objects.fcgi" -Body @{ object = 1 } -Expected 400 -ErrorCode "invalid_body" | Out-Null
+        Invoke-Fixture "/load_objects.fcgi" -Body @{ object = "users" } -ContentType "text/plain" -Expected 415 -ErrorCode "invalid_media_type" | Out-Null
+        $checks.Add("I02: 404 para rota desconhecida, 405 com Allow, 400 para corpo ausente/invalido/inesperado e 415 para tipo incorreto.")
 
-    $resetBody = @{ profile = "idface"; datasetSize = 1000 } | ConvertTo-Json -Compress
-    $reset = Invoke-RestMethod -Uri "$managementUrl/reset" -Method Post -ContentType "application/json" -Body $resetBody -TimeoutSec $TimeoutSec
-    if ($reset.dataset_size -ne 1000 -or $reset.profile.name -ne "idface") {
-        throw "O simulador nao aplicou perfil e massa deterministica."
-    }
-
-    $scenarioBody = @{ name = "bad-request"; endpoint = "/system_information.fcgi" } | ConvertTo-Json -Compress
-    Invoke-RestMethod -Uri "$managementUrl/scenario" -Method Post -ContentType "application/json" -Body $scenarioBody -TimeoutSec $TimeoutSec | Out-Null
-    try {
-        Invoke-WebRequest -Uri "$StubUrl/system_information.fcgi" -Method Get -UseBasicParsing -TimeoutSec $TimeoutSec | Out-Null
-        throw "O cenario bad-request nao alterou o status HTTP."
-    }
-    catch {
-        $statusCode = [int]$_.Exception.Response.StatusCode
-        if ($statusCode -ne 400) {
-            throw
+        foreach ($profile in @("idbox", "idblock-next", "iduhf", "idface-max")) {
+            $reset = Invoke-Fixture "/__stub/reset" -Body @{ profile = $profile }
+            if ($reset.profile.name -ne $profile -or $reset.profile.evidence -ne "synthetic") { throw "Perfil incorreto." }
+            if ($profile -eq "idblock-next") {
+                Invoke-Fixture "/door_state.fcgi" -Body @{} -Expected 501 -ErrorCode "fixture_not_supported" | Out-Null
+                if ((Invoke-Fixture "/get_catra_info.fcgi" -Method GET).entry -ne 6) { throw "Fixture de giro incorreta." }
+            }
+            else {
+                $doors = (Invoke-Fixture "/door_state.fcgi" -Body @{}).doors
+                $expectedDoors = if ($profile -eq "idbox") { "1,2,3,4" } else { "1" }
+                if (($doors.door -join ",") -ne $expectedDoors) { throw "Portais incorretos para $profile." }
+                if ($profile -eq "idface-max") {
+                    if ((Invoke-Fixture "/gpio_state.fcgi" -Body @{ gpio = 2 }).gpio -ne 2) { throw "Fixture GPIO incorreta." }
+                }
+                else {
+                    Invoke-Fixture "/gpio_state.fcgi" -Body @{ gpio = 2 } -Expected 501 -ErrorCode "fixture_not_supported" | Out-Null
+                }
+            }
         }
+        $checks.Add("I03: quatro portais iDBox, giro iDBlock Next, rele interno iDUHF e leitura GPIO iDFace Max; rejeicoes em perfis sem fixture.")
+
+        Invoke-Fixture "/create_objects.fcgi" -Body @{ object = "access_logs"; values = @(
+            @{ id = 12; time = 1713000001; event = 7 },
+            @{ id = 40; time = 1713000002; event = 7 },
+            @{ id = 3;  time = 1713000001; event = 7 },
+            @{ id = 99; time = 1713000003; event = 7 },
+            @{ id = 98; time = 1712999999; event = 7 }
+        ) } | Out-Null
+        $query = @{
+            object = "access_logs"; fields = @("id", "event")
+            where = @{ access_logs = @{ time = @{ ">=" = 1713000000; "<" = 1713000003 } } }
+            order = @("time", "descending", "id"); limit = 3; offset = 0
+        }
+        $page = (Invoke-Fixture "/load_objects.fcgi" -Body $query).access_logs
+        $query.offset = 2
+        $next = (Invoke-Fixture "/load_objects.fcgi" -Body $query).access_logs
+        if (($page.id -join ",") -ne "1,12,3" -or ($next.id -join ",") -ne "3,40") {
+            throw "Ordenacao global, lookahead ou segunda pagina incorretos."
+        }
+        foreach ($row in @($page) + @($next)) {
+            if (($row.PSObject.Properties.Name -join ",") -ne "id,event") { throw "Projecao incorreta." }
+        }
+        $checks.Add("I05: ordem global com empate, intervalo de datas semiaberto, projecao, lookahead e segunda pagina.")
+
+        $bytes = Invoke-Fixture "/export_objects.fcgi" -Body @{ object = "users" }
+        $stream = [IO.MemoryStream]::new([byte[]]$bytes)
+        try {
+            $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Read)
+            try {
+                if (($zip.Entries.FullName -join ",") -ne "users.csv,cards.csv") { throw "Entradas ZIP incorretas." }
+                foreach ($entry in $zip.Entries) {
+                    $reader = [IO.StreamReader]::new($entry.Open())
+                    try {
+                        $expectedCsv = if ($entry.FullName -eq "users.csv") { "id`n1`n" } else { "id,user_id`n1,1`n" }
+                        if ($reader.ReadToEnd() -cne $expectedCsv) { throw "CSV sintetico incorreto: $($entry.FullName)." }
+                    }
+                    finally { $reader.Dispose() }
+                }
+            }
+            finally { $zip.Dispose() }
+        }
+        finally { $stream.Dispose() }
+        $checks.Add("I06: application/zip aberto e entradas users.csv/cards.csv conferidas.")
+    }
+    else {
+        Invoke-Fixture "/not-in-fixture.fcgi" -Method GET | Out-Null
+        Invoke-Fixture "/system_information.fcgi" -Method GET | Out-Null
+        $checks.Add("Smoke permissivo: aceita metodo alternativo e fallback; nao comprova conformidade.")
     }
 
-    $slowBody = @{ name = "slow"; endpoint = "/system_information.fcgi"; delayMs = 100 } | ConvertTo-Json -Compress
-    Invoke-RestMethod -Uri "$managementUrl/scenario" -Method Post -ContentType "application/json" -Body $slowBody -TimeoutSec $TimeoutSec | Out-Null
-    $elapsed = Measure-Command {
-        Invoke-WebRequest -Uri "$StubUrl/system_information.fcgi" -Method Get -UseBasicParsing -TimeoutSec $TimeoutSec | Out-Null
+    $catalog = Invoke-Fixture "/__stub/catalog" -Method GET
+    foreach ($scenario in @("normal", "slow", "bad-request", "unauthorized", "rate-limited", "invalid-json", "oversized-response", "session-expired", "network-drop")) {
+        if ($catalog.scenarios -notcontains $scenario) { throw "Cenario ausente: $scenario." }
     }
-    if ($elapsed.TotalMilliseconds -lt 75) {
-        throw "O cenario slow nao aplicou a latencia configurada."
-    }
+    $reset = Invoke-Fixture "/__stub/reset" -Body @{ profile = "idface"; datasetSize = 1000 }
+    if ($reset.dataset_size -ne 1000 -or $reset.profile.name -ne "idface") { throw "Perfil ou massa incorreta." }
+    Invoke-Fixture "/__stub/scenario" -Body @{ name = "bad-request"; endpoint = "/system_information.fcgi" } | Out-Null
+    Invoke-Fixture "/system_information.fcgi" -Expected 400 | Out-Null
+    Invoke-Fixture "/__stub/scenario" -Body @{ name = "slow"; endpoint = "/system_information.fcgi"; delayMs = 100 } | Out-Null
+    $elapsed = Measure-Command { Invoke-Fixture "/system_information.fcgi" | Out-Null }
+    if ($elapsed.TotalMilliseconds -lt 75) { throw "Latencia sintetica nao observada." }
+    Invoke-Fixture "/__stub/reset" -Body @{ profile = "legacy"; datasetSize = 1 } | Out-Null
+    if ((Invoke-Fixture "/system_information.fcgi").product_name -notmatch "Legacy") { throw "Identidade legacy ausente." }
+    $status = Invoke-Fixture "/__stub/reset" -Body @{}
+    if ($status.scenario.name -ne "normal" -or $status.contract_mode -ne $mode) { throw "Reset inconsistente." }
+    $checks.Add("Cenarios, massa de 1.000 usuarios, perfil legacy, falha 400, latencia e reset verificados.")
 
-    Invoke-RestMethod -Uri "$managementUrl/reset" -Method Post -ContentType "application/json" -Body (@{ profile = "legacy"; datasetSize = 1 } | ConvertTo-Json -Compress) -TimeoutSec $TimeoutSec | Out-Null
-    $legacyInfo = Invoke-RestMethod -Uri "$StubUrl/system_information.fcgi" -Method Get -TimeoutSec $TimeoutSec
-    if ([string]$legacyInfo.product_name -notmatch "Legacy") {
-        throw "O perfil legacy nao foi refletido nas informacoes do sistema."
-    }
-
-    Invoke-RestMethod -Uri "$managementUrl/reset" -Method Post -ContentType "application/json" -Body "{}" -TimeoutSec $TimeoutSec | Out-Null
-    Invoke-WebRequest -Uri "$StubUrl/system_information.fcgi" -Method Get -UseBasicParsing -TimeoutSec $TimeoutSec | Out-Null
-    $status = Invoke-RestMethod -Uri "$managementUrl/status" -Method Get -TimeoutSec $TimeoutSec
-    if ($status.scenario.name -ne "normal" -or @($status.requests.PSObject.Properties).Count -lt 1) {
-        throw "O estado final do simulador e inconsistente."
-    }
-
-    Add-Content -LiteralPath $ReportPath -Encoding UTF8 -Value @"
-
-## Motor deterministico do simulador
-
-- Catalogo de cenarios obrigatorios: aprovado.
-- Massa sintetica de 1.000 usuarios: aprovada.
-- Perfil `idface`: aprovado.
-- Perfil `legacy`: aprovado.
-- Falha HTTP 400 direcionada: aprovada.
-- Latencia configuravel: aprovada.
-- Restauracao para o estado normal: aprovada.
-"@
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $reportFullPath))
+    $lines = @(
+        "# Control iD stub contract check"
+        ""
+        "Data: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz')"
+        "Modo: $mode. Evidencia: exclusivamente sintetica (loopback)."
+        "SHA-256 do binario: $((Get-FileHash -LiteralPath $stubDll -Algorithm SHA256).Hash)"
+        "SHA-256 do consumidor PowerShell: $((Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash)"
+        "Nao verifica hardware, firmware, licencas reais ou autenticacao de producao."
+        ""
+    )
+    $lines += $checks | ForEach-Object { "- [PASS] $_" }
+    [IO.File]::WriteAllLines($reportFullPath, [string[]]$lines, [Text.UTF8Encoding]::new($true))
+    Write-Host "Relatorio sintetico ($mode): $reportFullPath"
 }
 finally {
-    if ($null -ne $startedProcess -and -not $startedProcess.HasExited) {
-        Stop-Process -Id $startedProcess.Id -Force
+    if ($null -ne $startedProcess) {
+        if (-not $startedProcess.HasExited) {
+            $startedProcess.Kill()
+            $startedProcess.WaitForExit()
+        }
+        $startedProcess.Dispose()
     }
-
+    $client.Dispose()
     Pop-Location
 }

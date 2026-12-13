@@ -67,7 +67,7 @@ bloqueia uploads da configuração avançada e pode desabilitar o workflow.
 
 | Gate | Comando/step | Falha quando |
 | --- | --- | --- |
-| Checkout reprodutível | `actions/checkout` fixado por SHA revisado | Repositório não pode ser lido. |
+| Checkout reprodutível | `actions/checkout` fixado por SHA revisado, com `fetch-depth: 0` | Repositório ou histórico necessário ao diff não pode ser lido. |
 | SDK pinado | `actions/setup-dotnet` fixado por SHA e `global.json` | SDK .NET correto não resolve. |
 | SAST gerenciado | CodeQL gerenciado com conjunto `extended` | A análise falha, fica desativada ou não publica resultado. |
 | Cache seguro | `cache: true` usando `packages.lock.json` | Lockfiles mudam sem restore consistente. |
@@ -76,13 +76,14 @@ bloqueia uploads da configuração avançada e pode desabilitar o workflow.
 | Compilação/verificação de tipos | `dotnet build ... --no-restore` | Erro de compilação ou aviso tratado como erro. |
 | Testes | `dotnet test ... --no-build` | Qualquer teste xUnit falha. |
 | Chromium/Playwright | instalação pinada pelo projeto E2E | Navegador não instala ou jornada autenticada falha. |
-| Cobertura | Coverlet + `tools/validate-coverage.ps1` | Linhas abaixo de 28% ou ramificações abaixo de 16%. |
+| Cobertura | Coverlet + `tools/validate-coverage.ps1` | Global abaixo de 28% de linhas ou 16% de ramificações, ou falha em qualquer domínio crítico. |
 | Manutenibilidade | `tools/maintainability-check.ps1` | Arquivo ultrapassa o orçamento versionado. |
 | Desempenho | `tools/performance-baseline.ps1 -FailOnBudget` | p95 local supera 1 s ou o stub supera 768 MiB. |
-| Verificação integrada local | `tools/smoke-localhost.ps1` | Aplicação, simulador ou fluxos locais não respondem. |
+| SQLite após a compilação | `python tests/scripts/test_sqlite_backup.py` | No Windows, verifica uma transação WAL pendente e a seleção de gerações para retenção. Não exige EFS no executor da CI. |
+| Verificação integrada local | `tools/smoke-localhost.ps1` | No Windows, exige `Get-NetTCPConnection` para conferir os processos que escutam nas portas. Falha se a identidade divergir ou se um fluxo produzir resultado incorreto. O endereço `localhost` da aplicação é fixado em IPv4 durante o teste Push. |
 | Contrato simulado Control iD | `tools/contract-controlid-stub.ps1` | O simulador não cumpre autenticação, sessão ou consulta de informações do sistema. |
 | Formatação/análise estática | `dotnet format --verify-no-changes` | Código fora do padrão. |
-| Espaços em branco | `git diff --check` | Espaço em branco inválido ou conflito de formatação. |
+| Espaços em branco | `git diff --check $base HEAD` | Espaço em branco inválido ou marcador de conflito nas alterações versionadas. |
 | Documentação | `tools/validate-documentation.ps1` | Inventário, UTF-8, metadados, links, caminhos, blocos, licença ou mapa de testes ficam inconsistentes. |
 | Segredos | `tools/scan-secrets.ps1` | Segredo de alta confiança encontrado. |
 | Observabilidade | `tools/observability-check.ps1 -OfflineValidateOnly` | Alertas, painéis ou métricas documentadas ficam inconsistentes. |
@@ -94,6 +95,51 @@ bloqueia uploads da configuração avançada e pode desabilitar o workflow.
 | Compose | `docker compose config` com placeholders seguros | Compose não interpola ou fica inconsistente. |
 | Docker build | `docker build --pull` | Imagem não compila. |
 
+O gate de espaços em branco usa a base do pull request, o SHA anterior em
+push quando não é todo zero, ou `HEAD^` como alternativa. O comando local
+`git diff --check` continua útil para mudanças não commitadas.
+
+## Cobertura por domínio crítico
+
+Referência local de 13/12/2026: último XML Cobertura por modificação UTC em
+`artifacts/test-readiness/coverage`, SHA-256
+`4A2BA41317DBC723E4B1609EA800215A41FBDD0681CC9E5E7ADCF54838AEB9B3`.
+O cabeçalho informa 6.221/18.519 linhas (33,59%) e 1.557/7.107 ramificações
+(21,90%). Os parâmetros só podem elevar os mínimos globais de 28% e 16%.
+
+| Domínio | Pasta em Services e classes adicionais | Linhas | Piso | Ramificações | Piso |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Segurança | Security + AuthController e SessionController | 381/889 (42,86%) | 42% | 167/419 (39,86%) | 39% |
+| Callbacks | Callbacks + OfficialCallbacksController e MonitorWebhookController | 361/561 (64,35%) | 64% | 97/188 (51,60%) | 51% |
+| Push | Push + PushController e PushCenterController | 438/597 (73,37%) | 73% | 179/242 (73,97%) | 73% |
+| Privacidade | Privacy + PrivacyController | 218/247 (88,26%) | 88% | 42/58 (72,41%) | 72% |
+| Persistência | Database + IntegracaoControlIDContext | 841/1.599 (52,60%) | 52% | 139/296 (46,96%) | 46% |
+| API do equipamento | ControlIDApi | 1.287/1.591 (80,89%) | 80% | 286/461 (62,04%) | 62% |
+
+Os pisos são fixos: a parte inteira de cada percentual da referência deixa
+menos de um ponto percentual de folga e impede que ganhos em outra área
+ocultem quedas maiores. Não são recalculados a cada execução.
+O script agrupa pelo caminho do arquivo (local ou SourceLink), conta linhas
+de classe com hits positivos e soma as frações de condition-coverage, sem
+recontar métodos nem tirar médias de percentuais. Compara antes de arredondar.
+Domínio ausente ou sem linhas ou ramificações mensuráveis reprova o gate.
+Ao mover arquivos, revise os padrões e o resumo por domínio em
+`artifacts/test-readiness/coverage-summary.md`.
+
+### Cobertura complementar
+
+Após compilar a solução e instalar o Chromium, execute na raiz, com PowerShell 7 e Node.js (validado localmente com a versão 24):
+
+```powershell
+npm.cmd ci --prefix tests/browser-coverage --ignore-scripts --no-fund
+pwsh -NoProfile -File tools/test-browser-coverage.ps1
+dotnet test tests/Integracao.ControlID.PoC.Tests --no-build --collect "XPlat Code Coverage" --settings tools/coverage-full.runsettings --results-directory artifacts/test-readiness/guardian-full
+```
+
+Na CI, o Chromium repete a jornada com os scripts próprios de `wwwroot/js` instrumentados pelo Istanbul. A aplicação publicada não muda. A coleta parte de todos os arquivos JavaScript dessa pasta com contadores zerados. Uma falha na jornada ou um arquivo sem linhas executadas interrompe a verificação. O resumo indica linhas e alternativas de decisão não exercitadas. A captura ocorre em pontos explícitos da jornada; eventos entre capturas que navegam para outra página podem não ser contabilizados. As respostas de envio de vídeo são simuladas no navegador.
+
+O último comando é um diagnóstico local separado: leia o XML Cobertura indicado pelo teste, por pacote. Inclui a aplicação, as migrações instrumentáveis, o simulador e o proxy, sem as exclusões por arquivo do perfil histórico. Mede apenas o que roda no processo de testes; não soma execuções externas do servidor. Não combine esses percentuais com os do JavaScript ou do perfil histórico. Nenhum perfil mede diretamente CSS, scripts PowerShell, Docker ou equipamento físico.
+
 ## Artefatos
 
 A CI publica artefatos diagnósticos não sensíveis por 14 dias:
@@ -104,10 +150,14 @@ A CI publica artefatos diagnósticos não sensíveis por 14 dias:
 - `artifacts/finops-capacity/**/*.md`;
 - `artifacts/reports/**/*.md`;
 - `artifacts/sbom/**/*.json`.
-- `artifacts/e2e/**/*`;
+- `artifacts/e2e/screenshots/*.png` (somente capturas E2E; não inclui traces);
+- `artifacts/browser-coverage/*/summary.json` (sem os scripts instrumentados ou as capturas de contadores);
 - `artifacts/performance/**/*`;
 - `artifacts/maintainability/**/*`;
 - `artifacts/test-readiness/coverage/**/*`.
+
+O gate local com cobertura separa os arquivos de cada execução em um
+subdiretório próprio, para não reaproveitar relatórios anteriores.
 
 Não publicar logs completos, bancos SQLite, backups, payloads pessoais, fotos,
 biometria, cartões, QR Codes, headers de auth ou secrets.

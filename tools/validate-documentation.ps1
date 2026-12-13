@@ -2,7 +2,8 @@
 param(
     [int]$ExpectedMarkdownCount = 84,
     [int]$ExpectedMermaidCount = 41,
-    [switch]$CheckExternalUrls
+    [switch]$CheckExternalUrls,
+    [switch]$CheckSourceEncoding
 )
 
 Set-StrictMode -Version Latest
@@ -185,6 +186,23 @@ function Test-ExternalUrlAvailable {
 
 Push-Location $root
 try {
+    if ($CheckSourceEncoding) {
+        $sourceFiles = @(& git ls-files --cached --others --exclude-standard -- "*.cs" "*.cshtml" "*.js" "*.css" "*.json" "*.ps1" "*.yml" "*.yaml")
+        if ($LASTEXITCODE -ne 0) { throw "Could not list source files for UTF-8 validation." }
+        foreach ($source in ($sourceFiles | Sort-Object -Unique)) {
+            if ($source -like "wwwroot/lib/*" -or $source -like "*/SecurityTextHelperTests.cs" -or
+                -not (Test-Path -LiteralPath $source -PathType Leaf)) { continue }
+            try {
+                $sourceText = $strictUtf8.GetString([IO.File]::ReadAllBytes((Join-Path $root $source)))
+                if ($sourceText -match '\u00c3[\u0080-\u00bf]|\u00c2[\u0080-\u00bf]|\u00e2\u20ac|\ufffd') {
+                    Add-DocumentationError "Possible source mojibake: $source"
+                }
+            }
+            catch [System.Text.DecoderFallbackException] {
+                Add-DocumentationError "Invalid source UTF-8: $source"
+            }
+        }
+    }
     $tracked = @(& git ls-files -- "*.md")
     if ($LASTEXITCODE -ne 0) {
         throw "git ls-files failed while listing Markdown files."

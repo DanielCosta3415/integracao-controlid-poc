@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$DatabasePath = ".\integracao_controlid.db",
-    [string]$DataProtectionKeyPath = ".\artifacts\data-protection-keys",
+    [string]$DataProtectionKeyPath = ".\artifacts\runtime\data-protection-keys",
+    [string]$ApplicationName = "Integracao.ControlID.PoC",
     [Parameter(Mandatory = $true)]
     [string]$CertificatePath,
     [Parameter(Mandatory = $true)]
@@ -44,6 +45,10 @@ foreach ($requiredFile in @($database, $certificate, $certificatePassphraseFileP
 & (Join-Path $PSScriptRoot "backup-sqlite-operational.ps1") `
     -DatabasePath $database `
     -OutputDirectory $backupDirectoryPath `
+    -KeyRingPath $(if (Test-Path -LiteralPath $keyPath -PathType Container) { $keyPath } else { "" }) `
+    -CertificatePath $certificate `
+    -CertificatePasswordFile $certificatePassphraseFilePath `
+    -ApplicationName $ApplicationName `
     -RunRestoreSmoke
 if ($LASTEXITCODE -ne 0) {
     throw "Protected backup and restore smoke failed. The database was not rewritten."
@@ -54,6 +59,11 @@ $settings = @{
     ASPNETCORE_ENVIRONMENT = "Development"
     ConnectionStrings__DefaultConnection = "Data Source=$database;Default Timeout=5;Foreign Keys=True;Pooling=True"
     DataProtection__KeyPath = $keyPath
+    DataProtection__ApplicationName = $ApplicationName
+    POC_RESTORE_KEY_PATH = $keyPath
+    POC_RESTORE_CERTIFICATE_PATH = $certificate
+    POC_RESTORE_CERTIFICATE_PASSWORD_FILE = $certificatePassphraseFilePath
+    POC_RESTORE_APPLICATION_NAME = $ApplicationName
     DataProtection__CertificatePath = $certificate
     DataProtection__CertificatePasswordFile = $certificatePassphraseFilePath
     Database__ApplyMigrationsOnStartup = "true"
@@ -62,16 +72,20 @@ $settings = @{
     Database__Encryption__ProtectLegacyDataOnStartup = "true"
 }
 
+Push-Location $root
 try {
     foreach ($setting in $settings.GetEnumerator()) {
         $previousEnvironment[$setting.Key] = [Environment]::GetEnvironmentVariable($setting.Key, "Process")
         [Environment]::SetEnvironmentVariable($setting.Key, $setting.Value, "Process")
     }
 
-    Push-Location $root
     dotnet run --project .\Integracao.ControlID.PoC.csproj --no-launch-profile
     if ($LASTEXITCODE -ne 0) {
         throw "Sensitive data protection failed with exit code $LASTEXITCODE. Preserve the backup and investigate before retrying."
+    }
+    dotnet run --project .\Integracao.ControlID.PoC.csproj --no-build --no-launch-profile -- sqlite-verify-restore $database
+    if ($LASTEXITCODE -ne 0) {
+        throw "Post-conversion read verification failed. Preserve the backup and key ring. Do not retry automatically."
     }
 }
 finally {

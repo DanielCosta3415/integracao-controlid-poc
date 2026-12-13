@@ -4,23 +4,24 @@ param(
     [string]$OutputDirectory = ".\artifacts\backups",
     [ValidateSet("CurrentUser", "LocalMachine")]
     [string]$ProtectionScope = "CurrentUser",
-    [switch]$Unprotected
+    [switch]$Unprotected,
+    [string]$KeyRingPath = ""
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "sqlite-recovery-scratch.ps1")
 
 $resolvedDatabase = Resolve-Path -LiteralPath $DatabasePath -ErrorAction SilentlyContinue
 if (-not $resolvedDatabase) {
-    Write-Error "SQLite database not found at '$DatabasePath'. Run this command from the repository root or pass -DatabasePath."
-    exit 2
+    throw "SQLite database not found at '$DatabasePath'. Run this command from the repository root or pass -DatabasePath."
 }
 
 $databaseItem = Get-Item -LiteralPath $resolvedDatabase.Path
-$timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$timestamp = (Get-Date -Format "yyyyMMdd-HHmmss") + "-" + [Guid]::NewGuid().ToString("N").Substring(0, 8)
 $backupDirectory = Join-Path -Path $OutputDirectory -ChildPath ("sqlite-" + $timestamp)
 
-New-Item -ItemType Directory -Path $backupDirectory -Force | Out-Null
+New-Item -ItemType Directory -Path $backupDirectory | Out-Null
 
 function Initialize-DpapiNative {
     if (-not ("DpapiNative" -as [type])) {
@@ -95,25 +96,47 @@ function Protect-BackupFile {
 }
 
 $copiedFiles = New-Object System.Collections.Generic.List[string]
-$candidatePaths = @(
-    $databaseItem.FullName,
-    ($databaseItem.FullName + "-wal"),
-    ($databaseItem.FullName + "-shm")
-)
-
-foreach ($candidatePath in $candidatePaths) {
-    if (Test-Path -LiteralPath $candidatePath) {
-        $fileName = [System.IO.Path]::GetFileName($candidatePath)
-        $destination = Join-Path -Path $backupDirectory -ChildPath $fileName
-
-        if ($Unprotected) {
-            Copy-Item -LiteralPath $candidatePath -Destination $destination -Force
+$scratch = $null
+$snapshot = if ($Unprotected) { Join-Path $backupDirectory $databaseItem.Name } else { $null }
+$project = Join-Path (Split-Path -Parent $PSScriptRoot) "Integracao.ControlID.PoC.csproj"
+try {
+    if (-not $Unprotected) {
+        $scratch = Join-Path ([IO.Path]::GetTempPath()) ("controlid-backup-" + [Guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Path $scratch | Out-Null
+        Protect-SqliteRecoveryDirectory $scratch
+        $snapshot = Join-Path $scratch $databaseItem.Name
+    }
+    dotnet run --project $project --no-build --no-launch-profile -- sqlite-snapshot $databaseItem.FullName $snapshot | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "SQLite snapshot failed." }
+    if ($Unprotected) {
+        $copiedFiles.Add($snapshot)
+    }
+    else {
+        Assert-SqliteRecoveryEncryption $snapshot
+        $protectedSnapshot = Join-Path $backupDirectory ($databaseItem.Name + ".protected")
+        Protect-BackupFile -SourcePath $snapshot -DestinationPath $protectedSnapshot -Scope $ProtectionScope
+        $copiedFiles.Add($protectedSnapshot)
+    }
+}
+finally {
+    if ($scratch -and (Test-Path -LiteralPath $scratch)) {
+        $resolvedScratch = Get-Item -LiteralPath $scratch -Force
+        if ($resolvedScratch.Parent.FullName -ne [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\', '/') -or
+            ($resolvedScratch.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Refusing to remove unexpected SQLite backup scratch directory."
         }
-        else {
-            $destination = $destination + ".protected"
-            Protect-BackupFile -SourcePath $candidatePath -DestinationPath $destination -Scope $ProtectionScope
-        }
+        Remove-Item -LiteralPath $resolvedScratch.FullName -Recurse -Force
+    }
+}
 
+if ($KeyRingPath) {
+    $keys = @(Get-ChildItem -LiteralPath $KeyRingPath -File -Force -Filter '*.xml')
+    if ($keys.Count -eq 0) { throw "Recovery key ring contains no XML files." }
+    $keyDirectory = Join-Path $backupDirectory "key-ring"
+    New-Item -ItemType Directory -Path $keyDirectory | Out-Null
+    foreach ($key in $keys) {
+        $destination = Join-Path $keyDirectory ($key.Name + ".protected")
+        Protect-BackupFile -SourcePath $key.FullName -DestinationPath $destination -Scope $ProtectionScope
         $copiedFiles.Add($destination)
     }
 }
@@ -121,10 +144,13 @@ foreach ($candidatePath in $candidatePaths) {
 $manifestPath = Join-Path -Path $backupDirectory -ChildPath "backup-manifest.txt"
 $manifest = @(
     "CreatedAtUtc=$((Get-Date).ToUniversalTime().ToString('O'))",
+    "Generation=sqlite-$timestamp",
     "SourceDatabase=$($databaseItem.FullName)",
     "Protected=$(-not $Unprotected)",
     "Protection=DPAPI",
     "ProtectionScope=$ProtectionScope",
+    "Snapshot=SQLite online backup API",
+    "KeyRingIncluded=$([bool]$KeyRingPath)",
     "CopiedFiles="
 )
 
@@ -135,3 +161,4 @@ foreach ($copiedFile in $copiedFiles) {
 Set-Content -LiteralPath $manifestPath -Value $manifest -Encoding UTF8
 
 Write-Host "SQLite backup created at $backupDirectory"
+Get-Item -LiteralPath $backupDirectory

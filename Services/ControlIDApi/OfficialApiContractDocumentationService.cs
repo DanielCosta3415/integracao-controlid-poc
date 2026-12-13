@@ -47,8 +47,8 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
         private static string BuildInteractionSummary(OfficialApiEndpointDefinition endpoint)
         {
             return endpoint.Direction.Equals("server-callback", StringComparison.OrdinalIgnoreCase)
-                ? "Fluxo de entrada: o equipamento chama a PoC. Essa rota existe para receber dados do dispositivo, nao para ser disparada manualmente."
-                : "Fluxo de saida: a PoC envia a requisicao ao equipamento, usando o metodo, corpo e contexto de sessao indicados abaixo.";
+                ? "Fluxo de entrada: o equipamento chama a PoC. Essa rota existe para receber dados do dispositivo, não para ser disparada manualmente."
+                : "Fluxo de saída: a PoC envia a requisição ao equipamento, usando o método, corpo e contexto de sessão indicados abaixo.";
         }
 
         private static string BuildRequestGuidance(OfficialApiEndpointDefinition endpoint, OfficialApiEndpointDocumentationSeed seed)
@@ -60,12 +60,12 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
 
             return endpoint.BodyKind.ToLowerInvariant() switch
             {
-                "none" => "Esta chamada nao exige corpo. Preencha apenas sessao, endereco e, se necessario, query adicional.",
-                "json" => "Envie o corpo em JSON UTF-8. Use o exemplo como ponto de partida e ajuste somente os campos necessarios.",
-                "binary" => "Envie o corpo como base64 puro do arquivo ou binario exigido pelo endpoint.",
+                "none" => "Informe o endereço e, quando aplicável, os parâmetros de consulta. A PoC usa a sessão do equipamento mantida no servidor.",
+                "json" => "Envie o corpo em JSON UTF-8. Ajuste os campos do exemplo conforme o contrato do equipamento.",
+                "binary" => "Envie o corpo como base64 puro do arquivo ou binário exigido pelo endpoint.",
                 "multipart" => "Monte o envio multipart com campos textuais e arquivos conforme a observacao tecnica abaixo.",
-                "form" => "Esse fluxo trabalha com envio de formulario ou callback e normalmente nao deve ser disparado manualmente nesta tela.",
-                _ => "Confira o contrato abaixo e use a documentacao oficial para detalhes especificos do corpo."
+                "form" => "Esse fluxo trabalha com envio de formulário ou callback e normalmente não deve ser disparado manualmente nesta tela.",
+                _ => "Confira o contrato abaixo e use a documentação oficial para detalhes especificos do corpo."
             };
         }
 
@@ -82,8 +82,8 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
             }
 
             return endpoint.BodyKind.Equals("binary", StringComparison.OrdinalIgnoreCase)
-                ? "O retorno pode vir em binario ou base64 ou em confirmacao textual, dependendo do endpoint e do equipamento."
-                : "O retorno costuma ser JSON ou confirmacao textual processada pela PoC e exibida no painel tecnico abaixo.";
+                ? "O retorno pode vir em binário ou base64 ou em confirmação textual, dependendo do endpoint e do equipamento."
+                : "O retorno costuma ser JSON ou confirmação textual processada pela PoC e exibida no painel técnico abaixo.";
         }
 
         private static string BuildQueryGuidance(
@@ -96,8 +96,8 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
             }
 
             return queryParameters.Count == 0
-                ? "Esta PoC nao encontrou query adicional estruturada para esta chamada."
-                : "Preencha a query adicional apenas quando o endpoint exigir parametros fora do corpo principal.";
+                ? "Esta PoC não encontrou query adicional estruturada para esta chamada."
+                : "Preencha a query adicional apenas quando o endpoint exigir parâmetros fora do corpo principal.";
         }
 
         private static string BuildQueryTemplate(IList<OfficialApiParameterDocViewModel> queryParameters)
@@ -129,19 +129,19 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
 
             if (endpoint.RequiresSession)
             {
-                tips.Add("Garanta uma sessao valida antes da chamada. Sem ela, o equipamento pode recusar a operacao.");
+                tips.Add("Garanta uma sessão valida antes da chamada. Sem ela, o equipamento pode recusar a operação.");
             }
 
             if (endpoint.BodyKind.Equals("json", StringComparison.OrdinalIgnoreCase)
                 && bodyParameters.Count == 0
                 && !string.IsNullOrWhiteSpace(endpoint.SamplePayload))
             {
-                tips.Add("Os campos abaixo foram inferidos do payload de exemplo. Quando a obrigatoriedade nao estiver marcada como explicita, confirme na documentacao oficial.");
+                tips.Add("Os campos abaixo foram inferidos do payload de exemplo. Quando a obrigatoriedade não estiver marcada como explícita, confirme na documentação oficial.");
             }
 
             if (queryParameters.Any(parameter => parameter.SourceLabel != "Especificado pela PoC"))
             {
-                tips.Add("Alguns parametros de query foram inferidos das observacoes do catalogo. Use-os como guia rapido, nao como contrato absoluto.");
+                tips.Add("Alguns parâmetros de query foram inferidos das observações do catálogo. Use-os como guia rápido, não como contrato absoluto.");
             }
 
             return tips.Distinct(StringComparer.OrdinalIgnoreCase).ToList();

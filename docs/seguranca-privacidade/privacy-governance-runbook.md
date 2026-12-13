@@ -59,7 +59,7 @@ Preencha e aprove antes de usar dados reais.
 | Acesso | Categorias e contagens; dados brutos permanecem nas telas específicas | Definir quais campos podem ser entregues. |
 | Correção | Edição nas telas de usuários/credenciais | Confirmar fonte oficial e impacto no equipamento. |
 | Anonimização/bloqueio | Não automatizado | Verificar se preserva integridade de auditoria e segurança. |
-| Eliminação | Exclusoes por entidade e expurgos confirmados | Confirmar retenção obrigatória e risco operacional. |
+| Eliminação | Exclusões por entidade e expurgos confirmados | Confirmar retenção obrigatória e risco operacional. |
 | Portabilidade | Export JSON minimizado do relatório | Definir formato final e conteúdo bruto autorizado. |
 | Compartilhamento | Documentação lista terceiros prováveis | Validar contratos/DPA/transferência. |
 | Revogação | Não há consentimento modelado | Só aplicável se a base legal aprovada for consentimento. |
@@ -107,7 +107,7 @@ Política mínima até aprovação formal:
 3. Identificar categorias de dados, titulares, período, causa provável e terceiros envolvidos.
 4. Rotacionar sessões, shared keys, HMAC secrets, credenciais locais e credenciais de equipamento afetadas.
 5. Executar `powershell -ExecutionPolicy Bypass -File .\tools\scan-secrets.ps1`.
-6. Acionar DPO/jurídico para avaliar notificação a ANPD e titulares.
+6. Acionar DPO/jurídico para avaliar a notificação à ANPD e aos titulares.
 7. Registrar decisão, prazo, comunicações, mitigações e risco residual.
 
 ## Evidências técnicas disponíveis

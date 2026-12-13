@@ -6,6 +6,15 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi;
 
 public static class OfficialApiDownloadResponse
 {
+    public static bool AbortIfStarted(HttpResponse response)
+    {
+        if (!response.HasStarted)
+            return false;
+
+        response.HttpContext.Abort();
+        return true;
+    }
+
     public static ValueTask ApplyAsync(
         HttpResponse response,
         OfficialApiStreamMetadata metadata,

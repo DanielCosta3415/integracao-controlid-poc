@@ -1,10 +1,12 @@
 using System;
 using System.Security.Claims;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using Integracao.ControlID.PoC.Helpers;
 using Integracao.ControlID.PoC.Models.ControlIDApi;
 using Integracao.ControlID.PoC.Models.Database;
+using Integracao.ControlID.PoC.Models.Security;
 using Integracao.ControlID.PoC.Services.ControlIDApi;
 using Integracao.ControlID.PoC.Services.Database;
 using Integracao.ControlID.PoC.Services.Observability;
@@ -24,14 +26,15 @@ namespace Integracao.ControlID.PoC.Controllers
         private readonly OfficialControlIdApiService _officialApi;
         private readonly UserRepository _userRepository;
         private readonly ILogger<AuthController> _logger;
+        private readonly IWebHostEnvironment _environment;
         private const string SessionDeviceAddressKey = "ControlID_DeviceAddress";
-        private const string SessionSessionStringKey = "ControlID_SessionString";
 
-        public AuthController(OfficialControlIdApiService officialApi, UserRepository userRepository, ILogger<AuthController> logger)
+        public AuthController(OfficialControlIdApiService officialApi, UserRepository userRepository, ILogger<AuthController> logger, IWebHostEnvironment environment)
         {
             _officialApi = officialApi;
             _userRepository = userRepository;
             _logger = logger;
+            _environment = environment;
         }
 
         [HttpGet]
@@ -59,7 +62,9 @@ namespace Integracao.ControlID.PoC.Controllers
             var user = await _userRepository.GetUserByUsernameOrEmailAsync(model.Username);
             if (user == null ||
                 !string.Equals(user.Status, "active", StringComparison.OrdinalIgnoreCase) ||
-                !CryptoHelper.VerifyPassword(model.Password, user.PasswordHash, user.Salt))
+                !CryptoHelper.VerifyPassword(model.Password, user.PasswordHash, user.Salt) ||
+                (!CryptoHelper.IsPbkdf2Hash(user.PasswordHash) &&
+                 !await _userRepository.TryUpdatePasswordAsync(user, CryptoHelper.HashPassword(model.Password), HttpContext.RequestAborted)))
             {
                 ModelState.AddModelError(string.Empty, "Usuário local, e-mail ou senha inválidos.");
                 OperationalMetrics.RecordLocalAuth("failed");
@@ -68,13 +73,6 @@ namespace Integracao.ControlID.PoC.Controllers
                     "Falha de login local para identificador {IdentifierRef}.",
                     PrivacyLogHelper.PseudonymizeUser(model.Username));
                 return View(model);
-            }
-
-            if (!CryptoHelper.IsPbkdf2Hash(user.PasswordHash))
-            {
-                user.PasswordHash = CryptoHelper.HashPassword(model.Password);
-                user.Salt = string.Empty;
-                await _userRepository.UpdateUserAsync(user);
             }
 
             var role = AppSecurityRoles.Normalize(user.Role);
@@ -92,8 +90,9 @@ namespace Integracao.ControlID.PoC.Controllers
             {
                 IsPersistent = model.RememberMe,
                 AllowRefresh = true,
-                IssuedUtc = DateTimeOffset.UtcNow
+                IssuedUtc = TimeProvider.System.GetUtcNow()
             };
+            LocalAuthTicket.Bind(authProperties, user);
 
             await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal, authProperties);
 
@@ -177,7 +176,7 @@ namespace Integracao.ControlID.PoC.Controllers
                     return View(model);
                 }
 
-                HttpContext.Session.SetString(SessionSessionStringKey, sessionString);
+                _officialApi.SetDeviceSession(deviceAddress, sessionString);
 
                 TempData["StatusMessage"] = "Login realizado com sucesso!";
                 TempData["StatusType"] = "success";
@@ -228,10 +227,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         private async Task<IActionResult> LogoutCoreAsync()
         {
-            var deviceAddress = HttpContext.Session.GetString(SessionDeviceAddressKey);
-            var sessionString = HttpContext.Session.GetString(SessionSessionStringKey);
-
-            if (string.IsNullOrWhiteSpace(deviceAddress) || string.IsNullOrWhiteSpace(sessionString))
+            if (!_officialApi.TryGetConnection(out var deviceAddress, out _))
             {
                 TempData["StatusMessage"] = "Nenhuma sessão de login ativa.";
                 TempData["StatusType"] = "warning";
@@ -265,14 +261,14 @@ namespace Integracao.ControlID.PoC.Controllers
                 _logger.LogError(ex, "Erro ao realizar logout do dispositivo Control iD em {DeviceRef}", PrivacyLogHelper.PseudonymizeEndpoint(deviceAddress));
             }
 
-            HttpContext.Session.Remove(SessionSessionStringKey);
+            _officialApi.ClearDeviceSession();
             return RedirectToAction("Index", "Home");
         }
 
         [HttpGet]
         public IActionResult Status()
         {
-            var sessionString = HttpContext.Session.GetString(SessionSessionStringKey);
+            var sessionString = _officialApi.GetSessionString();
             var deviceAddress = HttpContext.Session.GetString(SessionDeviceAddressKey);
             var viewModel = new AuthStatusViewModel
             {
@@ -320,7 +316,8 @@ namespace Integracao.ControlID.PoC.Controllers
                     Status = "active"
                 },
                 allowAdditionalUsers,
-                cancellationToken);
+                allowBootstrapAdministrator: _environment.IsDevelopment(),
+                cancellationToken: cancellationToken);
 
             if (registration.Status == LocalUserRegistrationStatus.RegistrationClosed)
                 return Forbid();
@@ -374,13 +371,21 @@ namespace Integracao.ControlID.PoC.Controllers
             if (!ModelState.IsValid)
                 return View(model);
 
-            if (!User.IsInRole(AppSecurityRoles.Administrator) &&
-                !string.Equals(User.Identity?.Name, model.Username, StringComparison.OrdinalIgnoreCase))
-            {
+            if (!long.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), NumberStyles.None, CultureInfo.InvariantCulture, out var callerId))
                 return Forbid();
+
+            var user = await _userRepository.GetUserByIdAsync(callerId);
+            if (user is null)
+                return Forbid();
+
+            if (user.NormalizedUsername != LocalIdentityPolicy.NormalizeIdentifier(model.Username))
+            {
+                if (!User.IsInRole(AppSecurityRoles.Administrator))
+                    return Forbid();
+
+                user = await _userRepository.GetUserByUsernameOrEmailAsync(model.Username);
             }
 
-            var user = await _userRepository.GetUserByUsernameOrEmailAsync(model.Username);
             if (user == null)
             {
                 ModelState.AddModelError(nameof(model.Username), "Usuário local não encontrado.");
@@ -393,10 +398,8 @@ namespace Integracao.ControlID.PoC.Controllers
                 return View(model);
             }
 
-            user.Salt = string.Empty;
-            user.PasswordHash = CryptoHelper.HashPassword(model.NewPassword);
-
-            var updated = await _userRepository.UpdateUserAsync(user);
+            var updated = await _userRepository.TryUpdatePasswordAsync(
+                user, CryptoHelper.HashPassword(model.NewPassword), HttpContext.RequestAborted);
             if (!updated)
             {
                 ModelState.AddModelError(string.Empty, "Não foi possível atualizar a senha local no banco da PoC.");
@@ -424,7 +427,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         private async Task<bool> CanRegisterLocalUserAsync()
         {
-            if (await _userRepository.CountUsersAsync() == 0)
+            if (_environment.IsDevelopment() && await _userRepository.CountUsersAsync() == 0)
                 return true;
 
             return User.Identity?.IsAuthenticated == true &&

@@ -662,24 +662,16 @@ sealed class StubState
         var offset = (int)Math.Clamp(TryGetInt64(body?["offset"]) ?? 0, 0, 1_000_000);
         var limit = (int)Math.Clamp(TryGetInt64(body?["limit"]) ?? 10_000, 1, 10_000);
 
-        var filtered = new JsonArray();
-        var skipped = 0;
-        foreach (var item in array)
-        {
-            if (!StubObjectFilter.Matches(item as JsonObject, where))
-                continue;
-
-            if (skipped++ < offset)
-                continue;
-
-            filtered.Add(item?.DeepClone());
-            if (filtered.Count >= limit)
-                break;
-        }
+        var rows = array.OfType<JsonObject>().Where(item => StubObjectFilter.Matches(item, where));
+        var fields = body?["fields"] as JsonArray;
+        var page = StubObjectQuery.Order(rows, body?["order"] as JsonArray)
+            .Select(row => StubObjectQuery.Project(row, fields))
+            .Skip(offset)
+            .Take(limit);
 
         return new JsonObject
         {
-            [objectName] = filtered
+            [objectName] = new JsonArray(page.ToArray())
         };
     }
 

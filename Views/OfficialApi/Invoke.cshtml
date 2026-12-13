@@ -102,7 +102,7 @@
 
     @if (Model.Result != null)
     {
-        <section class="detail-card app-stack">
+        <section class="detail-card app-stack" data-invocation-success="@(Model.Result.Success ? "true" : "false")">
             <div class="entity-overview">
                 <div class="entity-overview__item"><span>URL</span><strong>@Model.Result.RequestUrl</strong></div>
                 <div class="entity-overview__item"><span>Status</span><strong>@Model.Result.StatusCode</strong></div>

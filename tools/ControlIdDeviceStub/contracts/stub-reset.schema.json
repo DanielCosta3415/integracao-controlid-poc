@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "properties": {
     "datasetSize": { "type": "integer", "enum": [1, 100, 1000, 10000, 100000] },
-    "profile": { "type": "string", "enum": ["idface", "idflex", "idbox", "legacy"] }
+    "profile": { "type": "string", "enum": ["idface", "idflex", "idbox", "legacy", "idblock-next", "iduhf", "idface-max"] }
   },
   "required": ["datasetSize", "profile"]
 }

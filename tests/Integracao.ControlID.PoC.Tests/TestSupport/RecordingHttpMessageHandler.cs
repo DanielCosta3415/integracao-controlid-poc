@@ -8,6 +8,7 @@ public sealed class RecordingHttpMessageHandler : HttpMessageHandler
     private readonly Queue<HttpResponseMessage> _responses = [];
 
     public List<RecordedHttpRequest> Requests { get; } = [];
+    public Func<Task>? BeforeSend { get; init; }
 
     public void EnqueueJson(string json, HttpStatusCode statusCode = HttpStatusCode.OK)
     {
@@ -24,6 +25,8 @@ public sealed class RecordingHttpMessageHandler : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        if (BeforeSend != null)
+            await BeforeSend();
         var bodyBytes = request.Content == null
             ? []
             : await request.Content.ReadAsByteArrayAsync(cancellationToken);

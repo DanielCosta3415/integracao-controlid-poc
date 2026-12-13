@@ -8,8 +8,8 @@ public sealed class AccessLogQueryBuilderTests
     [Fact]
     public void Build_PushesExactAndDateFiltersToOfficialAccessLogsQuery()
     {
-        var start = new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Local);
-        var end = new DateTime(2026, 8, 2, 0, 0, 0, DateTimeKind.Local);
+        var start = new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = new DateTime(2026, 8, 2, 0, 0, 0, DateTimeKind.Utc);
 
         var payload = JsonSerializer.SerializeToElement(AccessLogQueryBuilder.Build(
             userId: 10,

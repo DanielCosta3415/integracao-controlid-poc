@@ -18,7 +18,7 @@
   usam cookie de navegador, e sua autenticação correta é a chave/HMAC. Ações
   humanas de escrita continuam exigindo antiforgery e autorização.
 - Assinatura HMAC de ingressos externos usa `X-ControlID-Signature`, `X-ControlID-Timestamp` e `X-ControlID-Nonce`, com janela de tempo e cache anti-replay limitado por `CallbackSecurity:MaxTrackedNonces`.
-- `user_get_image.fcgi` agora usa a mesma avaliação de segurança e assinatura dos ingressos externos antes de retornar foto local.
+- `user_get_image.fcgi` usa a mesma avaliação de segurança e assinatura dos ingressos externos antes de retornar foto local.
 - Egress para equipamentos pode ser limitado por allowlist em `ControlIDApi:AllowedDeviceHosts`.
 - Fora de `Development`, a aplicação exige HTTPS para a interface e para o equipamento, `AllowedHosts` explícito, shared key de callback, assinatura HMAC, OpenAPI desabilitado e allowlist de equipamentos habilitada.
 - O invocador genérico oficial exige administrador e obtém a sessão exclusivamente do estado protegido no servidor; o token não integra o HTML nem é aceito por model binding.
@@ -148,7 +148,7 @@ NONCE
 BASE64(SHA256(BODY_BYTES_EXATOS))
 ```
 
-O cliente envia o resultado em `X-ControlID-Signature`. O prefixo opcional `sha256=` e aceito. O `TIMESTAMP` pode ser Unix seconds ou data ISO-8601 UTC. O `NONCE` deve ser único em toda a superfície de callbacks dentro da janela configurada. O hash usa os bytes recebidos, inclusive para imagens e octet-stream, sem conversão intermediaria para texto.
+O cliente envia o resultado em `X-ControlID-Signature`. O prefixo opcional `sha256=` é aceito. O `TIMESTAMP` pode ser Unix seconds ou data ISO-8601 UTC. O `NONCE` deve ser único em toda a superfície de callbacks dentro da janela configurada. O hash usa os bytes recebidos, inclusive para imagens e octet-stream, sem conversão intermediária para texto.
 
 ## Equipamentos sem HMAC nativo
 
@@ -163,11 +163,29 @@ dotnet run --project .\tools\ControlIdCallbackSigningProxy\ControlIdCallbackSign
 
 O equipamento deve chamar o proxy. O proxy assina e encaminha para a PoC, mantendo a PoC com `RequireSignedRequests=true`.
 
+Para eventos assinados gravados pelo `CallbackIngressService`, a chave primária
+do evento deriva do nonce por HMAC com finalidade própria. A gravação do evento
+é também o recibo. A reutilização do nonce, mesmo com outro corpo válido, retorna
+409 com a mesma chave enquanto o evento existir. Após falha de persistência,
+a reserva em memória é liberada. Não reutilize nonces. Rotação da chave ou
+expurgo do evento limita essa proteção persistente. Ela não se estende a outras
+rotas que apenas validam a assinatura.
+
 O proxy remove headers de chave compartilhada, assinatura, timestamp, nonce e chave inbound recebidos do equipamento antes de inserir a assinatura própria. Isso evita que um header enviado pelo cliente cause duplicidade ou vaze a chave do proxy para a aplicação de destino.
+
+Para Push, confirme o IP efetivo usado em `Push:Origins`. Um proxy compartilhado
+não identifica vários dispositivos se todos chegarem com o mesmo IP efetivo.
+Não substitua essa associação por identificadores da query.
+
+O relatório de privacidade é administrativo. O GET abre somente o formulário;
+consulta e exportação são POSTs com antifalsificação e `Cache-Control: no-store`.
+Não registre identificadores do titular no corpo de requisições em proxies
+ou ferramentas de diagnóstico.
 
 ## Estado local e recuperação
 
-Backups protegidos:
+Backups protegidos, com a aplicação compilada e EFS disponível para proteger a
+área temporária do snapshot e do ensaio:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\tools\backup-sqlite.ps1
@@ -181,6 +199,9 @@ powershell -ExecutionPolicy Bypass -File .\tools\harden-local-state.ps1
 ```
 
 Esses controles não substituem isolamento de rede e governança de acesso ao host, mas deixam o repositório com implementações reproduzíveis para assinatura, backup protegido, restore validável e restrição de arquivos locais.
+
+Os requisitos para verificar conteúdo protegido e preservar duas gerações estão
+no [procedimento de recuperação](../dados/data-model-and-recovery.md).
 
 Para converter um banco legado, primeiro providencie certificado e arquivo de
 senha fora do repositório. O comando cria backup protegido, executa teste de

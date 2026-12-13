@@ -65,7 +65,11 @@ namespace Integracao.ControlID.PoC.Controllers
                     new { @object = model.ObjectName },
                     cancellationToken: HttpContext.RequestAborted);
                 if (!result.Success)
+                {
+                    if (OfficialApiDownloadResponse.AbortIfStarted(Response))
+                        return new EmptyResult();
                     throw new InvalidOperationException(BuildErrorMessage(result, "Erro ao exportar objetos"));
+                }
 
                 return new EmptyResult();
             }

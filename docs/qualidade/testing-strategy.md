@@ -42,9 +42,9 @@ para vincular cada mudança a requisito, critério de aceite, risco e teste.
 ## Regras de qualidade dos testes
 
 - Nomear testes por comportamento observável, não por detalhe interno.
-- Usar dados fictícios e placeholders; nunca usar credenciais, fotos, biométricos ou payloads reais.
+- Usar dados fictícios e placeholders; nunca usar credenciais, fotos, dados biométricos ou payloads reais.
 - Preferir asserts em status, payload, URL segura, persistência e ausência de chamadas indevidas.
-- Quando a segurança depende de não chamar o equipamento, assertar que `RecordingHttpMessageHandler.Requests` ficou vazio.
+- Quando a segurança depende de não chamar o equipamento, verificar que `RecordingHttpMessageHandler.Requests` ficou vazio.
 - Para chamadas oficiais simuladas, validar método, caminho `.fcgi`, consulta de sessão fictícia e corpo JSON normalizado.
 - Para dados, usar SQLite em memória via `SqliteTestDatabase`.
 - Para UI/JS/CSS, manter testes de contrato textual apenas para invariantes estáveis; validação visual detalhada deve ser manual ou por ferramenta dedicada.
@@ -149,7 +149,7 @@ dotnet test .\tests\Integracao.ControlID.PoC.Tests\Integracao.ControlID.PoC.Test
 2. Expandir o E2E somente para jornadas distintas, evitando uma suíte lenta e
    duplicada.
 3. Manter referências visuais em desktop e mobile para superfícies críticas.
-4. Executar axe como evidência complementar; zero violações automáticas não
+4. Executar axe como evidência complementar; a ausência de violações detectadas automaticamente não
    substitui inspeção manual de foco, leitura e compreensão.
 
 ## Navegação documental

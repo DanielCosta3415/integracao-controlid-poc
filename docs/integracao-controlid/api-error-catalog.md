@@ -30,7 +30,7 @@ de interpretar um campo como definitivo.
 | 403 | Papel insuficiente, origem/IP ou assinatura não permitida | Não remover a proteção; corrigir identidade/topologia. |
 | 404 | Rota, ID local ou endpoint não encontrado | Conferir método, caminho e versão. |
 | 408 | Tempo limite representado pelo equipamento/proxy | Diagnosticar rede e disponibilidade. |
-| 409 | Repetição de nonce ou conflito conhecido | Gerar nonce novo e investigar repetição; não reenviar escrita às cegas. |
+| 409 | Repetição de nonce, conflito de resultado/evento Push ou titular ambíguo na exportação | Identificar a rota: usar nonce novo quando aplicável, conciliar o Push ou refinar pelo ID da conta. Não reenviar escrita às cegas. |
 | 413 | Corpo ou resposta acima do limite | Reduzir lote/mídia ou revisar limite com justificativa. |
 | 429 | Limitação de taxa | Aguardar janela e investigar volume/origem. |
 | 500 | Erro interno não tratado | Usar correlação, registros seguros e procedimento de incidente. |

@@ -15,7 +15,7 @@ Este guia registra a linha de base visual da PoC Control iD para orientar evolu�
   e `Segoe UI Variable Text` para interface e texto, com fallback para
   `Segoe UI` e `sans-serif`. A PoC não depende de fontes externas.
 - Componentes principais: estrutura fixa, barra superior, busca de módulos, marcadores, cartões, tabelas, formulários, painéis de conexão, painéis de código e alertas.
-- Assets existentes: `wwwroot/favicon.ico` e marca construída em CSS no shell. Foi adicionado `wwwroot/img/brand/controlid-poc-mark.svg` como símbolo independente da PoC.
+- Assets existentes: `wwwroot/favicon.ico` e marca construída em CSS no shell. A PoC usa `wwwroot/img/brand/controlid-poc-mark.svg` como símbolo independente da PoC.
 
 ## Estratégia de marca
 
@@ -33,12 +33,12 @@ Este guia registra a linha de base visual da PoC Control iD para orientar evolu�
 
 | Papel | Token | Valor | Uso |
 | --- | --- | --- | --- |
-| Primaria | `--color-brand-primary` | `#b61b24` | Ações principais, links, foco de marca |
-| Primaria hover | `--color-brand-primary-hover` | `#8a1820` | Hover/pressed de marca |
+| Primária | `--color-brand-primary` | `#b61b24` | Ações principais, links, foco de marca |
+| Primária hover | `--color-brand-primary-hover` | `#8a1820` | Hover/pressed de marca |
 | Acento | `--color-brand-accent` | `#f03b3f` | Destaques, anel da marca, detalhes |
 | Texto forte | `--color-text-primary` | `#171214` | Títulos e números de métrica |
 | Texto padrão | `--color-text-body` | `#231d20` | Corpo e labels importantes |
-| Texto secundario | `--color-text-muted` | `#51474c` | Hints, metadados e descrições |
+| Texto secundário | `--color-text-muted` | `#51474c` | Hints, metadados e descrições |
 | Fundo | `--color-surface-page` | `#fbf7f6` | Fundo geral quente e baixo contraste visual |
 | Painel | `--color-surface-panel` | `#fffdfd` | Cards, formulários e superfícies de leitura |
 | Borda sutil | `--color-border-subtle` | `rgba(39, 26, 30, 0.08)` | Divisores e containers |

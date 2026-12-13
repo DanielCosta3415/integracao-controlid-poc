@@ -38,6 +38,30 @@ using System.Net;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading.RateLimiting;
 
+if (args is ["sqlite-snapshot", var snapshotSource, var snapshotDestination])
+{
+    SqliteMaintenanceCommand.Snapshot(snapshotSource, snapshotDestination);
+    return;
+}
+
+if (args is ["sqlite-verify-source", var originalSnapshot])
+{
+    SqliteMaintenanceCommand.VerifyBeforeMigration(originalSnapshot);
+    return;
+}
+
+if (args is ["sqlite-verify-restore", var restoredCopy])
+{
+    var verified = SqliteMaintenanceCommand.Verify(
+        restoredCopy,
+        Environment.GetEnvironmentVariable("POC_RESTORE_KEY_PATH"),
+        Environment.GetEnvironmentVariable("POC_RESTORE_CERTIFICATE_PATH"),
+        Environment.GetEnvironmentVariable("POC_RESTORE_CERTIFICATE_PASSWORD_FILE"),
+        Environment.GetEnvironmentVariable("POC_RESTORE_APPLICATION_NAME") ?? "Integracao.ControlID.PoC");
+    Console.WriteLine($"SQLite recovery checks passed. Protected values verified: {verified}.");
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Configura Serilog
@@ -226,6 +250,7 @@ builder.Services
         options.AccessDeniedPath = "/Auth/AccessDenied";
         options.SlidingExpiration = true;
         options.ExpireTimeSpan = TimeSpan.FromMinutes(Math.Clamp(builder.Configuration.GetValue<int?>("Auth:IdleTimeoutMinutes") ?? 60, 5, 1440));
+        options.Events.OnValidatePrincipal = LocalAuthTicket.ValidateAsync;
     });
 
 builder.Services.AddAuthorization(options =>
@@ -247,7 +272,10 @@ builder.Services.AddSession(options =>
 });
 
 // Registro da camada oficial Control iD (injeção de dependência)
-builder.Services.AddHttpClient(); // HttpClientFactory
+builder.Services.AddHttpClient(OfficialApiInvokerService.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+{
+    AllowAutoRedirect = false
+});
 builder.Services.Configure<CallbackSecurityOptions>(builder.Configuration.GetSection("CallbackSecurity"));
 builder.Services.Configure<ControlIdEgressOptions>(builder.Configuration.GetSection("ControlIDApi"));
 builder.Services.Configure<ControlIdCircuitBreakerOptions>(builder.Configuration.GetSection("ControlIDApi:CircuitBreaker"));
@@ -314,6 +342,13 @@ builder.Services.AddLogging(logging =>
 var app = builder.Build();
 
 RuntimeSecurityValidator.Validate(app);
+
+if (args.Contains("--Auth:ProvisionAdministrator=true", StringComparer.OrdinalIgnoreCase))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await LocalAdministratorProvisioning.RunAsync(scope.ServiceProvider.GetRequiredService<UserRepository>());
+    return;
+}
 
 if (!app.Environment.IsDevelopment())
 {

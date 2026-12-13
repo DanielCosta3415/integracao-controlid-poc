@@ -41,7 +41,7 @@
     <section class="app-surface-card app-stack domain-section domain-section--primary">
         <div class="app-page-section__heading">
             <div>
-                    <strong>Módulos principais</strong>
+                    <h2>Módulos principais</h2>
                     <p>Estas entradas merecem o acesso mais rápido durante a operação diária da PoC.</p>
             </div>
             <span class="app-chip app-chip--neutral">@Model.PrimaryModules.Count recomendados</span>
@@ -66,9 +66,12 @@
                     <div class="module-card__footer">
                         <a class="btn btn-primary btn-sm module-card__cta"
                            href="@Url.Action(module.Action, module.Controller)"
+                           data-module-key="@module.Key"
                            aria-label="@($"{actionLabel} {module.Label}")">
                             @actionLabel
                         </a>
+                        <button type="button" class="app-module-card-favorite" data-favorite-toggle data-module-key="@module.Key"
+                                data-module-label="@module.Label" aria-label="Fixar @module.Label nos favoritos" hidden>☆</button>
                     </div>
                 </article>
             }
@@ -80,7 +83,7 @@
         <section class="app-surface-card app-stack domain-section domain-section--secondary">
             <div class="app-page-section__heading">
                 <div>
-                    <strong>Áreas especializadas e de apoio</strong>
+                    <h2>Áreas especializadas e de apoio</h2>
                     <p>Estas superfícies continuam disponíveis para qualidade, diagnóstico e operação avançada, sem ocupar o primeiro nível da navegação principal.</p>
                 </div>
                 <span class="app-chip app-chip--neutral">@Model.SecondaryModules.Count superfícies de apoio</span>
@@ -105,9 +108,12 @@
                         <div class="module-directory-card__footer">
                             <a class="btn btn-outline-secondary btn-sm module-directory-card__cta"
                                href="@Url.Action(module.Action, module.Controller)"
+                               data-module-key="@module.Key"
                                aria-label="@($"{actionLabel} {module.Label}")">
                                 @actionLabel
                             </a>
+                            <button type="button" class="app-module-card-favorite" data-favorite-toggle data-module-key="@module.Key"
+                                    data-module-label="@module.Label" aria-label="Fixar @module.Label nos favoritos" hidden>☆</button>
                         </div>
                     </article>
                 }

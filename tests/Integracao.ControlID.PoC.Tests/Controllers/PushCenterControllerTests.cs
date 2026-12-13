@@ -12,6 +12,7 @@ using Integracao.ControlID.PoC.ViewModels.Push;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -38,7 +39,7 @@ public class PushCenterControllerTests
     }
 
     [Fact]
-    public async Task Queue_PersistsValidCommandAsPending()
+    public async Task Queue_PersistsValidCommandAsQueued()
     {
         using var database = new SqliteTestDatabase();
         var controller = CreateController(database);
@@ -52,14 +53,14 @@ public class PushCenterControllerTests
 
         Assert.IsType<RedirectToActionResult>(result);
         var command = Assert.Single(await CreateRepository(database).GetAllPushCommandsAsync());
-        Assert.Equal("pending", command.Status);
+        Assert.Equal(PushCommandStatuses.Queued, command.Status);
         Assert.Equal("device-1", command.DeviceId);
         Assert.Equal("{\"actions\":[]}", command.Payload);
-        Assert.Empty(command.RawJson);
+        Assert.Equal("push-queue:v2", command.RawJson);
     }
 
     [Fact]
-    public async Task Poll_ReturnsOldestPayloadAndMarksCommandAsDelivered()
+    public async Task Poll_BindsIdentitylessLegacyOriginAndLeavesReceiptUncertain()
     {
         using var database = new SqliteTestDatabase();
         var repository = CreateRepository(database);
@@ -70,13 +71,13 @@ public class PushCenterControllerTests
             CommandType = "custom",
             DeviceId = "device-1",
             Payload = "{\"open\":true}",
-            RawJson = "{\"open\":true}",
-            Status = "pending",
+            RawJson = "push-queue:v2",
+            Status = PushCommandStatuses.Queued,
             CreatedAt = DateTime.UtcNow.AddMinutes(-1)
         });
-        var controller = CreateController(database);
+        var controller = CreateController(database, bindOrigin: true);
 
-        var result = await controller.Poll("device-1", null);
+        var result = await controller.Poll(null, null);
 
         var content = Assert.IsType<ContentResult>(result);
         Assert.Equal("application/json; charset=utf-8", content.ContentType);
@@ -84,7 +85,54 @@ public class PushCenterControllerTests
 
         var updated = await repository.GetPushCommandByIdAsync(commandId);
         Assert.NotNull(updated);
-        Assert.Equal("delivered", updated.Status);
+        Assert.Equal(PushCommandStatuses.DeliveryUncertain, updated.Status);
+        Assert.Equal(commandId.ToString(), controller.Response.Headers["X-ControlID-Command-Id"].ToString());
+        Assert.IsType<OkObjectResult>(await controller.Poll(null, null));
+    }
+
+    [Fact]
+    public async Task Poll_WithoutBoundOriginDoesNotConsumeQueue()
+    {
+        using var database = new SqliteTestDatabase();
+        var queued = await CreateWorkflowService(database).QueueAsync(new PushQueueCommandViewModel { DeviceId = "device-1" });
+        var controller = CreateController(database);
+        controller.Request.QueryString = new QueryString("?deviceid=device-1");
+
+        Assert.IsType<OkObjectResult>(await controller.Poll(null, "device-1"));
+        Assert.Equal(PushCommandStatuses.Queued, (await CreateRepository(database).GetPushCommandByIdAsync(queued.Command!.CommandId))!.Status);
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1", "device-2")]
+    [InlineData("127.0.0.2", "device-1")]
+    public async Task Poll_AmbiguousOriginConfigurationDoesNotConsumeQueue(string remoteIp, string deviceId)
+    {
+        using var database = new SqliteTestDatabase();
+        var queued = await CreateWorkflowService(database).QueueAsync(new PushQueueCommandViewModel { DeviceId = "device-1" });
+        var controller = CreateController(database, bindOrigin: true, additionalOrigin: (remoteIp, deviceId));
+
+        Assert.IsType<OkObjectResult>(await controller.Poll(null, null));
+        Assert.Equal(PushCommandStatuses.Queued, (await CreateRepository(database).GetPushCommandByIdAsync(queued.Command!.CommandId))!.Status);
+    }
+
+    [Fact]
+    public async Task Result_OnlyConfirmsCorrelatedCommandFromBoundOrigin()
+    {
+        using var database = new SqliteTestDatabase();
+        var queued = await CreateWorkflowService(database).QueueAsync(new PushQueueCommandViewModel { DeviceId = "device-1" });
+        var id = queued.Command!.CommandId;
+        var bound = CreateController(database, bindOrigin: true);
+        var unbound = CreateController(database);
+        Assert.IsType<ContentResult>(await bound.Poll(null, null));
+
+        unbound.Request.QueryString = new QueryString($"?command_id={id}&device_id=device-1");
+        unbound.Request.Body = new MemoryStream("{}"u8.ToArray());
+        Assert.IsType<ConflictObjectResult>(await unbound.Result(id));
+
+        bound.Request.QueryString = new QueryString($"?command_id={id}&deviceid=device-1");
+        bound.Request.Body = new MemoryStream("{}"u8.ToArray());
+        Assert.IsType<OkResult>(await bound.Result(id));
+        Assert.Equal(PushCommandStatuses.Completed, (await CreateRepository(database).GetPushCommandByIdAsync(id))!.Status);
     }
 
     [Fact]
@@ -108,22 +156,25 @@ public class PushCenterControllerTests
     }
 
     [Fact]
-    public async Task Result_UsesIdempotencyKeyToUpdateExistingStandaloneResult()
+    public async Task Result_IdempotentRetryKeepsFirstStandaloneResult()
     {
         using var database = new SqliteTestDatabase();
-        var controller = CreateController(database);
+        var controller = CreateController(database, bindOrigin: true);
         controller.ControllerContext.HttpContext.Request.Headers["Idempotency-Key"] = "result-key-1";
         controller.ControllerContext.HttpContext.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("{\"ok\":true}"));
 
         Assert.IsType<OkResult>(await controller.Result(null));
 
-        controller.ControllerContext.HttpContext.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("{\"ok\":false}"));
+        controller.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("{\"ok\":true}"));
         Assert.IsType<OkResult>(await controller.Result(null));
+
+        controller.ControllerContext.HttpContext.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("{\"ok\":false}"));
+        Assert.IsType<ConflictObjectResult>(await controller.Result(null));
 
         var command = Assert.Single(await CreateRepository(database).GetAllPushCommandsAsync());
         Assert.Equal("result", command.CommandType);
-        Assert.Equal("{\"ok\":false}", command.Payload);
-        Assert.NotNull(command.UpdatedAt);
+        Assert.Equal("{\"ok\":true}", command.Payload);
+        Assert.Null(command.UpdatedAt);
     }
 
     [Fact]
@@ -221,7 +272,9 @@ public class PushCenterControllerTests
 
     private static PushCenterController CreateController(
         SqliteTestDatabase database,
-        Action<CallbackSecurityOptions>? configure = null)
+        Action<CallbackSecurityOptions>? configure = null,
+        bool bindOrigin = false,
+        (string RemoteIp, string DeviceId)? additionalOrigin = null)
     {
         var options = new CallbackSecurityOptions();
         configure?.Invoke(options);
@@ -229,13 +282,27 @@ public class PushCenterControllerTests
         var httpContext = new DefaultHttpContext();
         httpContext.Connection.RemoteIpAddress = IPAddress.Loopback;
 
+        var originSettings = new Dictionary<string, string?>();
+        if (bindOrigin)
+        {
+            originSettings["Push:Origins:0:RemoteIp"] = "127.0.0.1";
+            originSettings["Push:Origins:0:DeviceId"] = "device-1";
+        }
+
+        if (additionalOrigin is { } extra)
+        {
+            originSettings["Push:Origins:1:RemoteIp"] = extra.RemoteIp;
+            originSettings["Push:Origins:1:DeviceId"] = extra.DeviceId;
+        }
+
         return new PushCenterController(
             CreateWorkflowService(database),
             new CallbackSecurityEvaluator(Microsoft.Extensions.Options.Options.Create(options)),
             new CallbackSignatureValidator(Microsoft.Extensions.Options.Options.Create(options), NullLogger<CallbackSignatureValidator>.Instance),
             new CallbackRequestBodyReader(Microsoft.Extensions.Options.Options.Create(options)),
             new PushIdempotencyKeyResolver(),
-            NullLogger<PushCenterController>.Instance)
+            NullLogger<PushCenterController>.Instance,
+            new ConfigurationBuilder().AddInMemoryCollection(originSettings).Build())
         {
             ControllerContext = new ControllerContext
             {

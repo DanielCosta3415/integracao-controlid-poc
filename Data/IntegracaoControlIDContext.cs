@@ -15,7 +15,12 @@ namespace Integracao.ControlID.PoC.Data
             : base(options)
         {
             _sensitiveDataProtector = sensitiveDataProtector;
+            if (Database.IsSqlite() && Database.GetDbConnection().State == System.Data.ConnectionState.Open)
+                SqliteIdentityNormalizationInterceptor.Register(Database.GetDbConnection());
         }
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.AddInterceptors(SqliteIdentityNormalizationInterceptor.Instance);
 
         public DbSet<UserLocal> Users { get; set; } = null!;
         public DbSet<DeviceLocal> Devices { get; set; } = null!;

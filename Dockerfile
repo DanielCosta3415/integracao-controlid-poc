@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 ARG DOTNET_SDK_VERSION=10.0.302
-ARG DOTNET_RUNTIME_VERSION=10.0.11
+ARG DOTNET_RUNTIME_VERSION=10.0.16
 
 FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_SDK_VERSION}-noble AS build
 WORKDIR /src

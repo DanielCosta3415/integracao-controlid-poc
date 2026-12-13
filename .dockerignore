@@ -13,6 +13,8 @@ tools/**/obj
 
 Logs
 artifacts
+ops.local.json
+.guardian-state
 docs/reports
 
 integracao_controlid.db
@@ -27,3 +29,4 @@ integracao_controlid.db-wal
 app-run*.log
 warnings-*.txt
 warnings-*.log
+tests/browser-coverage/node_modules

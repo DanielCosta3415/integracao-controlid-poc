@@ -44,6 +44,7 @@ public class PushCommandWorkflowServiceTests
             }
             """);
 
+        Assert.NotNull(command);
         Assert.Equal("door_open", command.CommandType);
         Assert.Equal("received", command.Status);
         Assert.Equal("device-1", command.DeviceId);
@@ -53,7 +54,7 @@ public class PushCommandWorkflowServiceTests
     }
 
     [Fact]
-    public async Task StoreResultAsync_UpdatesExistingCommand()
+    public async Task StoreResultAsync_RequiresOriginAndDeliveryAndKeepsFirstTerminalResult()
     {
         using var database = new SqliteTestDatabase();
         var service = CreateService(database);
@@ -64,18 +65,29 @@ public class PushCommandWorkflowServiceTests
             Payload = "{\"open\":true}"
         });
 
+        var commandId = queued.Command!.CommandId;
+        Assert.Null(await service.StoreResultAsync(commandId, "{}", "device-1", "", null));
+        Assert.NotNull(await service.DeliverNextAsync("device-1"));
+        Assert.Null(await service.StoreResultAsync(commandId, "{}", "device-2", "", null));
+        Assert.Null(await service.StoreResultAsync(commandId, "{}", "device-1", "", "pending"));
+
         var result = await service.StoreResultAsync(
-            queued.Command!.CommandId,
+            commandId,
             "{\"ok\":true}",
             "device-1",
             "42",
             null);
 
-        Assert.Equal(queued.Command.CommandId, result.CommandId);
+        Assert.NotNull(result);
+        Assert.Equal(commandId, result.CommandId);
         Assert.Equal(PushCommandStatuses.Completed, result.Status);
-        Assert.Equal("{\"ok\":true}", result.Payload);
-        Assert.Empty(result.RawJson);
+        Assert.Equal("{\"open\":true}", result.Payload);
+        Assert.Equal("push-queue:v2\n{\"ok\":true}", result.RawJson);
         Assert.NotNull(result.UpdatedAt);
+        Assert.Equal(result.UpdatedAt, (await service.StoreResultAsync(commandId, "{\"ok\":true}", "device-1", "42", null))!.UpdatedAt);
+        Assert.Null(await service.StoreResultAsync(commandId, "{\"ok\":false}", "device-1", "42", "failed"));
+        Assert.Null(await service.StoreResultAsync(Guid.NewGuid(), "{}", "device-1", "", null));
+        Assert.Single(await service.GetAllAsync());
     }
 
     [Fact]
@@ -93,8 +105,8 @@ public class PushCommandWorkflowServiceTests
                 DeviceId = "device-1",
                 UserId = string.Empty,
                 Payload = "{\"open\":true}",
-                RawJson = "{\"open\":true}",
-                Status = PushCommandStatuses.Pending,
+                RawJson = "push-queue:v2",
+                Status = PushCommandStatuses.Queued,
                 CreatedAt = DateTime.UtcNow.AddMinutes(-1)
             });
         }
@@ -115,14 +127,72 @@ public class PushCommandWorkflowServiceTests
 
         var delivered = Assert.Single(results, result => result != null);
         Assert.Equal(commandId, delivered!.CommandId);
-        Assert.Equal(PushCommandStatuses.Delivered, delivered.Status);
+        Assert.Equal(PushCommandStatuses.DeliveryUncertain, delivered.Status);
 
         await using var verificationContext = database.CreateContext();
         var verificationRepository = new PushCommandRepository(verificationContext, NullLogger<PushCommandRepository>.Instance);
         var persisted = await verificationRepository.GetPushCommandByIdAsync(commandId);
         Assert.NotNull(persisted);
-        Assert.Equal(PushCommandStatuses.Delivered, persisted.Status);
+        Assert.Equal(PushCommandStatuses.DeliveryUncertain, persisted.Status);
         Assert.Equal(0, await verificationRepository.CountPendingPushCommandsAsync());
+    }
+
+    [Fact]
+    public async Task StoreLegacyEventAsync_ConcurrentFirstWritesReturnSameImmutableEvent()
+    {
+        using var database = new FileSqliteTestDatabase();
+        var eventId = Guid.NewGuid();
+        var tasks = Enumerable.Range(0, 4).Select(_ => Task.Run(async () =>
+        {
+            await using var context = database.CreateContext();
+            var service = new PushCommandWorkflowService(
+                new PushCommandRepository(context, NullLogger<PushCommandRepository>.Instance),
+                NullLogger<PushCommandWorkflowService>.Instance);
+            return await service.StoreLegacyEventAsync("{\"status\":\"queued\"}", eventId);
+        }));
+
+        var results = await Task.WhenAll(tasks);
+
+        Assert.All(results, result =>
+        {
+            Assert.NotNull(result);
+            Assert.Equal(eventId, result.CommandId);
+            Assert.Equal(PushCommandStatuses.Received, result.Status);
+        });
+        await using var verification = database.CreateContext();
+        Assert.Single(verification.PushCommands);
+    }
+
+    [Fact]
+    public async Task StoreResultAsync_ConcurrentDivergentReportsKeepOneTerminalResult()
+    {
+        using var database = new FileSqliteTestDatabase();
+        Guid id;
+        await using (var setup = database.CreateContext())
+        {
+            var service = new PushCommandWorkflowService(
+                new PushCommandRepository(setup, NullLogger<PushCommandRepository>.Instance),
+                NullLogger<PushCommandWorkflowService>.Instance);
+            var queued = await service.QueueAsync(new PushQueueCommandViewModel { DeviceId = "device-1" });
+            id = queued.Command!.CommandId;
+            Assert.NotNull(await service.DeliverNextAsync("device-1"));
+        }
+
+        var reports = new[] { ("completed", "{\"a\":1}"), ("failed", "{\"b\":2}") };
+        var results = await Task.WhenAll(reports.Select(report => Task.Run(async () =>
+        {
+            await using var context = database.CreateContext();
+            var service = new PushCommandWorkflowService(
+                new PushCommandRepository(context, NullLogger<PushCommandRepository>.Instance),
+                NullLogger<PushCommandWorkflowService>.Instance);
+            return await service.StoreResultAsync(id, report.Item2, "device-1", "", report.Item1);
+        })));
+
+        var winner = Assert.Single(results, result => result != null);
+        await using var verification = database.CreateContext();
+        var persisted = Assert.Single(verification.PushCommands);
+        Assert.Equal(winner!.Status, persisted.Status);
+        Assert.Equal(winner.RawJson, persisted.RawJson);
     }
 
     private static PushCommandWorkflowService CreateService(SqliteTestDatabase database)

@@ -17,33 +17,27 @@ public class OfficialApiCircuitBreakerTests
             BreakDurationSeconds = 60
         });
 
-        Assert.True(breaker.TryAcquire("login", "http://device", out _));
+        Acquire(breaker).RecordFailure();
+        Acquire(breaker).RecordFailure();
 
-        breaker.RecordFailure("login", "http://device");
-        Assert.True(breaker.TryAcquire("login", "http://device", out _));
-
-        breaker.RecordFailure("login", "http://device");
-
-        Assert.False(breaker.TryAcquire("login", "http://device", out var retryAfter));
+        Assert.False(breaker.TryAcquire("login", "http://device", out var retryAfter, out _));
         Assert.True(retryAfter.TotalSeconds > 0);
     }
 
     [Fact]
-    public void RecordSuccess_ClosesOpenCircuit()
+    public void RecordSuccess_ClosesCircuitOnlyForCurrentProbe()
     {
-        var breaker = CreateBreaker(new ControlIdCircuitBreakerOptions
-        {
-            Enabled = true,
-            FailureThreshold = 1,
-            BreakDurationSeconds = 60
-        });
+        var clock = new ManualTimeProvider();
+        var breaker = CreateProbeBreaker(clock);
+        var staleClosedRequest = Acquire(breaker);
+        Acquire(breaker).RecordFailure();
+        clock.Advance(TimeSpan.FromSeconds(11));
 
-        breaker.RecordFailure("login", "http://device");
-        Assert.False(breaker.TryAcquire("login", "http://device", out _));
-
-        breaker.RecordSuccess("login", "http://device");
-
-        Assert.True(breaker.TryAcquire("login", "http://device", out _));
+        var currentProbe = Acquire(breaker);
+        staleClosedRequest.RecordSuccess();
+        Assert.False(breaker.TryAcquire("login", "http://device", out _, out _));
+        currentProbe.RecordSuccess();
+        Acquire(breaker).Dispose();
     }
 
     [Fact]
@@ -59,34 +53,56 @@ public class OfficialApiCircuitBreakerTests
             }),
             clock);
 
-        breaker.RecordFailure("login", "http://device");
+        Acquire(breaker).RecordFailure();
         clock.Advance(TimeSpan.FromSeconds(11));
 
-        Assert.True(breaker.TryAcquire("login", "http://device", out _));
-        Assert.False(breaker.TryAcquire("login", "http://device", out var retryAfter));
+        using var probe = Acquire(breaker);
+        Assert.False(breaker.TryAcquire("login", "http://device", out var retryAfter, out _));
         Assert.True(retryAfter > TimeSpan.Zero);
     }
 
-    [Fact]
-    public void TryAcquire_ReleasesAbandonedHalfOpenProbeAfterLeaseExpires()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExpiredProbeCompletion_DoesNotOverwriteNewerProbe(bool staleSuccess)
     {
         var clock = new ManualTimeProvider();
-        var breaker = new OfficialApiCircuitBreaker(
-            Microsoft.Extensions.Options.Options.Create(new ControlIdCircuitBreakerOptions
-            {
-                Enabled = true,
-                FailureThreshold = 1,
-                BreakDurationSeconds = 10
-            }),
-            clock);
+        var breaker = CreateProbeBreaker(clock);
 
-        breaker.RecordFailure("login", "http://device");
+        Acquire(breaker).RecordFailure();
         clock.Advance(TimeSpan.FromSeconds(11));
-        Assert.True(breaker.TryAcquire("login", "http://device", out _));
+        var oldProbe = Acquire(breaker);
 
         clock.Advance(TimeSpan.FromSeconds(11));
+        var currentProbe = Acquire(breaker);
+        if (staleSuccess)
+        {
+            oldProbe.RecordSuccess();
+            Assert.False(breaker.TryAcquire("login", "http://device", out _, out _));
+            currentProbe.RecordFailure();
+            Assert.False(breaker.TryAcquire("login", "http://device", out _, out _));
+        }
+        else
+        {
+            currentProbe.RecordSuccess();
+            oldProbe.RecordFailure();
+            Acquire(breaker).Dispose();
+        }
+    }
 
-        Assert.True(breaker.TryAcquire("login", "http://device", out _));
+    [Fact]
+    public void Dispose_ReleasesProbeWithoutRecordingFailure()
+    {
+        var clock = new ManualTimeProvider();
+        var breaker = CreateProbeBreaker(clock);
+        Acquire(breaker).RecordFailure();
+        clock.Advance(TimeSpan.FromSeconds(11));
+
+        var abandonedProbe = Acquire(breaker);
+        abandonedProbe.Dispose();
+        using var currentProbe = Acquire(breaker);
+        abandonedProbe.RecordSuccess();
+        Assert.False(breaker.TryAcquire("login", "http://device", out _, out _));
     }
 
     [Fact]
@@ -101,9 +117,9 @@ public class OfficialApiCircuitBreakerTests
         });
 
         for (var index = 0; index < 20; index++)
-            breaker.RecordFailure("login", $"http://device-{index}");
+            Acquire(breaker, $"http://device-{index}").RecordFailure();
 
-        Assert.True(breaker.TryAcquire("login", "http://device-0", out _));
+        Acquire(breaker, "http://device-0").Dispose();
     }
 
     [Theory]
@@ -120,6 +136,21 @@ public class OfficialApiCircuitBreakerTests
     private static OfficialApiCircuitBreaker CreateBreaker(ControlIdCircuitBreakerOptions options)
     {
         return new OfficialApiCircuitBreaker(Microsoft.Extensions.Options.Options.Create(options));
+    }
+
+    private static OfficialApiCircuitBreaker CreateProbeBreaker(ManualTimeProvider clock) =>
+        new(Microsoft.Extensions.Options.Options.Create(new ControlIdCircuitBreakerOptions
+        {
+            Enabled = true,
+            FailureThreshold = 1,
+            BreakDurationSeconds = 10
+        }), clock);
+
+    private static OfficialApiCircuitBreaker.Receipt Acquire(
+        OfficialApiCircuitBreaker breaker, string device = "http://device")
+    {
+        Assert.True(breaker.TryAcquire("login", device, out _, out var receipt));
+        return Assert.IsType<OfficialApiCircuitBreaker.Receipt>(receipt);
     }
 
     private sealed class ManualTimeProvider : TimeProvider

@@ -45,7 +45,7 @@ public class ReadinessGateContractTests
         Assert.Contains("zap-baseline.py", scannerScript, StringComparison.Ordinal);
         Assert.Contains("axe", scannerScript, StringComparison.Ordinal);
         Assert.Contains("EXTERNAL_SCAN_BASE_URL", scannerScript, StringComparison.Ordinal);
-        Assert.Contains("contract-controlid-device.ps1", stubContractScript, StringComparison.Ordinal);
+        Assert.Contains("StrictContract", stubContractScript, StringComparison.Ordinal);
         Assert.Contains("stub-admin", stubContractScript, StringComparison.Ordinal);
         Assert.Contains("controlid-sensitive-logging-keywords", semgrepConfig, StringComparison.Ordinal);
         Assert.Contains("-RequireExternalScanners", runbook, StringComparison.Ordinal);

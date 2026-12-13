@@ -61,8 +61,8 @@ public sealed class PushCommandWorkflowService
             DeviceId = model.DeviceId,
             UserId = model.UserId,
             Payload = model.Payload,
-            RawJson = string.Empty,
-            Status = PushCommandStatuses.Pending,
+            RawJson = PushCommandStatuses.QueueOrigin,
+            Status = PushCommandStatuses.Queued,
             CreatedAt = DateTime.UtcNow
         };
 
@@ -114,34 +114,31 @@ public sealed class PushCommandWorkflowService
             return null;
         }
 
-        OperationalMetrics.RecordPushOperation("poll", "delivered");
+        if (await _pushCommandRepository.MarkDeliveryUncertainAsync(command.CommandId, command.DeviceId) != 1)
+            return null;
+
+        command.Status = PushCommandStatuses.DeliveryUncertain;
+        OperationalMetrics.RecordPushOperation("poll", "delivery_uncertain");
         return command;
     }
 
-    public async Task<PushCommandLocal> StoreResultAsync(
+    public async Task<PushCommandLocal?> StoreResultAsync(
         Guid? commandId,
         string body,
         string deviceId,
         string userId,
-        string? status)
+        string? status,
+        Guid? eventId = null)
     {
-        var resolvedStatus = string.IsNullOrWhiteSpace(status) ? PushCommandStatuses.Completed : status;
-        var command = commandId.HasValue
-            ? await _pushCommandRepository.GetPushCommandByIdAsync(commandId.Value)
-            : null;
+        var resolvedStatus = NormalizeResultStatus(status);
+        if (resolvedStatus == null)
+            return null;
 
-        if (command == null)
+        if (!commandId.HasValue)
         {
-            if (commandId.HasValue)
+            return await _pushCommandRepository.InsertIngressOnceAsync(new PushCommandLocal
             {
-                _logger.LogWarning(
-                    "Push result received for unknown command {CommandId}. A standalone result record will be created.",
-                    commandId.Value);
-            }
-
-            command = new PushCommandLocal
-            {
-                CommandId = commandId ?? Guid.NewGuid(),
+                CommandId = eventId ?? Guid.NewGuid(),
                 CommandType = "result",
                 DeviceId = deviceId,
                 UserId = userId,
@@ -149,67 +146,40 @@ public sealed class PushCommandWorkflowService
                 RawJson = string.Empty,
                 Status = resolvedStatus,
                 CreatedAt = DateTime.UtcNow
-            };
-
-            await _pushCommandRepository.AddPushCommandAsync(command);
-            OperationalMetrics.RecordPushOperation("result", "created");
-            return command;
+            });
         }
 
-        command.RawJson = string.Empty;
-        command.Payload = body;
-        command.Status = resolvedStatus;
-        command.UpdatedAt = DateTime.UtcNow;
-        try
+        if (string.IsNullOrWhiteSpace(deviceId))
+            return null;
+
+        var command = await _pushCommandRepository.GetPushCommandByIdAsync(commandId.Value);
+        if (command == null || command.DeviceId != deviceId)
+            return null;
+
+        var storedResult = PushCommandStatuses.ResultPrefix + body;
+        if (command.Status == PushCommandStatuses.DeliveryUncertain && command.RawJson == PushCommandStatuses.QueueOrigin)
         {
-            await _pushCommandRepository.UpdatePushCommandAsync(command);
-        }
-        catch
-        {
-            OperationalMetrics.RecordPushOperation("result", "persist_failed");
-            throw;
+            await _pushCommandRepository.ConfirmResultAsync(commandId.Value, deviceId, resolvedStatus, storedResult);
+            command = await _pushCommandRepository.GetPushCommandByIdAsync(commandId.Value);
         }
 
-        OperationalMetrics.RecordPushOperation("result", "updated");
-        return command;
+        return command != null && command.DeviceId == deviceId && command.Status == resolvedStatus &&
+               command.RawJson == storedResult ? command : null;
     }
 
-    public async Task<PushCommandLocal> StoreLegacyEventAsync(string body, Guid? commandId = null)
+    public Task<PushCommandLocal?> StoreLegacyEventAsync(string body, Guid? eventId = null, string? origin = null)
     {
-        var command = BuildLegacyCommand(body, commandId);
-
-        if (commandId.HasValue)
-        {
-            var existing = await _pushCommandRepository.GetPushCommandByIdAsync(commandId.Value);
-            if (existing != null)
-            {
-                existing.ReceivedAt = DateTime.UtcNow;
-                existing.RawJson = command.RawJson;
-                existing.Payload = command.Payload;
-                existing.CommandType = command.CommandType;
-                existing.Status = command.Status;
-                existing.DeviceId = command.DeviceId;
-                existing.UserId = command.UserId;
-                existing.UpdatedAt = DateTime.UtcNow;
-
-                try
-                {
-                    await _pushCommandRepository.UpdatePushCommandAsync(existing);
-                }
-                catch
-                {
-                    OperationalMetrics.RecordPushOperation("legacy_receive", "persist_failed");
-                    throw;
-                }
-                OperationalMetrics.RecordPushOperation("legacy_receive", "updated");
-                return existing;
-            }
-        }
-
-        await _pushCommandRepository.AddPushCommandAsync(command);
-        OperationalMetrics.RecordPushOperation("legacy_receive", "created");
-        return command;
+        var command = BuildLegacyCommand(body, eventId);
+        command.DeviceId = origin ?? command.DeviceId;
+        return _pushCommandRepository.InsertIngressOnceAsync(command);
     }
+
+    public static string? NormalizeResultStatus(string? status) => status?.Trim().ToLowerInvariant() switch
+    {
+        null or "" or "completed" or "success" => PushCommandStatuses.Completed,
+        "failed" or "error" or "fail" => PushCommandStatuses.Failed,
+        _ => null
+    };
 
     public static bool IsValidJsonPayload(string payload)
     {
@@ -246,13 +216,14 @@ public sealed class PushCommandWorkflowService
         {
             using var document = JsonDocument.Parse(body);
             var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return command;
 
             command.CommandType =
                 TryGetJsonString(root, "command_type") ??
                 TryGetJsonString(root, "type") ??
                 TryGetJsonString(root, "event") ??
                 command.CommandType;
-            command.Status = TryGetJsonString(root, "status") ?? command.Status;
             command.DeviceId =
                 TryGetJsonString(root, "device_id") ??
                 TryGetJsonString(root, "deviceid") ??
@@ -273,9 +244,9 @@ public sealed class PushCommandWorkflowService
                     : body;
             }
         }
-        catch (JsonException je)
+        catch (JsonException)
         {
-            _logger.LogWarning(je, "Erro ao desserializar JSON do evento Push legado.");
+            // Older clients can send plain text. Keep it as an opaque event, never as a command.
         }
 
         return command;

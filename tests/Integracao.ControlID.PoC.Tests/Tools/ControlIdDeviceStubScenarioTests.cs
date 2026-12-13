@@ -1,9 +1,12 @@
 extern alias ControlIdDeviceStub;
 
+using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using StubDeviceProfile = ControlIdDeviceStub::StubDeviceProfile;
+using StubExportFixture = ControlIdDeviceStub::StubExportFixture;
 using StubRequestStatistics = ControlIdDeviceStub::StubRequestStatistics;
 using StubRuntimeState = ControlIdDeviceStub::StubRuntimeState;
 using StubScenario = ControlIdDeviceStub::StubScenario;
@@ -89,6 +92,65 @@ public sealed class ControlIdDeviceStubScenarioTests
         using var document = JsonDocument.Parse(JsonSerializer.Serialize(response));
 
         Assert.Single(document.RootElement.GetProperty("access_logs").EnumerateArray());
+    }
+
+    [Fact]
+    public void LoadObjects_sorts_filtered_rows_before_projecting_and_paging()
+    {
+        var state = new StubRuntimeState().Device;
+        state.CreateObjects(JsonNode.Parse("""
+            {"object":"access_logs","values":[
+                {"id":4,"time":1713000002,"event":7},
+                {"id":8,"time":1713000001,"event":7},
+                {"id":21,"time":1713000001,"event":7},
+                {"id":7,"time":1713000003,"event":7},
+                {"id":6,"time":1712999999,"event":7}
+            ]}
+            """));
+        var query = JsonNode.Parse("""
+            {"object":"access_logs","fields":["id"],"order":["time","descending","id"],
+             "where":{"access_logs":{"time":{">=":1713000000,"<":1713000003}}},"offset":0,"limit":3}
+            """)!;
+
+        Assert.Equal("""{"access_logs":[{"id":1},{"id":21},{"id":8}]}""", JsonSerializer.Serialize(state.LoadObjects(query)));
+        query["offset"] = 2;
+        Assert.Equal("""{"access_logs":[{"id":8},{"id":4}]}""", JsonSerializer.Serialize(state.LoadObjects(query)));
+        query["order"] = JsonNode.Parse("""["descending","time","ascending","id"]""");
+        query["offset"] = 0;
+        Assert.Equal("""{"access_logs":[{"id":4},{"id":8},{"id":21}]}""", JsonSerializer.Serialize(state.LoadObjects(query)));
+    }
+
+    [Theory]
+    [InlineData("idbox", 4, false, false)]
+    [InlineData("idblock-next", 0, true, false)]
+    [InlineData("iduhf", 1, false, false)]
+    [InlineData("idface-max", 1, false, true)]
+    public void Synthetic_profiles_expose_bounded_capabilities(string name, int doors, bool catra, bool gpio)
+    {
+        var profile = StubDeviceProfile.Resolve(name);
+        Assert.Equal("synthetic", profile.Evidence);
+        Assert.Equal(doors, profile.DoorCount);
+        Assert.Equal(doors > 0, profile.Supports("/door_state.fcgi"));
+        Assert.Equal(catra, profile.Supports("/get_catra_info.fcgi"));
+        Assert.Equal(gpio, profile.Supports("/gpio_state.fcgi"));
+    }
+
+    [Fact]
+    public void Export_fixture_is_a_zip_with_readable_synthetic_csv_entries()
+    {
+        using var stream = new MemoryStream(StubExportFixture.Zip);
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+
+        Assert.Collection(archive.Entries,
+            entry => AssertEntry(entry, "users.csv", "id\n1\n"),
+            entry => AssertEntry(entry, "cards.csv", "id,user_id\n1,1\n"));
+
+        static void AssertEntry(ZipArchiveEntry entry, string name, string contents)
+        {
+            Assert.Equal(name, entry.FullName);
+            using var reader = new StreamReader(entry.Open());
+            Assert.Equal(contents, reader.ReadToEnd());
+        }
     }
 
     [Fact]

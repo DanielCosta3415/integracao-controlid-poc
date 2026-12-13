@@ -120,8 +120,10 @@ equipamento e deve ser conferida com `session_is_valid.fcgi`.
 
 ### 17. Quais são os pré-requisitos?
 
-.NET SDK 8 conforme `global.json`, PowerShell e acesso ao NuGet para a primeira
-restauração. Docker é opcional. Não há `npm`, `pnpm` ou `yarn` configurados.
+Use o SDK .NET `10.0.302` ou uma correção posterior da banda `10.0.3xx`,
+conforme a política `latestPatch` de `global.json`. Para a primeira restauração,
+você precisa do PowerShell e de acesso ao NuGet. O Docker é opcional.
+Para executar a PoC, não é necessário instalar Node.js. O npm é usado apenas na [medição da cobertura do JavaScript](../qualidade/ci-cd-quality-gates.md).
 
 ### 18. Como instalar e executar?
 
@@ -447,8 +449,10 @@ comprovada.
 
 ### 71. Como a fila Push funciona?
 
-Um administrador enfileira comando `pending`; a consulta periódica elegível o marca como
-`delivered`; `/result` registra o retorno. Sem comando, a PoC responde `{}`.
+Um administrador cria um comando `queued`. O poll de uma origem vinculada em
+`Push:Origins` reserva o comando e registra `delivery_uncertain` antes de
+responder. Só o `/result` associado confirma `completed` ou `failed`. Sem
+origem vinculada ou comando elegível, a PoC responde `{}`.
 
 ### 72. O que acontece se servidor ou rede ficar indisponível?
 

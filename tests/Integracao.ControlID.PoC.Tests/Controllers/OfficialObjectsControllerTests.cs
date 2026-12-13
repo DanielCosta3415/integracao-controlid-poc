@@ -1,6 +1,8 @@
+using System.Security.Claims;
 using System.Text.Json;
 using Integracao.ControlID.PoC.Controllers;
 using Integracao.ControlID.PoC.Helpers;
+using Integracao.ControlID.PoC.Services.Security;
 using Integracao.ControlID.PoC.Tests.TestSupport;
 using Integracao.ControlID.PoC.ViewModels.OfficialObjects;
 using Microsoft.AspNetCore.Http;
@@ -14,7 +16,6 @@ namespace Integracao.ControlID.PoC.Tests.Controllers;
 public class OfficialObjectsControllerTests
 {
     private const string SessionDeviceAddressKey = "ControlID_DeviceAddress";
-    private const string SessionSessionStringKey = "ControlID_SessionString";
 
     [Fact]
     public async Task Create_WithInvalidJsonDoesNotInvokeOfficialEndpoint()
@@ -80,19 +81,47 @@ public class OfficialObjectsControllerTests
         Assert.Equal(101, payload.RootElement.GetProperty("where").GetProperty("users").GetProperty("id").GetInt64());
     }
 
-    private static OfficialObjectsController CreateController(RecordingHttpMessageHandler handler, bool connected)
+    [Fact]
+    public async Task Operator_CannotLoadSensitiveObject()
+    {
+        var handler = new RecordingHttpMessageHandler();
+        var controller = CreateController(handler, connected: true, role: AppSecurityRoles.Operator);
+        Assert.IsType<ForbidResult>(await controller.Load(new OfficialObjectsViewModel { SelectedObjectName = "users" }));
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task Operator_CanLoadOnlyProjectedAreaFields()
+    {
+        var handler = new RecordingHttpMessageHandler();
+        handler.EnqueueJson("""{"areas":[{"id":1,"name":"Lobby","other":"not projected"}]}""");
+        var controller = CreateController(handler, connected: true, role: AppSecurityRoles.Operator);
+
+        var view = Assert.IsType<ViewResult>(await controller.Load(new OfficialObjectsViewModel { SelectedObjectName = "areas" }));
+        var model = Assert.IsType<OfficialObjectsViewModel>(view.Model);
+        Assert.Equal("success", model.ResultStatusType);
+        Assert.DoesNotContain("other", model.ResponseJson);
+        Assert.Single(model.Definitions, definition => definition.Name == "areas");
+        using var payload = JsonDocument.Parse(Assert.Single(handler.Requests).Body);
+        Assert.Equal(new[] { "id", "name" }, payload.RootElement.GetProperty("fields").EnumerateArray().Select(field => field.GetString()));
+    }
+
+    private static OfficialObjectsController CreateController(RecordingHttpMessageHandler handler, bool connected,
+        string role = AppSecurityRoles.Administrator)
     {
         var httpContext = new DefaultHttpContext();
+        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "fixture"));
         httpContext.Features.Set<ISessionFeature>(new TestSessionFeature());
 
+        var officialApi = OfficialApiTestFactory.Create(httpContext, handler);
         if (connected)
         {
             httpContext.Session.SetString(SessionDeviceAddressKey, "http://device.local");
-            httpContext.Session.SetString(SessionSessionStringKey, "official-session");
+            officialApi.SetDeviceSession("http://device.local", "official-session");
         }
 
         return new OfficialObjectsController(
-            OfficialApiTestFactory.Create(httpContext, handler),
+            officialApi,
             NullLogger<OfficialObjectsController>.Instance)
         {
             ControllerContext = new ControllerContext

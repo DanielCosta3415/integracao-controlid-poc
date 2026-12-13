@@ -28,8 +28,8 @@ toda a base Control iD em segundo plano.
 | Usuários e credenciais de acesso | Equipamento ou sistema mestre definido pelo projeto real | Entidades/telas locais podem ser auxiliares | O dono real precisa ser decidido antes de sincronização bidirecional. |
 | Regras, grupos, horários e portais | Equipamento em Standalone; servidor em modo on-line conforme arquitetura | Telas e modelos da PoC | Aplicar em ordem e confirmar por leitura. |
 | Eventos de Monitor/callback | Equipamento | SQLite `MonitorEvents` | Cada evento aceito vira evidência local; duplicidade depende do contrato de origem. |
-| Fila Push | SQLite `PushCommands` | Equipamento faz consultas periódicas | Estado local controla `pending`, `delivered` e resultado. |
-| Logs de acesso do terminal | Equipamento | Consulta/Monitor/relatórios | Paginar e deduplicar por identificador/contexto; não assumir entrega exatamente uma vez. |
+| Fila Push | SQLite `PushCommands` | Equipamento vinculado em `Push:Origins` faz consultas periódicas | Estado local controla `queued`, `reserved`, `delivery_uncertain` e o resultado `completed` ou `failed`; só o retorno associado confirma o resultado. |
+| Logs de acesso do terminal | Equipamento | Consulta/Monitor/relatórios | Na consulta por período, usar dias UTC, não o fuso do servidor. Paginar e deduplicar por identificador/contexto; não assumir entrega exatamente uma vez. |
 
 ## Responsabilidade conforme o modo
 
@@ -119,7 +119,7 @@ Antes de habilitar mais de um escritor para o mesmo equipamento, defina:
 
 No estado atual, a PoC não implementa controle distribuído de versão, fila de
 sincronização bidirecional nem resolução automática de conflitos. Operar ao mesmo
-tempo com outro gerenciador pode sobrescrever ou divergir dados.
+tempo com outro gerenciador pode sobrescrever dados ou gerar divergências.
 
 ## Exclusão e expiração
 

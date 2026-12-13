@@ -176,14 +176,14 @@ persistência, segurança, observabilidade, liberação ou contrato público.
 
 ## Limites conhecidos
 
-- SQLite simplifica a PoC, mas não substitui um desenho de banco multi-instancia.
+- SQLite simplifica a PoC, mas não substitui uma arquitetura de banco de dados para múltiplas instâncias.
 - Contrato com equipamento real depende de hardware, rede, firmware e credenciais
   fora do Git; a liberação estrita bloqueia sem contrato físico validado.
 - Faturamento, DNS, TLS real e dimensionamento de produção dependem de provedor escolhido;
   `ops.example.json` e `operational-readiness-check.ps1 -RequireConfig` exigem
   responsáveis, estado e evidências antes da liberação.
 - Bases legais, DPA, RIPD e titulares reais dependem de DPO/jurídico; os campos
-  `privacy.*` agora são obrigatórios em configuração operacional real.
+  `privacy.*` são obrigatórios em configuração operacional real.
 - Scanners externos dependem de instalação local ou ambiente CI preparado; o gate
   `-ReleaseGate` exige as ferramentas e os relatórios.
 - O fechamento detalhado desses riscos externos fica em

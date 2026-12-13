@@ -130,7 +130,7 @@ try {
     }
 
     Invoke-Step "simulated-device-contract" {
-        powershell -ExecutionPolicy Bypass -File ".\tools\contract-controlid-stub.ps1"
+        powershell -ExecutionPolicy Bypass -File ".\tools\contract-controlid-stub.ps1" -StrictContract
     }
 
     if ($RunObservabilityOnline -or $RequireObservabilityMetrics) {
@@ -153,7 +153,7 @@ try {
     }
 
     if ($RunCoverage) {
-        $coverageDir = Join-Path $artifactsRoot "coverage"
+        $coverageDir = Join-Path (Join-Path $artifactsRoot "coverage") ([Guid]::NewGuid().ToString("N"))
         if (-not (Test-Path $coverageDir)) {
             New-Item -ItemType Directory -Force -Path $coverageDir | Out-Null
         }

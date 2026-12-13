@@ -19,8 +19,8 @@ $globalLimits = @{}
 $baseline.globalLimits.PSObject.Properties | ForEach-Object { $globalLimits[$_.Name] = [int]$_.Value }
 $exceptions = @{}
 $baseline.exceptions.PSObject.Properties | ForEach-Object { $exceptions[$_.Name.Replace('/', '\')] = [int]$_.Value }
-$excludedPattern = '\\(bin|obj|artifacts|wwwroot\\lib|Data\\Migrations)\\'
-$files = Get-ChildItem -Path $root -Recurse -File -Include *.cs,*.cshtml,*.css,*.js |
+$excludedPattern = '\\(bin|obj|artifacts|wwwroot\\lib|Data\\Migrations|tests\\browser-coverage\\node_modules)\\'
+$files = Get-ChildItem -Path $root -Recurse -File -Include *.cs,*.cshtml,*.css,*.js,*.cjs |
     Where-Object { $_.FullName -notmatch $excludedPattern }
 $results = @()
 $violations = @()

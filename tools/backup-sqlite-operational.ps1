@@ -9,7 +9,11 @@ param(
     [switch]$RunRestoreSmoke,
     [int]$RetentionDays = 0,
     [switch]$ApplyRetention,
-    [string]$RetentionConfirmation = ""
+    [string]$RetentionConfirmation = "",
+    [string]$KeyRingPath = "",
+    [string]$CertificatePath = "",
+    [string]$CertificatePasswordFile = "",
+    [string]$ApplicationName = "Integracao.ControlID.PoC"
 )
 
 Set-StrictMode -Version Latest
@@ -27,47 +31,17 @@ function Resolve-RepoPath {
     return [IO.Path]::GetFullPath((Join-Path -Path $root -ChildPath ($Path -replace '^[.][\\/]', '')))
 }
 
-function Get-BackupDirectories {
-    param([string]$Path)
-
-    if (-not (Test-Path -LiteralPath $Path)) {
-        return @()
-    }
-
-    return @(Get-ChildItem -LiteralPath $Path -Directory -Filter "sqlite-*" | Sort-Object LastWriteTimeUtc -Descending)
-}
+. (Join-Path $PSScriptRoot "sqlite-retention.ps1")
 
 $databaseFullPath = Resolve-RepoPath -Path $DatabasePath
 $outputFullPath = Resolve-RepoPath -Path $OutputDirectory
 
-$before = Get-BackupDirectories -Path $outputFullPath | ForEach-Object { $_.FullName }
-
 $backupScript = Join-Path $PSScriptRoot "backup-sqlite.ps1"
-$backupArguments = @(
-    "-ExecutionPolicy", "Bypass",
-    "-File", $backupScript,
-    "-DatabasePath", $databaseFullPath,
-    "-OutputDirectory", $outputFullPath,
-    "-ProtectionScope", $ProtectionScope
-)
-
-if ($Unprotected) {
-    $backupArguments += "-Unprotected"
-}
-
-powershell @backupArguments
-if ($LASTEXITCODE -ne 0) {
-    throw "backup-sqlite.ps1 failed with exit code $LASTEXITCODE."
-}
-
-$after = Get-BackupDirectories -Path $outputFullPath
-$createdBackup = $after | Where-Object { $before -notcontains $_.FullName } | Select-Object -First 1
-if (-not $createdBackup) {
-    $createdBackup = $after | Select-Object -First 1
-}
-
-if (-not $createdBackup) {
-    throw "Backup script completed but no sqlite-* backup directory was found under $outputFullPath."
+$resolvedKeyRing = if ($KeyRingPath) { Resolve-RepoPath -Path $KeyRingPath } else { "" }
+$createdBackup = & $backupScript -DatabasePath $databaseFullPath -OutputDirectory $outputFullPath `
+    -ProtectionScope $ProtectionScope -Unprotected:$Unprotected -KeyRingPath $resolvedKeyRing
+if ($createdBackup -isnot [IO.DirectoryInfo] -or $createdBackup.Parent.FullName -ne $outputFullPath.TrimEnd('\', '/')) {
+    throw "The backup script did not return its own generation under the configured output directory."
 }
 
 Write-Host "Operational backup: $($createdBackup.FullName)"
@@ -83,38 +57,53 @@ if (-not [string]::IsNullOrWhiteSpace($MirrorDirectory)) {
         throw "Mirror destination already exists: $mirrorDestination"
     }
 
-    Copy-Item -LiteralPath $createdBackup.FullName -Destination $mirrorDestination -Recurse
-    Write-Host "Operational backup mirrored to: $mirrorDestination"
 }
 else {
     Write-Host "SKIP mirror: set CONTROLID_BACKUP_MIRROR_DIRECTORY or pass -MirrorDirectory for off-host copy."
 }
 
 if ($RunRestoreSmoke) {
+    $beforeRestore = Get-BackupFingerprint $createdBackup.FullName
     $restoreScript = Join-Path $PSScriptRoot "restore-smoke-sqlite.ps1"
-    powershell -ExecutionPolicy Bypass -File $restoreScript -BackupDirectory $createdBackup.FullName -ProtectionScope $ProtectionScope
+    $restoreArguments = @("-ExecutionPolicy", "Bypass", "-File", $restoreScript,
+        "-BackupDirectory", $createdBackup.FullName, "-ProtectionScope", $ProtectionScope,
+        "-ApplicationName", $ApplicationName)
+    if ($CertificatePath) { $restoreArguments += @("-CertificatePath", (Resolve-RepoPath -Path $CertificatePath)) }
+    if ($CertificatePasswordFile) { $restoreArguments += @("-CertificatePasswordFile", (Resolve-RepoPath -Path $CertificatePasswordFile)) }
+    powershell @restoreArguments
     if ($LASTEXITCODE -ne 0) {
         throw "restore-smoke-sqlite.ps1 failed with exit code $LASTEXITCODE."
     }
+    if ($beforeRestore -cne (Get-BackupFingerprint $createdBackup.FullName)) {
+        throw "O conteúdo do backup mudou durante o ensaio de restauração."
+    }
+    Set-Content -LiteralPath (Join-Path $createdBackup.FullName "restore-verified.marker") -Value $beforeRestore -Encoding UTF8
 }
 else {
     Write-Host "SKIP restore smoke: pass -RunRestoreSmoke to validate the created backup copy."
 }
 
+if (-not [string]::IsNullOrWhiteSpace($MirrorDirectory)) {
+    Copy-Item -LiteralPath $createdBackup.FullName -Destination $mirrorDestination -Recurse
+    Write-Host "Operational backup mirrored to: $mirrorDestination"
+}
+
 if ($RetentionDays -gt 0) {
     $cutoff = (Get-Date).AddDays(-$RetentionDays)
-    $expired = @(Get-BackupDirectories -Path $outputFullPath | Where-Object { $_.LastWriteTime -lt $cutoff })
+    $generations = @(Get-BackupDirectories -Path $outputFullPath | Where-Object { Test-BackupGeneration $_ $databaseFullPath })
+    $expired = @($generations | Where-Object { $_.LastWriteTime -lt $cutoff })
 
     if ($expired.Count -eq 0) {
         Write-Host "Retention: no backup directories older than $RetentionDays day(s)."
     }
     elseif ($ApplyRetention -and $RetentionConfirmation -eq "EXCLUIR BACKUPS ANTIGOS") {
-        foreach ($directory in $expired) {
-            $fullName = [IO.Path]::GetFullPath($directory.FullName)
-            if (-not $fullName.StartsWith($outputFullPath, [StringComparison]::OrdinalIgnoreCase)) {
-                throw "Refusing to remove backup outside output directory: $fullName"
+        $candidates = @(Get-SqliteRetentionCandidate -Generations $generations -Expired $expired `
+            -OutputDirectory $outputFullPath -RestoreSucceeded:$RunRestoreSmoke)
+        foreach ($fullName in $candidates) {
+            if ((Get-Item -LiteralPath $fullName -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw "Refusing to remove a linked backup."
             }
-
+            Get-BackupFingerprint $fullName | Out-Null
             Remove-Item -LiteralPath $fullName -Recurse -Force
             Write-Host "Retention removed: $fullName"
         }

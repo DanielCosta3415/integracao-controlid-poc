@@ -552,6 +552,8 @@ namespace Integracao.ControlID.PoC.Controllers
                     cancellationToken: HttpContext.RequestAborted);
                 if (!result.Success)
                 {
+                    if (OfficialApiDownloadResponse.AbortIfStarted(Response))
+                        return new EmptyResult();
                     TempData["StatusMessage"] = BuildErrorMessage(result, "Erro ao baixar arquivo exemplo do OpenVPN");
                     TempData["StatusType"] = "danger";
                     return RedirectToAction(nameof(Vpn));

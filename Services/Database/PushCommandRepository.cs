@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Integracao.ControlID.PoC.Models.Database;
 using Integracao.ControlID.PoC.Data; // Contexto correto
 using Integracao.ControlID.PoC.Services.Push;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -37,7 +38,28 @@ namespace Integracao.ControlID.PoC.Services.Database
         /// </summary>
         public async Task<PushCommandLocal?> GetPushCommandByIdAsync(Guid id)
         {
-            return await _dbContext.PushCommands.FirstOrDefaultAsync(c => c.CommandId == id);
+            return await _dbContext.PushCommands.AsNoTracking().FirstOrDefaultAsync(c => c.CommandId == id);
+        }
+
+        public async Task<PushCommandLocal?> InsertIngressOnceAsync(PushCommandLocal command)
+        {
+            try
+            {
+                await AddPushCommandAsync(command);
+                _dbContext.Entry(command).State = EntityState.Detached;
+                return command;
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is SqliteException { SqliteExtendedErrorCode: 1555 })
+            {
+                _dbContext.Entry(command).State = EntityState.Detached;
+                var existing = await GetPushCommandByIdAsync(command.CommandId);
+                return existing != null &&
+                       existing.CommandType == command.CommandType && existing.DeviceId == command.DeviceId &&
+                       existing.UserId == command.UserId && existing.Status == command.Status &&
+                       existing.Payload == command.Payload && existing.RawJson == command.RawJson
+                    ? existing
+                    : null;
+            }
         }
 
         /// <summary>
@@ -66,72 +88,78 @@ namespace Integracao.ControlID.PoC.Services.Database
 
         public async Task<int> CountPendingPushCommandsAsync()
         {
-            return await _dbContext.PushCommands.CountAsync(command => command.Status == PushCommandStatuses.Pending);
+            return await _dbContext.PushCommands.CountAsync(command => command.Status == PushCommandStatuses.Queued);
         }
 
         /// <summary>
         /// Busca o proximo comando pendente elegivel para um equipamento especifico.
         /// </summary>
-        /// <param name="deviceId">Identificador do equipamento que esta consultando a fila; quando vazio, busca comandos globais.</param>
-        /// <returns>Comando mais antigo com status `pending`, ou null quando nao houver comando disponivel.</returns>
+        /// <param name="deviceId">Identificador vinculado a origem. Sem vinculo nao ha entrega.</param>
+        /// <returns>Comando elegivel mais antigo, ou null quando nao houver trabalho.</returns>
         public async Task<PushCommandLocal?> GetNextPendingCommandAsync(string? deviceId)
         {
-            var query = _dbContext.PushCommands
-                .Where(command => command.Status == PushCommandStatuses.Pending);
+            if (string.IsNullOrWhiteSpace(deviceId))
+                return null;
 
-            if (!string.IsNullOrWhiteSpace(deviceId))
+            var candidates = _dbContext.PushCommands.AsNoTracking()
+                .Where(command => command.Status == PushCommandStatuses.Queued &&
+                    (command.DeviceId == deviceId || command.DeviceId == string.Empty))
+                .OrderBy(command => command.CreatedAt)
+                .ThenBy(command => command.CommandId)
+                .AsAsyncEnumerable();
+
+            await foreach (var candidate in candidates)
             {
-                query = query.Where(command => command.DeviceId == deviceId || string.IsNullOrEmpty(command.DeviceId));
+                if (candidate.RawJson == PushCommandStatuses.QueueOrigin)
+                    return candidate;
             }
 
-            return await query
-                .OrderBy(command => command.CreatedAt)
-                .FirstOrDefaultAsync();
+            return null;
         }
 
         public async Task<PushCommandLocal?> ClaimNextPendingCommandForDeliveryAsync(string? deviceId)
         {
             while (true)
             {
-                var query = _dbContext.PushCommands
-                    .AsNoTracking()
-                    .Where(command => command.Status == PushCommandStatuses.Pending);
-
-                if (!string.IsNullOrWhiteSpace(deviceId))
-                {
-                    query = query.Where(command => command.DeviceId == deviceId || string.IsNullOrEmpty(command.DeviceId));
-                }
-
-                var candidateId = await query
-                    .OrderBy(command => command.CreatedAt)
-                    .Select(command => (Guid?)command.CommandId)
-                    .FirstOrDefaultAsync();
-
-                if (!candidateId.HasValue)
+                var candidate = await GetNextPendingCommandAsync(deviceId);
+                if (candidate == null)
                     return null;
 
                 var now = DateTime.UtcNow;
                 var updatedRows = await _dbContext.PushCommands
-                    .Where(command => command.CommandId == candidateId.Value && command.Status == PushCommandStatuses.Pending)
+                    .Where(command => command.CommandId == candidate.CommandId &&
+                        command.Status == PushCommandStatuses.Queued && command.DeviceId == candidate.DeviceId)
                     .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(command => command.Status, PushCommandStatuses.Delivered)
+                        .SetProperty(command => command.Status, PushCommandStatuses.Reserved)
+                        .SetProperty(command => command.DeviceId, deviceId!)
                         .SetProperty(command => command.UpdatedAt, now));
 
                 if (updatedRows == 1)
                 {
-                    var trackedEntry = _dbContext.ChangeTracker
-                        .Entries<PushCommandLocal>()
-                        .FirstOrDefault(entry => entry.Entity.CommandId == candidateId.Value);
-
-                    if (trackedEntry != null)
-                    {
-                        trackedEntry.State = EntityState.Detached;
-                    }
-
-                    return await GetPushCommandByIdAsync(candidateId.Value);
+                    candidate.Status = PushCommandStatuses.Reserved;
+                    candidate.DeviceId = deviceId!;
+                    candidate.UpdatedAt = now;
+                    return candidate;
                 }
             }
         }
+
+        public Task<int> MarkDeliveryUncertainAsync(Guid id, string deviceId) =>
+            _dbContext.PushCommands
+                .Where(command => command.CommandId == id && command.DeviceId == deviceId &&
+                    command.Status == PushCommandStatuses.Reserved)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(command => command.Status, PushCommandStatuses.DeliveryUncertain)
+                    .SetProperty(command => command.UpdatedAt, DateTime.UtcNow));
+
+        public Task<int> ConfirmResultAsync(Guid id, string deviceId, string status, string result) =>
+            _dbContext.PushCommands
+                .Where(command => command.CommandId == id && command.DeviceId == deviceId &&
+                    command.Status == PushCommandStatuses.DeliveryUncertain)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(command => command.Status, status)
+                    .SetProperty(command => command.RawJson, result)
+                    .SetProperty(command => command.UpdatedAt, DateTime.UtcNow));
 
         /// <summary>
         /// Atualiza dados de um comando Push local.
@@ -165,7 +193,9 @@ namespace Integracao.ControlID.PoC.Services.Database
         public async Task<int> DeletePushCommandsOlderThanAsync(DateTime cutoffUtc)
         {
             return await _dbContext.PushCommands
-                .Where(item => item.ReceivedAt < cutoffUtc)
+                .Where(item => (item.UpdatedAt ?? item.ReceivedAt) < cutoffUtc &&
+                    (item.Status == PushCommandStatuses.Completed || item.Status == PushCommandStatuses.Failed ||
+                     item.Status == PushCommandStatuses.Received))
                 .ExecuteDeleteAsync();
         }
 

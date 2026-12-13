@@ -103,16 +103,23 @@ assinatura fora de `Development` para contornar a rejeição.
 
 ## Push parado ou duplicado
 
-1. Confirme que existe comando `pending` para o `device_id` esperado.
-2. Verifique se o equipamento chama `GET /push` na periodicidade configurada.
-3. Resposta `{}` significa que não há comando elegível; não é erro.
-4. Após a entrega, o estado passa para `delivered`; o equipamento deve publicar o
-   resultado em `POST /result`.
-5. Use `command_id` ou chave de idempotência no resultado para evitar registros
-   duplicados.
-6. Não crie retentativa automática de comando físico sem confirmar idempotência.
+1. Confira o IP remoto efetivo em `Push:Origins` e se há comando `queued` para
+   o dispositivo vinculado ou sem destino.
+2. Verifique a periodicidade do `GET /push`. Resposta `{}` indica ausência de
+   comando elegível ou de vínculo único; `403` também pode indicar que o
+   dispositivo alegado diverge do vínculo.
+3. `reserved` indica reserva; `delivery_uncertain` indica resposta preparada.
+   Nenhum dos dois confirma execução. Confira o cabeçalho
+   `X-ControlID-Command-Id` para correlacionar o `POST /result`.
+4. Diante de `409`, confira origem, ID, estado e divergência de resultado. Uma
+   chave idempotente não confirma um comando no lugar de `command_id`.
+5. Concilie o estado no equipamento antes de autorizar qualquer reenvio físico.
 
 Consulte [push-implementation.md](../integracao-controlid/push-implementation.md) para estados, concorrência e segurança.
+
+Ao conciliar com a listagem de logs de acesso, use o período em UTC. A data
+final inclui o dia inteiro em UTC; não compare esse limite diretamente com a
+meia-noite local do equipamento.
 
 ## Modo on-line entra em contingência
 

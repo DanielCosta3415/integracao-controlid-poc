@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 
-internal sealed class StubRuntimeState
+internal sealed class StubRuntimeState(bool strictContract = false)
 {
     private readonly ConcurrentDictionary<string, StubRequestStatistics> _requests = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _configurationGate = new();
@@ -13,6 +13,7 @@ internal sealed class StubRuntimeState
     public StubScenario Scenario => Volatile.Read(ref _scenario);
     public StubDeviceProfile Profile => Volatile.Read(ref _profile);
     public int DatasetSize => Volatile.Read(ref _datasetSize);
+    public bool StrictContract { get; } = strictContract;
 
     public void ConfigureScenario(string? name, int? delayMs = null, string? endpoint = null, int? responseBytes = null)
     {
@@ -23,6 +24,7 @@ internal sealed class StubRuntimeState
     public void Reset(int datasetSize, string? profileName)
     {
         StubDatasetFactory.ValidateSize(datasetSize);
+        var profile = StubDeviceProfile.Resolve(profileName);
         var device = new StubState();
         StubDatasetFactory.Populate(device, datasetSize);
 
@@ -30,7 +32,7 @@ internal sealed class StubRuntimeState
         {
             Volatile.Write(ref _device, device);
             Volatile.Write(ref _datasetSize, datasetSize);
-            Volatile.Write(ref _profile, StubDeviceProfile.Resolve(profileName));
+            Volatile.Write(ref _profile, profile);
             Volatile.Write(ref _scenario, StubScenario.Normal);
             _requests.Clear();
         }
@@ -53,7 +55,10 @@ internal sealed class StubRuntimeState
         return new
         {
             simulator = "ControlIdDeviceStub",
+            process_id = Environment.ProcessId,
             loopback_only = true,
+            contract_mode = StrictContract ? "strict" : "permissive",
+            evidence = "synthetic",
             scenario = Scenario,
             profile = Profile,
             dataset_size = DatasetSize,

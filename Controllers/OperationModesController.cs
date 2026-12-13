@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using static Integracao.ControlID.PoC.Services.OperationModes.OperationModeResponseReader;
 using Integracao.ControlID.PoC.Models.ControlIDApi;
 using Integracao.ControlID.PoC.Helpers;
 using Integracao.ControlID.PoC.Models.Database;
@@ -16,12 +17,14 @@ using Microsoft.AspNetCore.Mvc;
 namespace Integracao.ControlID.PoC.Controllers
 {
     /// <summary>
-    /// Orquestra a experiencia de Standalone, Pro e Enterprise, combinando leitura
-    /// de configuracao oficial, aplicacao de perfis, licencas e sinais de callbacks.
+    /// Orquestra os modos Standalone, Pro e Enterprise, combinando leitura
+    /// de configuração oficial, aplicação de perfis, licenças e sinais de callbacks.
     /// </summary>
     [Authorize(Roles = AppSecurityRoles.Administrator)]
     public class OperationModesController : Controller
     {
+        // A API não oferece uma operação atômica de consulta e criação.
+        private static readonly SemaphoreSlim ServerCreation = new(1, 1);
         private static readonly string[] RelevantCallbackPaths =
         {
             "/new_user_identified.fcgi",
@@ -55,9 +58,9 @@ namespace Integracao.ControlID.PoC.Controllers
         }
 
         /// <summary>
-        /// Exibe o hub de modos de operacao com estado atual, prontidao de callbacks e acoes disponiveis.
+        /// Exibe o hub de modos de operação com estado atual, prontidao de callbacks e acoes disponiveis.
         /// </summary>
-        /// <returns>View principal dos modos de operacao.</returns>
+        /// <returns>View principal dos modos de operação.</returns>
         public async Task<IActionResult> Index()
         {
             var model = new OperationModesViewModel();
@@ -105,13 +108,16 @@ namespace Integracao.ControlID.PoC.Controllers
         /// <summary>
         /// Aplica o perfil Pro, garantindo um server_id e mantendo identificacao local ativa.
         /// </summary>
-        /// <param name="model">Dados da tela usados para resolver servidor online e parametros do perfil.</param>
+        /// <param name="model">Dados da tela usados para resolver servidor online e parâmetros do perfil.</param>
         /// <returns>View atualizada com resposta oficial ou erro sanitizado.</returns>
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> ApplyPro(OperationModesViewModel model)
         {
             model.ActiveSection = "pro";
+            if (!model.ConfirmOnlinePrerequisites)
+                return await OnlinePrerequisitesRequiredAsync(model);
+            var creatingServer = !model.ReuseExistingDevice;
             if (!EnsureConnected(model))
             {
                 await PrepareViewModelAsync(model, populateRemoteState: false);
@@ -120,7 +126,12 @@ namespace Integracao.ControlID.PoC.Controllers
 
             try
             {
-                var serverId = await ResolveServerIdAsync(model);
+                if (await ResolveServerIdAsync(model) is not long serverId)
+                {
+                    await PrepareViewModelAsync(model);
+                    return View("Index", model);
+                }
+
                 _logger.LogInformation(
                     "Applying operation mode Pro with server_id {ServerId}. ExtractTemplate {ExtractTemplate}. MaxAttempts {MaxAttempts}.",
                     serverId,
@@ -141,6 +152,7 @@ namespace Integracao.ControlID.PoC.Controllers
             {
                 model.ErrorMessage = SecurityTextHelper.BuildSafeUserMessage("A operação não pôde ser concluída", ex);
                 _logger.LogError(ex, "Erro ao aplicar o modo Pro.");
+                AppendReconciliationGuidance(model, creatingServer);
             }
 
             await PrepareViewModelAsync(model);
@@ -150,13 +162,16 @@ namespace Integracao.ControlID.PoC.Controllers
         /// <summary>
         /// Aplica o perfil Enterprise, garantindo um server_id e desativando identificacao local.
         /// </summary>
-        /// <param name="model">Dados da tela usados para resolver servidor online e parametros do perfil.</param>
+        /// <param name="model">Dados da tela usados para resolver servidor online e parâmetros do perfil.</param>
         /// <returns>View atualizada com resposta oficial ou erro sanitizado.</returns>
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> ApplyEnterprise(OperationModesViewModel model)
         {
             model.ActiveSection = "enterprise";
+            if (!model.ConfirmOnlinePrerequisites)
+                return await OnlinePrerequisitesRequiredAsync(model);
+            var creatingServer = !model.ReuseExistingDevice;
             if (!EnsureConnected(model))
             {
                 await PrepareViewModelAsync(model, populateRemoteState: false);
@@ -165,7 +180,12 @@ namespace Integracao.ControlID.PoC.Controllers
 
             try
             {
-                var serverId = await ResolveServerIdAsync(model);
+                if (await ResolveServerIdAsync(model) is not long serverId)
+                {
+                    await PrepareViewModelAsync(model);
+                    return View("Index", model);
+                }
+
                 _logger.LogInformation(
                     "Applying operation mode Enterprise with server_id {ServerId}. ExtractTemplate {ExtractTemplate}. MaxAttempts {MaxAttempts}.",
                     serverId,
@@ -186,6 +206,7 @@ namespace Integracao.ControlID.PoC.Controllers
             {
                 model.ErrorMessage = SecurityTextHelper.BuildSafeUserMessage("A operação não pôde ser concluída", ex);
                 _logger.LogError(ex, "Erro ao aplicar o modo Enterprise.");
+                AppendReconciliationGuidance(model, creatingServer);
             }
 
             await PrepareViewModelAsync(model);
@@ -193,7 +214,7 @@ namespace Integracao.ControlID.PoC.Controllers
         }
 
         /// <summary>
-        /// Solicita o upgrade Pro do iDFace sem registrar o valor sensivel da licenca nos logs.
+        /// Solicita o upgrade Pro do iDFace sem registrar o valor sensível da licenca nos logs.
         /// </summary>
         /// <param name="model">Modelo contendo a licenca informada pelo operador.</param>
         /// <returns>View atualizada com status do upgrade.</returns>
@@ -237,7 +258,7 @@ namespace Integracao.ControlID.PoC.Controllers
         }
 
         /// <summary>
-        /// Solicita o upgrade Enterprise em linhas compativeis sem registrar o valor sensivel da licenca.
+        /// Solicita o upgrade Enterprise em linhas compativeis sem registrar o valor sensível da licenca.
         /// </summary>
         /// <param name="model">Modelo contendo a licenca informada pelo operador.</param>
         /// <returns>View atualizada com status do upgrade.</returns>
@@ -281,10 +302,10 @@ namespace Integracao.ControlID.PoC.Controllers
         }
 
         /// <summary>
-        /// Valida a sessao oficial atual antes de aplicar perfis ou upgrades sensiveis.
+        /// Valida a sessão oficial atual antes de aplicar perfis ou upgrades sensiveis.
         /// </summary>
         /// <param name="model">Estado da tela usado para exibir o resultado da validacao.</param>
-        /// <returns>View atualizada com o status da sessao oficial.</returns>
+        /// <returns>View atualizada com o status da sessão oficial.</returns>
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> ValidateSession(OperationModesViewModel model)
@@ -301,16 +322,19 @@ namespace Integracao.ControlID.PoC.Controllers
                 var (result, document) = await _apiService.InvokeJsonAsync("session-is-valid");
                 _resultPresentationService.EnsureSuccess(result, "Erro ao validar a sessão oficial");
 
-                var sessionIsValid = document == null || GetRootBool(document.RootElement, "session_is_valid", true);
+                var sessionIsValid = ReadSessionValidity(document);
                 _logger.LogInformation(
                     "Official session validation completed. IsValid {IsValid}. Status {StatusCode}.",
                     sessionIsValid,
                     result.StatusCode);
 
-                model.ResultMessage = sessionIsValid
-                    ? "Sessão oficial validada com sucesso."
-                    : "A sessão oficial foi respondida como inválida pelo equipamento.";
-                model.ResultStatusType = sessionIsValid ? "success" : "warning";
+                model.ResultMessage = sessionIsValid switch
+                {
+                    true => "Sessão oficial validada com sucesso.",
+                    false => "O equipamento informou que a sessão oficial é inválida.",
+                    null => "O equipamento não informou a validade da sessão oficial."
+                };
+                model.ResultStatusType = sessionIsValid == true ? "success" : "warning";
                 model.ResponseJson = _resultPresentationService.FormatJson(result.ResponseBody, document);
             }
             catch (Exception ex)
@@ -326,7 +350,7 @@ namespace Integracao.ControlID.PoC.Controllers
         /// <summary>
         /// Prepara o estado completo da tela, combinando dados remotos do equipamento e sinais locais de monitoramento.
         /// </summary>
-        /// <param name="model">ViewModel que recebera os dados consolidados.</param>
+        /// <param name="model">ViewModel que receberá os dados consolidados.</param>
         /// <param name="populateRemoteState">Indica se a PoC deve consultar o equipamento antes de renderizar.</param>
         private async Task PrepareViewModelAsync(OperationModesViewModel model, bool populateRemoteState = true)
         {
@@ -362,9 +386,9 @@ namespace Integracao.ControlID.PoC.Controllers
         }
 
         /// <summary>
-        /// Preenche URLs padrao baseadas na requisicao atual para facilitar callbacks e criacao de servidor online.
+        /// Preenche URLs padrão baseadas na requisição atual para facilitar callbacks e criação de servidor online.
         /// </summary>
-        /// <param name="model">ViewModel que recebera os defaults calculados.</param>
+        /// <param name="model">ViewModel que receberá os defaults calculados.</param>
         private void ApplyRuntimeDefaults(OperationModesViewModel model)
         {
             if (string.IsNullOrWhiteSpace(model.ServerUrl))
@@ -376,9 +400,9 @@ namespace Integracao.ControlID.PoC.Controllers
         }
 
         /// <summary>
-        /// Consulta o equipamento para detectar modo atual, sessao, produto e serial.
+        /// Consulta o equipamento para detectar modo atual, sessão, produto e serial.
         /// </summary>
-        /// <param name="model">ViewModel que recebera o estado remoto consolidado.</param>
+        /// <param name="model">ViewModel que receberá o estado remoto consolidado.</param>
         private async Task PopulateCurrentStateAsync(OperationModesViewModel model)
         {
             if (!_apiService.TryGetConnection(out var deviceAddress, out var sessionString))
@@ -394,39 +418,47 @@ namespace Integracao.ControlID.PoC.Controllers
             var informationTask = _apiService.InvokeJsonDirectAsync(
                 "system-information", deviceAddress, sessionString, cancellationToken: HttpContext.RequestAborted);
 
+            var modeObserved = false;
             try
             {
-                var (_, document) = await configurationTask;
+                var (result, document) = await configurationTask;
 
-                if (document != null)
+                if (result.Success && document?.RootElement.ValueKind == JsonValueKind.Object)
                 {
+                    modeObserved = ParseBoolean(GetConfigString(document.RootElement, "general", "online", "")) is not null &&
+                                   ParseBoolean(GetConfigString(document.RootElement, "general", "local_identification", "")) is not null;
                     model.OnlineEnabled = GetConfigBool(document.RootElement, "general", "online");
                     model.LocalIdentificationEnabled = GetConfigBool(document.RootElement, "general", "local_identification", true);
                     model.ExtractTemplateEnabled = GetConfigBool(document.RootElement, "online_client", "extract_template");
                     model.ExtractTemplate = model.ExtractTemplateEnabled;
                     model.MaxRequestAttempts = GetConfigInt(document.RootElement, "online_client", "max_request_attempts", model.MaxRequestAttempts);
                     model.CurrentServerId = GetConfigLong(document.RootElement, "online_client", "server_id");
-                    model.ExistingDeviceId = model.CurrentServerId;
+                    if (model.ReconciliationMessage == null)
+                        model.ExistingDeviceId ??= model.CurrentServerId;
                 }
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Nao foi possivel ler a configuracao atual dos modos de operacao.");
+                _logger.LogWarning(ex, "Não foi possivel ler a configuração atual dos modos de operação.");
             }
 
             try
             {
                 var (result, document) = await sessionTask;
-                model.SessionValidated = result.Success && (document == null || GetRootBool(document.RootElement, "session_is_valid", true));
-                model.SessionStatusSummary = model.SessionValidated
-                    ? "Sessão oficial válida para aplicar perfis e upgrades."
-                    : "A sessão oficial não está válida. Refaça o login antes de alterar o modo.";
+                var validity = result.Success ? ReadSessionValidity(document) : null;
+                model.SessionValidated = validity == true;
+                model.SessionStatusSummary = validity switch
+                {
+                    true => "Sessão oficial válida para aplicar perfis e upgrades.",
+                    false => "A sessão oficial não está válida. Refaça o login antes de alterar o modo.",
+                    null => "A validade da sessão oficial não pôde ser confirmada."
+                };
             }
             catch (Exception ex)
             {
                 model.SessionValidated = false;
                 model.SessionStatusSummary = "Não foi possível validar a sessão oficial agora.";
-                _logger.LogWarning(ex, "Nao foi possivel validar a sessao oficial no hub de modos.");
+                _logger.LogWarning(ex, "Não foi possivel validar a sessão oficial no hub de modos.");
             }
 
             try
@@ -440,7 +472,17 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Nao foi possivel obter as informacoes do produto para o hub de modos.");
+                _logger.LogWarning(ex, "Não foi possivel obter as informações do produto para o hub de modos.");
+            }
+
+            if (!modeObserved)
+            {
+                model.CurrentModeKey = "unknown";
+                model.CurrentModeLabel = "Modo não confirmado";
+                model.CurrentModeDescription = "Não foi possível ler os indicadores de modo no equipamento.";
+                model.CurrentModeTone = "neutral";
+                model.CurrentModeEvidence = "Configuração remota indisponível ou incompleta.";
+                return;
             }
 
             var snapshot = _profileResolver.Resolve(model.OnlineEnabled, model.LocalIdentificationEnabled);
@@ -467,7 +509,7 @@ namespace Integracao.ControlID.PoC.Controllers
         /// <summary>
         /// Monta os cards estaticos de Standalone, Pro e Enterprise exibidos na interface.
         /// </summary>
-        /// <param name="model">ViewModel que recebera a colecao de perfis.</param>
+        /// <param name="model">ViewModel que receberá a coleção de perfis.</param>
         private void PopulateStaticProfiles(OperationModesViewModel model)
         {
             model.Profiles = new[]
@@ -590,8 +632,8 @@ namespace Integracao.ControlID.PoC.Controllers
         /// Resolve o server_id usado pelos modos online, reutilizando um device existente ou criando um novo objeto oficial.
         /// </summary>
         /// <param name="model">Dados informados pelo operador para o servidor online.</param>
-        /// <returns>Identificador do servidor online que deve ser usado no payload de configuracao.</returns>
-        private async Task<long> ResolveServerIdAsync(OperationModesViewModel model)
+        /// <returns>Identificador do servidor online que deve ser usado no payload de configuração.</returns>
+        private async Task<long?> ResolveServerIdAsync(OperationModesViewModel model)
         {
             if (model.ReuseExistingDevice)
             {
@@ -614,24 +656,112 @@ namespace Integracao.ControlID.PoC.Controllers
                 throw new InvalidOperationException("Informe a URL pública da PoC para criar o servidor online.");
             }
 
-            _logger.LogInformation(
-                "Creating online server definition for operation mode profile. ServerName {ServerName}.",
-                PrivacyLogHelper.SanitizeForLog(model.ServerName));
-            var (result, document) = await _apiService.InvokeJsonAsync(
-                "create-objects",
-                _payloadFactory.BuildOnlineServerDefinition(model.ServerName, model.ServerUrl, model.PublicKey));
+            await ServerCreation.WaitAsync(HttpContext.RequestAborted);
+            try
+            {
+                return await FindOrCreateServerAsync(model);
+            }
+            finally
+            {
+                ServerCreation.Release();
+            }
+        }
 
-            _resultPresentationService.EnsureSuccess(result, "Erro ao criar o device servidor para o modo online");
-            var serverId = ReadFirstId(document) ?? throw new InvalidOperationException("A API não retornou um server_id válido.");
+        private async Task<long?> FindOrCreateServerAsync(OperationModesViewModel model)
+        {
+            var lookup = await LookupServerAsync(model);
+            if (!lookup.Absent)
+                return RequireReconciliation(model, lookup.Candidate);
+
+            long? serverId = null;
+            try
+            {
+                var (result, document) = await _apiService.InvokeJsonAsync(
+                    "create-objects",
+                    _payloadFactory.BuildOnlineServerDefinition(model.ServerName, model.ServerUrl, model.PublicKey),
+                    cancellationToken: HttpContext.RequestAborted);
+                if (result.Success)
+                    serverId = ReadFirstId(document);
+            }
+            catch (Exception ex) when (!HttpContext.RequestAborted.IsCancellationRequested)
+            {
+                _logger.LogWarning("Online server creation unconfirmed. Failure {Type}.", ex.GetType().Name);
+            }
+
+            if (serverId == null)
+            {
+                _logger.LogWarning("Online server creation unconfirmed. Checking remote state without retry.");
+                var observed = await LookupServerAsync(model);
+                return RequireReconciliation(model, observed.Candidate);
+            }
+
+            SelectServer(model, serverId);
             _logger.LogInformation("Online server definition created for operation mode profile. ServerId {ServerId}.", serverId);
             return serverId;
         }
 
+        private async Task<(bool Absent, long? Candidate)> LookupServerAsync(OperationModesViewModel model)
+        {
+            try
+            {
+                var (result, document) = await _apiService.InvokeJsonAsync("load-objects", new
+                {
+                    @object = "devices",
+                    where = new { devices = new { ip = model.ServerUrl } },
+                    limit = 2
+                }, cancellationToken: HttpContext.RequestAborted);
+                return result.Success
+                    ? ReadOnlineServer(document, model.ServerName, model.ServerUrl, model.PublicKey)
+                    : default;
+            }
+            catch (Exception ex) when (!HttpContext.RequestAborted.IsCancellationRequested)
+            {
+                _logger.LogWarning("Online server lookup failed. Failure {Type}.", ex.GetType().Name);
+                return default;
+            }
+        }
+
+        private long? RequireReconciliation(OperationModesViewModel model, long? candidate)
+        {
+            SelectServer(model, candidate);
+            model.ConfirmOnlinePrerequisites = false;
+            ModelState.Remove(nameof(model.ConfirmOnlinePrerequisites));
+            model.ReconciliationMessage = candidate.HasValue
+                ? $"Servidor encontrado (ID {candidate}). Perfil não aplicado. Confira o cadastro e confirme a reutilização antes de continuar."
+                : "Estado remoto ambíguo ou indisponível. Perfil não aplicado. Não repita a criação. Confira os dispositivos no equipamento e informe o ID correto para reutilização.";
+            return null;
+        }
+
+        private void SelectServer(OperationModesViewModel model, long? serverId)
+        {
+            model.ExistingDeviceId = serverId;
+            model.ReuseExistingDevice = true;
+            ModelState.Remove(nameof(model.ExistingDeviceId));
+            ModelState.Remove(nameof(model.ReuseExistingDevice));
+        }
+
+        private static void AppendReconciliationGuidance(OperationModesViewModel model, bool creatingServer)
+        {
+            if (!creatingServer)
+                return;
+
+            model.ErrorMessage += model.ReuseExistingDevice && model.ExistingDeviceId is { } id
+                ? $" O servidor {id} foi criado. Confira a configuração remota e reutilize esse ID antes de repetir."
+                : " Confira se o servidor já existe no equipamento antes de solicitar outra criação.";
+        }
+
+        private async Task<IActionResult> OnlinePrerequisitesRequiredAsync(OperationModesViewModel model)
+        {
+            model.ErrorMessage = "Confirme modelo, firmware, licença e infraestrutura do servidor antes de configurar um modo online.";
+            await PrepareViewModelAsync(model);
+            return View("Index", model);
+        }
+
         /// <summary>
-        /// Garante que a PoC possui equipamento e sessao antes de executar acoes oficiais.
+        /// Garante que a PoC possui equipamento e sessão antes de executar acoes oficiais.
         /// </summary>
-        /// <param name="model">ViewModel que recebera mensagem segura quando a conexao estiver ausente.</param>
-        /// <returns>True quando ha conexao ativa; caso contrario, false.</returns>
+        /// <param name="model">ViewModel que receberá mensagem segura quando a conexão estiver ausente.</param>
+        /// <returns>True quando ha conexão ativa; caso contrario, false.</returns>
         private bool EnsureConnected(OperationModesViewModel model)
         {
             if (_apiService.TryGetConnection(out _, out _))
@@ -664,121 +794,5 @@ namespace Integracao.ControlID.PoC.Controllers
             };
         }
 
-        /// <summary>
-        /// Extrai o primeiro id retornado por endpoints oficiais que respondem no formato `ids`.
-        /// </summary>
-        /// <param name="document">Documento JSON retornado pela API oficial.</param>
-        /// <returns>Primeiro id numerico encontrado ou null quando o contrato nao contem ids validos.</returns>
-        private static long? ReadFirstId(OfficialApiJsonPayload? document)
-        {
-            if (document == null || !document.RootElement.TryGetProperty("ids", out var ids) || ids.ValueKind != JsonValueKind.Array || ids.GetArrayLength() == 0)
-            {
-                return null;
-            }
-
-            var first = ids[0];
-            if (first.ValueKind == JsonValueKind.Number && first.TryGetInt64(out var numeric))
-            {
-                return numeric;
-            }
-
-            return first.ValueKind == JsonValueKind.String && long.TryParse(first.GetString(), out var parsed) ? parsed : null;
-        }
-
-        /// <summary>
-        /// Le um valor textual de configuracao no JSON oficial, preservando fallback seguro.
-        /// </summary>
-        /// <param name="root">Elemento raiz do JSON retornado por `get-configuration`.</param>
-        /// <param name="section">Secao de configuracao, por exemplo `general`.</param>
-        /// <param name="field">Campo dentro da secao.</param>
-        /// <param name="fallback">Valor usado quando a secao ou campo nao existem.</param>
-        /// <returns>Valor textual normalizado ou fallback.</returns>
-        private static string GetConfigString(JsonElement root, string section, string field, string fallback = "")
-        {
-            if (root.TryGetProperty(section, out var sectionElement) &&
-                sectionElement.ValueKind == JsonValueKind.Object &&
-                sectionElement.TryGetProperty(field, out var fieldElement))
-            {
-                return fieldElement.ToString() ?? fallback;
-            }
-
-            return fallback;
-        }
-
-        /// <summary>
-        /// Le uma configuracao booleana no formato usado pela API, aceitando `1` e `true`.
-        /// </summary>
-        /// <param name="root">Elemento raiz do JSON retornado por `get-configuration`.</param>
-        /// <param name="section">Secao de configuracao.</param>
-        /// <param name="field">Campo booleano dentro da secao.</param>
-        /// <param name="fallback">Valor padrao quando a configuracao nao esta presente.</param>
-        /// <returns>Booleano interpretado a partir do contrato oficial.</returns>
-        private static bool GetConfigBool(JsonElement root, string section, string field, bool fallback = false)
-        {
-            var value = GetConfigString(root, section, field, fallback ? "1" : "0");
-            return value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
-        }
-
-        /// <summary>
-        /// Le uma configuracao inteira no JSON oficial.
-        /// </summary>
-        /// <param name="root">Elemento raiz do JSON retornado por `get-configuration`.</param>
-        /// <param name="section">Secao de configuracao.</param>
-        /// <param name="field">Campo numerico dentro da secao.</param>
-        /// <param name="fallback">Valor padrao quando a conversao falha.</param>
-        /// <returns>Inteiro convertido ou fallback.</returns>
-        private static int GetConfigInt(JsonElement root, string section, string field, int fallback)
-        {
-            var value = GetConfigString(root, section, field, fallback.ToString());
-            return int.TryParse(value, out var parsed) ? parsed : fallback;
-        }
-
-        /// <summary>
-        /// Le uma configuracao long opcional no JSON oficial.
-        /// </summary>
-        /// <param name="root">Elemento raiz do JSON retornado por `get-configuration`.</param>
-        /// <param name="section">Secao de configuracao.</param>
-        /// <param name="field">Campo numerico dentro da secao.</param>
-        /// <returns>Valor long convertido ou null quando ausente/invalido.</returns>
-        private static long? GetConfigLong(JsonElement root, string section, string field)
-        {
-            var value = GetConfigString(root, section, field, string.Empty);
-            return long.TryParse(value, out var parsed) ? parsed : null;
-        }
-
-        /// <summary>
-        /// Le uma propriedade textual diretamente da raiz de um retorno oficial.
-        /// </summary>
-        /// <param name="root">Elemento raiz do JSON oficial.</param>
-        /// <param name="name">Nome da propriedade.</param>
-        /// <returns>Valor textual ou null quando ausente.</returns>
-        private static string? GetRootString(JsonElement root, string name)
-        {
-            return root.TryGetProperty(name, out var value) ? value.ToString() : null;
-        }
-
-        /// <summary>
-        /// Le uma propriedade booleana diretamente da raiz aceitando booleano, numero ou texto.
-        /// </summary>
-        /// <param name="root">Elemento raiz do JSON oficial.</param>
-        /// <param name="name">Nome da propriedade.</param>
-        /// <param name="fallback">Valor padrao quando a propriedade nao existe ou nao e reconhecida.</param>
-        /// <returns>Booleano interpretado a partir da propriedade.</returns>
-        private static bool GetRootBool(JsonElement root, string name, bool fallback = false)
-        {
-            if (!root.TryGetProperty(name, out var value))
-            {
-                return fallback;
-            }
-
-            return value.ValueKind switch
-            {
-                JsonValueKind.True => true,
-                JsonValueKind.False => false,
-                JsonValueKind.Number => value.TryGetInt32(out var number) && number != 0,
-                JsonValueKind.String => value.GetString() is string text && (text == "1" || text.Equals("true", StringComparison.OrdinalIgnoreCase)),
-                _ => fallback
-            };
-        }
     }
 }

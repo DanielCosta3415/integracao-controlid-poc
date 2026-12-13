@@ -36,6 +36,17 @@ public class PrivacySubjectReportServiceTests
             CreatedAt = DateTime.UtcNow,
             IsActive = true
         });
+        foreach (var otherUsername in new[] { user.Registration, user.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) })
+        {
+            database.Context.Sessions.Add(new SessionLocal
+            {
+                Username = otherUsername,
+                DeviceAddress = "http://localhost",
+                SessionString = "another-session",
+                CreatedAt = DateTime.UtcNow,
+                IsActive = true
+            });
+        }
         database.Context.Photos.Add(new PhotoLocal { UserId = user.Id, Base64Image = "photo-secret-base64", FileName = "person.jpg", CreatedAt = DateTime.UtcNow });
         database.Context.BiometricTemplates.Add(new BiometricTemplateLocal { UserId = user.Id, Template = "biometric-template-secret", CreatedAt = DateTime.UtcNow });
         database.Context.Cards.Add(new CardLocal { UserId = user.Id, Value = "card-secret", CreatedAt = DateTime.UtcNow });
@@ -69,10 +80,11 @@ public class PrivacySubjectReportServiceTests
         var report = await service.BuildReportAsync("maria@example.test", TestContext.Current.CancellationToken);
         var serialized = JsonSerializer.Serialize(report);
 
-        Assert.Equal(1, report.DataCategories.Single(item => item.Area == "Usuarios locais").RecordCount);
+        Assert.Equal(1, report.DataCategories.Single(item => item.Area == "Usuários locais").RecordCount);
+        Assert.Equal(1, report.DataCategories.Single(item => item.Area == "Sessões locais").RecordCount);
         Assert.Equal(1, report.DataCategories.Single(item => item.Area == "Fotos faciais locais").RecordCount);
-        Assert.Equal(1, report.DataCategories.Single(item => item.Area == "Templates biometricos locais").RecordCount);
-        Assert.Equal(1, report.DataCategories.Single(item => item.Area == "Cartoes RFID/tags").RecordCount);
+        Assert.Equal(1, report.DataCategories.Single(item => item.Area == "Templates biométricos locais").RecordCount);
+        Assert.Equal(1, report.DataCategories.Single(item => item.Area == "Cartões RFID/tags").RecordCount);
         Assert.Equal(1, report.DataCategories.Single(item => item.Area == "QR Codes").RecordCount);
         Assert.Equal(1, report.DataCategories.Single(item => item.Area == "Logs de acesso locais").RecordCount);
         Assert.Equal(1, report.DataCategories.Single(item => item.Area == "Callbacks e monitoramento").RecordCount);

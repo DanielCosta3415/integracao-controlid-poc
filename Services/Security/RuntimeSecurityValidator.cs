@@ -140,7 +140,7 @@ internal static class RuntimeSecurityValidator
             .GetSection("ForwardedHeaders:KnownProxies")
             .Get<string[]>() ?? [];
 
-        if (knownProxies.Length == 0 || knownProxies.Any(IsPlaceholderValue))
+        if (knownProxies.Length == 0 || knownProxies.Any(proxy => IsPlaceholderValue(proxy) || !System.Net.IPAddress.TryParse(proxy, out _)))
         {
             throw new InvalidOperationException(
                 "ForwardedHeaders:KnownProxies must list trusted reverse proxy IPs when ForwardedHeaders:Enabled is true outside Development.");

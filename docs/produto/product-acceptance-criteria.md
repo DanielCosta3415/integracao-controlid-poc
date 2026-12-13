@@ -167,15 +167,15 @@ Critérios:
 
 Critérios:
 
-- AC-F07-01: Dado payload JSON válido, quando o usuário enfileira comando no Push Center, então a PoC deve criar `PushCommandLocal` com status `pending`.
+- AC-F07-01: Dado payload JSON válido, quando o usuário enfileira comando no Push Center, então a PoC deve criar `PushCommandLocal` com status `queued`.
 - AC-F07-02: Dado payload JSON inválido, quando o usuário tenta enfileirar comando, então a PoC deve rejeitar antes de persistir.
-- AC-F07-03: Dado comando `pending` elegível para o dispositivo, quando o equipamento chama `GET /push`, então a PoC deve retornar o payload como JSON e marcar o comando como `delivered`.
-- AC-F07-04: Dado ausência de comando elegível, quando o equipamento chama `GET /push`, então a PoC deve retornar `{}`.
-- AC-F07-05: Dado `POST /result` com `command_id` existente, quando o resultado chega, então a PoC deve atualizar `Payload`, `Status` e `UpdatedAt`, mantendo `RawJson` vazio quando não houver envelope distinto.
+- AC-F07-03: Dado comando `queued` elegível e origem vinculada, quando o equipamento chama `GET /push`, então a PoC deve reservar o comando, marcar `delivery_uncertain` e retornar payload JSON e `X-ControlID-Command-Id`.
+- AC-F07-04: Dada ausência de comando elegível ou de vínculo único, quando o poll válido passa pela segurança de ingresso, então a PoC deve retornar `{}` sem consumir a fila.
+- AC-F07-05: Dado `POST /result` com `command_id` em `delivery_uncertain` e mesma origem, então a PoC deve preservar o payload original, gravar o resultado separado e atualizar estado e data; resultado não associável ou divergente retorna `409`.
 - AC-F07-06: Dado `POST /result` sem `command_id`, quando o resultado chega, então a PoC deve criar registro do tipo `result` com status `completed` se nenhum status for informado.
 - AC-F07-07: Dado evento legado em `POST /Push/Receive` com JSON inválido, quando o corpo é recebido, então a PoC deve persistir o corpo bruto como `legacy_push_event` com status `received`.
 - AC-F07-08: Dado limpeza da fila Push, quando a confirmação textual não corresponde a `LIMPAR PUSH`, então a PoC deve bloquear a exclusão.
-- AC-F07-09: Dado `POST /result` ou `POST /Push/Receive` com `Idempotency-Key` ou `idempotency_key`, quando a mesma chave é reenviada, então a PoC deve atualizar o mesmo registro em vez de criar duplicata.
+- AC-F07-09: Dado resultado avulso ou evento legado com chave idempotente e origem vinculada, quando rota, origem e chave são repetidas, então a PoC deve aceitar o evento equivalente sem alteração e rejeitar divergência com `409`.
 
 ### F08 - Privacidade, segurança de entrada e execução
 
@@ -303,11 +303,11 @@ Critérios:
 - Fonte/evidência: [docs/integracao-controlid/push-implementation.md](../integracao-controlid/push-implementation.md), `Controllers/PushCenterController.cs`, `Controllers/PushController.cs`, `Services/Database/PushCommandRepository.cs`.
 - Prioridade: Crítica.
 - Fluxo associado: F07.
-- Regra de negócio associada: fila usa estados `pending`, `delivered`, `completed` e `received`; endpoints Push usam a mesma segurança de ingress dos callbacks.
+- Regra de negócio associada: o vínculo `Push:Origins` complementa a segurança de ingresso dos callbacks; o poll não confirma a execução.
 - Critérios de aceite: AC-F07-01 a AC-F07-09.
 - Dados válidos: JSON de payload, `device_id`, `command_id` GUID, status opcional.
 - Dados inválidos: JSON inválido na fila UI, shared key inválida quando exigida, payload acima do limite.
-- Estados esperados: `pending`, `delivered`, `completed`, `received`, status livre recebido em `/result`.
+- Estados esperados: `queued`, `reserved`, `delivery_uncertain`, `completed`, `failed` e `received` para eventos legados. Estados históricos não voltam à fila automaticamente.
 - Erros esperados: rejeição por segurança, erro de persistência, fila vazia retorna `{}`.
 - Permissões esperadas: usuário `Administrator` para enfileirar ou limpar; origem HTTP autorizada para `/push`, `/result` e `/Push/Receive`.
 - Testes existentes: `PushCenterControllerTests.cs`, `PushControllerTests.cs`, `PushCommandRepositoryTests.cs`, `PushIdempotencyKeyResolverTests.cs`.

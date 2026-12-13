@@ -30,7 +30,7 @@ public sealed class SqliteReadinessHealthCheck : IHealthCheck
             var pendingMigrations = await dbContext.Database.GetPendingMigrationsAsync(cancellationToken);
             var pendingMigrationNames = pendingMigrations.ToArray();
             return pendingMigrationNames.Length == 0
-                ? HealthCheckResult.Healthy("SQLite runtime state is reachable and schema is current.")
+                ? HealthCheckResult.Healthy("SQLite runtime state is reachable and no migrations are pending.")
                 : HealthCheckResult.Unhealthy(
                     $"SQLite schema has {pendingMigrationNames.Length} pending migration(s).");
         }

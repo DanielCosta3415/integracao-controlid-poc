@@ -1,4 +1,5 @@
 using System.Reflection;
+using Integracao.ControlID.PoC.Helpers;
 using Integracao.ControlID.PoC.Models.ControlIDApi;
 using Integracao.ControlID.PoC.Options;
 using Integracao.ControlID.PoC.Services.ControlIDApi;
@@ -264,6 +265,126 @@ public class OfficialApiInvokerServiceTests
         Assert.Equal(StatusCodes.Status502BadGateway, result.StatusCode);
         Assert.False(headersApplied);
         Assert.Equal(0, destination.Length);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IncompleteBody_DoesNotReportSuccessAfterOkHeaders(bool streamResponse)
+    {
+        using var handler = new RecordingHttpMessageHandler();
+        handler.EnqueueResponse(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent([1, 2]) { Headers = { ContentLength = 4 } }
+        });
+        using var limiter = CreateConcurrencyLimiter();
+        var invoker = CreateInvokerWithBreaker(handler, limiter);
+        await using var destination = new MemoryStream();
+        var endpoint = new OfficialApiEndpointDefinition { Id = "incomplete", Method = "POST", Path = "/test.fcgi" };
+        var token = TestContext.Current.CancellationToken;
+
+        var result = streamResponse
+            ? await invoker.InvokeToStreamAsync(endpoint, "http://device.local", "", "", "", destination,
+                (_, _) => ValueTask.CompletedTask, token)
+            : await invoker.InvokeAsync(endpoint, "http://device.local", "", "", "", token);
+
+        Assert.False(result.Success);
+        Assert.Equal(StatusCodes.Status200OK, result.StatusCode);
+        Assert.Equal(0, result.ResponseBodyLength);
+        Assert.Empty(result.ResponseBody);
+        Assert.Contains("não foi confirmado", result.ErrorMessage);
+        Assert.Equal(streamResponse ? 2 : 0, destination.Length);
+
+        var next = await invoker.InvokeAsync(endpoint, "http://device.local", "", "", "", token);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, next.StatusCode);
+        Assert.Single(handler.Requests);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InterruptedStream_DoesNotReportSuccessAfterPartialWrite(bool callerCancelled)
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var handler = new RecordingHttpMessageHandler();
+        handler.EnqueueResponse(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new InterruptedResponseStream(callerCancelled ? caller : null))
+            {
+                Headers = { ContentLength = 4 }
+            }
+        });
+        using var limiter = CreateConcurrencyLimiter();
+        var invoker = CreateInvokerWithBreaker(handler, limiter);
+        await using var destination = new MemoryStream();
+        var endpoint = new OfficialApiEndpointDefinition { Id = "interrupted", Method = "GET", Path = "/test.fcgi" };
+
+        var result = await invoker.InvokeToStreamAsync(endpoint, "http://device.local", "", "", "", destination,
+            (_, _) => ValueTask.CompletedTask, caller.Token);
+
+        Assert.False(result.Success);
+        Assert.Equal(StatusCodes.Status200OK, result.StatusCode);
+        Assert.NotEmpty(result.ErrorMessage);
+        Assert.Equal(new byte[] { 1, 2 }, destination.ToArray());
+        var next = await invoker.InvokeAsync(endpoint, "http://device.local", "", "", "", TestContext.Current.CancellationToken);
+        Assert.Equal(callerCancelled ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable, next.StatusCode);
+    }
+
+    [Fact]
+    public async Task QueueDeadline_DoesNotSendOrCountAgainstTheDevice()
+    {
+        using var handler = new RecordingHttpMessageHandler();
+        using var limiter = new OfficialApiConcurrencyLimiter(Microsoft.Extensions.Options.Options.Create(
+            new ControlIdConcurrencyOptions { MaxConcurrentRequestsPerDevice = 1, QueueLimitPerDevice = 1 }));
+        var invoker = CreateInvokerWithBreaker(handler, limiter);
+        var endpoint = new OfficialApiEndpointDefinition { Id = "queued", Method = "GET", Path = "/test.fcgi" };
+        var token = TestContext.Current.CancellationToken;
+
+        using (await limiter.AcquireAsync(PrivacyLogHelper.PseudonymizeEndpoint("http://device.local"), token))
+        {
+            var blocked = await invoker.InvokeAsync(endpoint, "http://device.local", "", "", "", token);
+
+            Assert.False(blocked.Success);
+            Assert.Equal(StatusCodes.Status429TooManyRequests, blocked.StatusCode);
+            Assert.Contains("antes do envio", blocked.ErrorMessage);
+            Assert.Empty(handler.Requests);
+        }
+
+        var next = await invoker.InvokeAsync(endpoint, "http://device.local", "", "", "", token);
+        Assert.True(next.Success);
+        Assert.Single(handler.Requests);
+    }
+
+    private static OfficialApiInvokerService CreateInvokerWithBreaker(
+        RecordingHttpMessageHandler handler, OfficialApiConcurrencyLimiter limiter) =>
+        new(
+            new StaticHttpClientFactory(handler),
+            NullLogger<OfficialApiInvokerService>.Instance,
+            new ControlIdInputSanitizer(),
+            new OfficialApiCircuitBreaker(Microsoft.Extensions.Options.Options.Create(
+                new ControlIdCircuitBreakerOptions { Enabled = true, FailureThreshold = 1 })),
+            limiter,
+            new HttpContextAccessor(),
+            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ControlIDApi:ConnectionTimeoutSeconds"] = "5"
+            }).Build());
+
+    private sealed class InterruptedResponseStream(CancellationTokenSource? caller)
+        : MemoryStream([1, 2])
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (Position == 0)
+                return base.ReadAsync(buffer, cancellationToken);
+
+            if (caller == null)
+                throw new IOException("Synthetic interrupted response.");
+
+            caller.Cancel();
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new InvalidOperationException("Expected linked cancellation.");
+        }
     }
 
     private static OfficialApiConcurrencyLimiter CreateConcurrencyLimiter()

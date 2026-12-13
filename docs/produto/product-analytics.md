@@ -138,7 +138,9 @@ Dados proibidos:
 - `local_login_viewed` -> `local_login_submitted`.
 - `device_login_viewed` -> `device_login_submitted`.
 - `official_catalog_explored` -> `official_endpoint_invoked`.
-- `push_flow_used` com `action=submit` -> métricas de push delivered/completed.
+- `push_flow_used` com `action=submit` -> acompanhar fila, polls com
+  `delivery_uncertain` e resultado associado separadamente; poll não comprova
+  entrega nem execução.
 
 ### Erros por fluxo
 

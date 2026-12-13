@@ -3,13 +3,18 @@
 @{
     var domains = NavigationCatalog.GetDomains();
     var activeDomainId = Model.CurrentDomain?.Id ?? string.Empty;
-    var activeModuleKey = Model.CurrentModule?.Key ?? string.Empty;
+    var currentController = ViewContext.RouteData.Values["controller"]?.ToString();
+    var currentAction = ViewContext.RouteData.Values["action"]?.ToString();
+    bool IsCurrentPage(string controller, string action) =>
+        string.Equals(currentController, controller, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(currentAction, action, StringComparison.OrdinalIgnoreCase);
+    var isHome = IsCurrentPage("Home", "Index");
 }
 
 <nav class="app-nav" aria-label="Módulos da aplicação">
-    <a class="app-nav-home @(string.IsNullOrWhiteSpace(activeDomainId) && string.IsNullOrWhiteSpace(activeModuleKey) ? "is-active" : null)"
+    <a class="app-nav-home @(isHome ? "is-active" : null)"
        href="@Url.Action("Index", "Home")"
-       aria-current="@(string.IsNullOrWhiteSpace(activeDomainId) && string.IsNullOrWhiteSpace(activeModuleKey) ? "page" : null)"
+       aria-current="@(isHome ? "page" : null)"
        aria-label="Abrir o painel inicial da PoC">
         Painel
     </a>
@@ -68,9 +73,7 @@
                 <div class="app-nav-domain__grid">
                     @foreach (var item in primaryModules)
                     {
-                        var isActive = string.Equals(activeModuleKey, item.Key, StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(ViewContext.RouteData.Values["controller"]?.ToString(), item.Controller, StringComparison.OrdinalIgnoreCase)
-                               && string.Equals(ViewContext.RouteData.Values["action"]?.ToString(), item.Action, StringComparison.OrdinalIgnoreCase);
+                        var isActive = IsCurrentPage(item.Controller, item.Action);
                         var href = Url.Action(item.Action, item.Controller) ?? "#";
                         var moduleLabel = SecurityTextHelper.NormalizeForDisplay(item.Label, "Módulo");
                         var moduleDescription = SecurityTextHelper.NormalizeForDisplay(item.Description, string.Empty);
@@ -98,7 +101,7 @@
                                     data-module-key="@item.Key"
                                     data-module-label="@moduleLabel"
                                     aria-label="Fixar @moduleLabel nos favoritos"
-                                    title="Fixar nos favoritos">
+                                    title="Fixar nos favoritos" hidden>
                                 ☆
                             </button>
                         </article>

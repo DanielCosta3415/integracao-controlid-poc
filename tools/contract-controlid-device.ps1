@@ -81,10 +81,10 @@ function Invoke-ControlIdPost {
     }
 
     if ($null -eq $Body) {
-        return Invoke-RestMethod -Uri $uri -Method Post -TimeoutSec $TimeoutSec
+        return Invoke-RestMethod -Uri $uri -Method Post -TimeoutSec $TimeoutSec -MaximumRedirection 0
     }
 
-    return Invoke-RestMethod -Uri $uri -Method Post -Body ($Body | ConvertTo-Json -Depth 10) -ContentType "application/json" -TimeoutSec $TimeoutSec
+    return Invoke-RestMethod -Uri $uri -Method Post -Body ($Body | ConvertTo-Json -Depth 10) -ContentType "application/json" -TimeoutSec $TimeoutSec -MaximumRedirection 0
 }
 
 function Write-Report {
@@ -112,38 +112,49 @@ Assert-Configured
 $deviceBaseUri = Get-ControlIdBaseUri -RawUrl $DeviceUrl
 
 $session = ""
+$failed = $false
+$step = "login.fcgi"
 try {
     $login = Invoke-ControlIdPost -Path "/login.fcgi" -Body @{ login = $Username; password = $Password }
-    $session = [string]$login.session
+    if ($login.session -isnot [string]) { throw "Invalid session type." }
+    $session = $login.session
     if ([string]::IsNullOrWhiteSpace($session)) {
-        Add-Result "login.fcgi" "FAIL" "Resposta sem campo session."
-        Write-Report
-        exit 1
+        throw "Empty session."
     }
 
     Add-Result "login.fcgi" "PASS" "Sessao retornada sem expor credencial."
 
-    Invoke-ControlIdPost -Path "/session_is_valid.fcgi" -Session $session | Out-Null
-    Add-Result "session_is_valid.fcgi" "PASS" "Contrato respondeu sem expor session."
+    $step = "session_is_valid.fcgi"
+    $validity = Invoke-ControlIdPost -Path "/session_is_valid.fcgi" -Session $session
+    if ($validity.session_is_valid -is [array] -or [string]$validity.session_is_valid -notin @("true", "1")) {
+        throw "Invalid session."
+    }
+    Add-Result $step "PASS" "Validade da sessao confirmada."
 
+    $step = "system_information.fcgi"
     $systemInformation = Invoke-ControlIdPost -Path "/system_information.fcgi"
-    Add-Result "system_information.fcgi" "PASS" "Contrato respondeu com propriedades: $((($systemInformation | Get-Member -MemberType NoteProperty).Name) -join ', ')"
-
-    Write-Report
+    foreach ($field in @("product_name", "version")) {
+        if ($systemInformation.$field -isnot [string] -or [string]::IsNullOrWhiteSpace($systemInformation.$field)) {
+            throw "Missing device metadata."
+        }
+    }
+    Add-Result $step "PASS" "Produto e versao informados. Compatibilidade fisica nao comprovada."
 }
 catch {
-    Add-Result "contract-check" "FAIL" $_.Exception.Message
-    Write-Report
-    exit 1
+    $failed = $true
+    Add-Result $step "FAIL" "Falha de transporte ou resposta fora do contrato esperado."
 }
 finally {
     if (-not [string]::IsNullOrWhiteSpace($session)) {
         try {
             Invoke-ControlIdPost -Path "/logout.fcgi" -Session $session | Out-Null
-            Write-Host "Logout executado."
+            Add-Result "logout.fcgi" "PASS" "Requisicao de logout concluida."
         }
         catch {
-            Write-Warning "Nao foi possivel executar logout da sessao de contrato: $($_.Exception.Message)"
+            $failed = $true
+            Add-Result "logout.fcgi" "FAIL" "Nao foi possivel confirmar o logout."
         }
     }
 }
+Write-Report
+if ($failed) { exit 1 }

@@ -43,7 +43,7 @@ Variáveis mínimas:
   volume criptografado no host ou provedor.
 - `Security__RequireHttps=true`; o TLS externo termina no proxy confiável, que
   encaminha `X-Forwarded-Proto` após configurar `KnownProxies`.
-- `Database__ApplyMigrationsOnStartup=false` na instancia que atende tráfego.
+- `Database__ApplyMigrationsOnStartup=false` na instância que atende tráfego.
 - `Database__ExitAfterMigrations=false` na execução normal.
 - `CallbackSecurity__RequireSharedKey=true`.
 - `CallbackSecurity__SharedKey` com valor real, não placeholder, mínimo de 32 caracteres.
@@ -69,7 +69,7 @@ Reverse proxy:
 Artefatos versionados:
 
 - `Dockerfile`: construção multiestágio com SDK `10.0.302-noble` e runtime
-  `10.0.11-noble`, usuário não root, porta `8080`, volume esperado para
+  `10.0.16-noble`, usuário não root, porta `8080`, volume esperado para
   `/app/data` e `/app/Logs` e healthcheck em `/health/ready`. As versões são
   separadas e fixas para permanecerem compatíveis com `global.json`; `curl` é
   instalado sem pacotes recomendados e usado exclusivamente pelo healthcheck.
@@ -109,7 +109,7 @@ sequenceDiagram
     participant App as Processo web
     participant Health as Liveness e readiness
 
-    Release->>Backup: Preserva DB, WAL, SHM e chaves
+    Release->>Backup: Gera snapshot SQLite e preserva chaves
     Backup-->>Release: Manifesto e restore-smoke válidos
     Release->>Migrator: Inicia com ApplyMigrationsOnStartup=true e ExitAfterMigrations=true
     Migrator->>Validation: Valida ambiente, hosts, ingressos e egressos

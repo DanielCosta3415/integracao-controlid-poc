@@ -7,6 +7,7 @@ using Integracao.ControlID.PoC.Services.Push;
 using Integracao.ControlID.PoC.Services.Security;
 using Integracao.ControlID.PoC.Tests.TestSupport;
 using Integracao.ControlID.PoC.ViewModels.Home;
+using Integracao.ControlID.PoC.ViewModels.Shared;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
@@ -17,6 +18,56 @@ namespace Integracao.ControlID.PoC.Tests.Controllers;
 
 public class HomeControllerPerformanceTests
 {
+    [Theory]
+    [InlineData("DEVICE.LOCAL", true, true)]
+    [InlineData("other.local", true, false)]
+    [InlineData("other.local", false, true)]
+    public async Task ConnectToDevice_InvalidatesSessionOnlyOnSuccessfulOriginSwitch(
+        string host, bool identified, bool retainsSession)
+    {
+        const string originalAddress = "http://device.local";
+        var originalToken = Guid.NewGuid().ToString("N");
+        var httpContext = new DefaultHttpContext();
+        httpContext.Features.Set<ISessionFeature>(new TestSessionFeature());
+        httpContext.Session.SetString("ControlID_DeviceAddress", originalAddress);
+        var handler = new RecordingHttpMessageHandler();
+        handler.EnqueueJson(identified ? "{\"serial\":\"synthetic-serial\"}" : "{}");
+        var officialApi = OfficialApiTestFactory.Create(httpContext, handler);
+        officialApi.SetDeviceSession(originalAddress, originalToken);
+        var navigationCatalog = new NavigationCatalogService();
+        var controller = new HomeController(
+            NullLogger<HomeController>.Instance,
+            officialApi,
+            new ControlIdSystemClient(officialApi),
+            new OfficialApiCatalogService(),
+            monitorEventRepository: null!,
+            pushCommandRepository: null!,
+            navigationCatalog,
+            new PageShellService(navigationCatalog, new ControlIdInputSanitizer()))
+        {
+            ControllerContext = new ControllerContext { HttpContext = httpContext },
+            TempData = new TempDataDictionary(httpContext, new DictionaryTempDataProvider())
+        };
+        controller.Url = new StaticUrlHelper(controller.ControllerContext);
+
+        await controller.ConnectToDevice(new ConnectionPanelViewModel { Host = host, Scheme = "http", Port = 80 });
+        var result = await officialApi.InvokeAsync("session-is-valid", cancellationToken: TestContext.Current.CancellationToken);
+        if (!retainsSession)
+        {
+            var directResult = await officialApi.InvokeDirectAsync(
+                "session-is-valid", "http://other.local", originalToken, cancellationToken: TestContext.Current.CancellationToken);
+            Assert.False(directResult.Success);
+        }
+
+        Assert.Equal(retainsSession, result.Success);
+        Assert.Equal(retainsSession ? originalAddress : "http://other.local", officialApi.GetDeviceAddress());
+        Assert.Equal(retainsSession ? originalToken : null, httpContext.Session.GetString("ControlID_SessionString"));
+        Assert.Equal(retainsSession ? 2 : 1, handler.Requests.Count);
+        Assert.DoesNotContain(originalToken, handler.Requests[0].Url, StringComparison.Ordinal);
+        if (retainsSession)
+            Assert.Contains("session=" + originalToken, handler.Requests[1].Url, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Index_UsesBoundedReadModelsAndPublishesDashboardServerTiming()
     {
@@ -46,7 +97,7 @@ public class HomeControllerPerformanceTests
         var navigationCatalog = new NavigationCatalogService();
         var controller = new HomeController(
             NullLogger<HomeController>.Instance,
-            officialApi: null!,
+            OfficialApiTestFactory.Create(httpContext, new RecordingHttpMessageHandler()),
             systemClient: null!,
             new OfficialApiCatalogService(),
             new MonitorEventRepository(database.Context, NullLogger<MonitorEventRepository>.Instance),
@@ -97,7 +148,7 @@ public class HomeControllerPerformanceTests
                 UserId = string.Empty,
                 Payload = "{\"type\":\"custom\"}",
                 RawJson = "{\"type\":\"custom\"}",
-                Status = index < pendingCount ? PushCommandStatuses.Pending : PushCommandStatuses.Completed,
+                Status = index < pendingCount ? PushCommandStatuses.Queued : PushCommandStatuses.Completed,
                 ReceivedAt = now.AddSeconds(-index),
                 CreatedAt = now.AddSeconds(-index)
             });

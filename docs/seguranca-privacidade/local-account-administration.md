@@ -122,14 +122,22 @@ falha oficial de forma segura.
 
 ## Primeiro administrador
 
-1. Quando a tabela local `Users` está vazia, `/Auth/Register` permite o primeiro
-   cadastro.
-2. O cadastro ocorre de forma transacional no SQLite para evitar dois primeiros
-   administradores concorrentes.
-3. O primeiro usuário recebe o papel `Administrator`.
-4. Depois do primeiro cadastro, somente um administrador autenticado consegue
-   abrir novamente `/Auth/Register`.
-5. Cadastros posteriores recebem o papel `Operator`.
+Em `Development`, inclusive com o simulador, `/Auth/Register` permite o primeiro
+cadastro quando a tabela `Users` está vazia. Nos demais ambientes, um operador
+autorizado do host deve provisionar a primeira conta em processo local, com o
+schema já atualizado e a configuração de segurança normal do ambiente:
+
+```powershell
+dotnet run --no-launch-profile --project .\Integracao.ControlID.PoC.csproj -- --Auth:ProvisionAdministrator=true
+```
+
+Forneça `CONTROLID_BOOTSTRAP_NAME`, `CONTROLID_BOOTSTRAP_USERNAME`,
+`CONTROLID_BOOTSTRAP_EMAIL` e `CONTROLID_BOOTSTRAP_PASSWORD` apenas ao processo,
+por mecanismo seguro do host, sem passar a senha na linha de comando nem
+mantê-la no ambiente do servidor web. O comando não inicia o servidor e
+recusa uma tabela já populada. A transação SQLite permite somente um primeiro
+cadastro; a conta recebe o papel `Administrator`. Depois disso, somente um
+administrador autenticado pode cadastrar outras contas, sempre como `Operator`.
 
 Em demonstrações, use somente nomes e e-mails fictícios. A senha deve ter de 12
 a 128 caracteres. O repositório não fornece senha pronta para a conta local.
@@ -144,6 +152,7 @@ a 128 caracteres. O repositório não fornece senha pronta para a conta local.
 | Testar conexão e colocar um equipamento no contexto da sessão | Sim | Sim | `HomeController.ConnectToDevice` e `TestDeviceConnectivity`. |
 | Fazer login/logout oficial no equipamento | Sim | Sim | `AuthController.Login` e `Logout`. |
 | Invocar um endpoint oficial por POST | Não | Sim | `OfficialApiController.Invoke` exige `Administrator`. |
+| Consultar objetos no catálogo | Só áreas por ID, projeção `id` e `name` | Sim | `OfficialObjectsController.Load` autoriza antes da chamada ao equipamento. |
 | Gerenciar usuários, grupos, cartões, regras, hardware e configurações | Não | Sim | Controllers dessas áreas exigem `Administrator`. |
 | Executar ações físicas ou destrutivas | Não | Sim, com confirmação quando aplicável | Controllers administrativos e `HighImpactOperationGuard`. |
 | Consultar detalhes de eventos/Push e limpar históricos | Não | Sim | Ações protegidas nos controllers de eventos e Push. |
@@ -160,7 +169,7 @@ no controller.
 
 | Estado | Padrão | Configuração |
 | --- | ---: | --- |
-| Cookie de autenticação local | 60 minutos com renovação deslizante | `Auth:IdleTimeoutMinutes`, limitado entre 5 e 1440 minutos. |
+| Cookie de autenticação local | 60 minutos com renovação deslizante, até 12 horas desde o login | `Auth:IdleTimeoutMinutes`, limitado entre 5 e 1440 minutos, sem ampliar o prazo absoluto. |
 | Sessão ASP.NET que guarda equipamento e `session` oficial | 30 minutos de inatividade | `Session:IdleTimeout`. |
 | Sessão oficial Control iD | Definida pelo equipamento/firmware | Validar com `session_is_valid.fcgi`. |
 
@@ -168,6 +177,10 @@ O recurso “Lembrar-me” torna o cookie local persistente, mas não transforma
 sessão Control iD em permanente. Uma tela indicar “sessão ativa” significa apenas
 que existe um valor no estado ASP.NET; antes de uma operação sensível, valide a
 sessão no equipamento.
+
+O cookie local é revalidado na próxima requisição autenticada contra a conta
+persistida; mudança de senha, status ou papel exige novo login. Cookies emitidos
+antes da adoção desse controle também exigem novo login.
 
 ## Alteração de senha
 
@@ -177,7 +190,10 @@ sessão no equipamento.
   implementação ainda exige a senha atual dessa conta.
 - A senha é armazenada como hash PBKDF2; senha em claro não é persistida nem deve
   aparecer em registros.
-- Hashes legados reconhecidos são atualizados para PBKDF2 após login válido.
+- Hashes legados reconhecidos são atualizados para PBKDF2 após login válido,
+  apenas se a credencial verificada ainda estiver vigente.
+- Usuário e e-mail compartilham o mesmo espaço de login: novos cadastros
+  recusam colisões e um identificador legado ambíguo não autentica.
 
 ## Capacidades que não existem
 

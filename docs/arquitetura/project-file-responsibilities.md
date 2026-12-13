@@ -23,7 +23,7 @@ Para comportamento detalhado, use o código, os testes e a fonte canônica do
 | `Integracao.ControlID.PoC.csproj` | Define framework, dependências e propriedades do projeto web | Pacote ou configuração de compilação mudar |
 | `Integracao.ControlID.PoC.sln` | Agrupa aplicação e projetos de testes | Projeto versionado for adicionado ou removido |
 | `Directory.Build.props` | Centraliza qualidade e propriedades comuns do MSBuild | Regra comum de compilação mudar |
-| `global.json` | Fixa a família do SDK | Runtime coordenado mudar por ADR |
+| `global.json` | Define a versão do SDK e a política de atualização | Um ADR alterar a versão do SDK ou a política de atualização |
 | `appsettings*.json` | Defaults seguros por ambiente, sem segredos | Opção tipada ou default ambiental mudar |
 | `Properties/launchSettings.json` | Perfis e URLs apenas de desenvolvimento | Experiência local mudar |
 | `.env.example` e `ops.example.json` | Exemplos sanitizados de ambiente e operação | Contrato de configuração mudar |

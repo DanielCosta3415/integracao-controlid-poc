@@ -260,8 +260,8 @@ controlado.
 
 ## Controles para dependências externas
 
-- Exporter OTLP/Prometheus externo continua opcional, mas o repo agora possui
-  `/metrics` Prometheus text sem dependência adicional.
+- O exporter OTLP/Prometheus externo é opcional. A aplicação expõe
+  `/metrics` no formato Prometheus text sem dependência adicional.
 - Dashboards e alertas existem como JSON versionado independente de fornecedor.
 - Health checks de processo/SQLite continuam separados do contrato físico; o gate
   `-RequireHardwareContract` torna essa validação obrigatória quando houver

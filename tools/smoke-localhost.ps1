@@ -8,7 +8,18 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
-[System.Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
+foreach ($address in @($AppUrl, $StubUrl)) {
+    $uri = [Uri]$address
+    if (-not $uri.IsAbsoluteUri -or $uri.Scheme -ne "http" -or -not $uri.IsLoopback -or
+        $uri.AbsolutePath -ne "/" -or $uri.Query -or $uri.Fragment -or $uri.UserInfo) {
+        throw "As URLs do smoke devem ser origens HTTP de loopback."
+    }
+}
+if (([Uri]$AppUrl).Port -eq ([Uri]$StubUrl).Port) { throw "Use portas distintas." }
+# Evita que localhost alterne entre IPv6 e IPv4 durante a correlação do Push.
+if (([Uri]$AppUrl).Host -eq "localhost") {
+    $AppUrl = "http://127.0.0.1:$(([Uri]$AppUrl).Port)"
+}
 
 $root = Split-Path -Parent $PSScriptRoot
 $appProject = Join-Path $root "Integracao.ControlID.PoC.csproj"
@@ -63,23 +74,40 @@ function Add-Result {
 function Wait-HttpEndpoint {
     param(
         [string]$Url,
+        [System.Diagnostics.Process]$Process,
         [int]$Attempts = 60
     )
 
     for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
+        if ($Process.HasExited) { throw "O processo do smoke terminou antes da sondagem: $Url" }
         try {
-            Invoke-RestMethod -Uri $Url -Method Get -TimeoutSec 2 | Out-Null
-            return
+            $response = Invoke-RestMethod -Uri $Url -Method Get -TimeoutSec 2 -MaximumRedirection 0
         }
         catch {
             if ($attempt -eq 1) {
                 Write-Host "Wait-HttpEndpoint first failure for ${Url}: $($_.Exception.Message)"
             }
             Start-Sleep -Milliseconds 500
+            continue
         }
+        if ($Url.EndsWith("/__stub/status") -and $response.process_id -ne $Process.Id) {
+            throw "A resposta não pertence ao simulador iniciado."
+        }
+        $listeners = @(Get-NetTCPConnection -State Listen -LocalPort ([Uri]$Url).Port -ErrorAction Stop)
+        if ($Process.HasExited -or $listeners.Count -eq 0 -or ($listeners | Where-Object OwningProcess -ne $Process.Id)) {
+            throw "A porta não pertence exclusivamente ao processo iniciado pelo smoke."
+        }
+        return
     }
 
     throw "Endpoint nao respondeu a tempo: $Url"
+}
+
+function Assert-SmokePortFree {
+    param([Uri]$Uri)
+    if ([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port -contains $Uri.Port) {
+        throw "A porta $($Uri.Port) já está ocupada. O smoke não usará a instância existente."
+    }
 }
 
 function Parse-Attributes {
@@ -458,13 +486,18 @@ function Invoke-OfficialCatalog {
             Sort-Object -Unique
     }
 
+    if (-not $endpointIds) {
+        Add-Result "OfficialApi" "/OfficialApi" "FAIL" "Catálogo sem IDs de endpoints."
+        return
+    }
+
     foreach ($endpointId in $endpointIds) {
         $invokeUrl = [Uri]::new([Uri]$catalogUrl, "/OfficialApi/Invoke?id=$endpointId").AbsoluteUri
         $invokePage = Invoke-WebRequest -Uri $invokeUrl -WebSession $webSession -Method Get -UseBasicParsing
         $forms = Get-HtmlForms $invokePage.Content
         $form = Select-PreferredForm -Forms $forms -FieldName "EndpointId" -ActionPattern "/OfficialApi/Invoke"
 
-        if (-not $form) {
+        if (-not $form -or -not ($form.Fields | Where-Object Name -eq "EndpointId")) {
             Add-Result "OfficialApi" $invokeUrl "SKIP" "Callback local sem formulario de invocacao manual."
             continue
         }
@@ -477,7 +510,6 @@ function Invoke-OfficialCatalog {
 
         $endpointId = if ([string]::IsNullOrWhiteSpace([string]$payload["EndpointId"])) { $endpointId } else { $payload["EndpointId"] }
         $payload["DeviceAddress"] = $context.DeviceAddress
-        $payload["SessionString"] = "stub-session"
         $targetUrl = Resolve-ActionUrl -PageUrl $invokeUrl -Action $form.Action
 
         switch ($endpointId) {
@@ -527,7 +559,12 @@ function Invoke-OfficialCatalog {
 
         try {
             $postResponse = Invoke-WebRequest -Uri $targetUrl -WebSession $webSession -Method Post -Body $payload -UseBasicParsing
-            Add-Result "OfficialApi" $endpointId "PASS" "Invocacao concluida sem quebra HTTP."
+            if ($postResponse.Content -notmatch 'data-invocation-success="true"') {
+                Add-Result "OfficialApi" $endpointId "FAIL" "A página não confirmou sucesso da invocação."
+            }
+            else {
+                Add-Result "OfficialApi" $endpointId "PASS" "A página confirmou sucesso da invocação."
+            }
         }
         catch {
             Add-Result "OfficialApi" $endpointId "FAIL" $_.Exception.Message
@@ -610,13 +647,13 @@ function Invoke-EdgeCases {
 
 function Invoke-CallbackRoutes {
     $callbackPayloads = @(
-        @{ Method = "POST"; Path = "/new_user_identified.fcgi"; Body = @{ user_id = 1; user_name = "Ada" }; ContentType = "application/json" },
-        @{ Method = "POST"; Path = "/new_card.fcgi"; Body = @{ card = "1234567890"; user_id = 1 }; ContentType = "application/json" },
+        @{ Method = "POST"; Path = "/new_user_identified.fcgi"; Body = @{ user_id = 1; user_name = "Ada" }; ContentType = "application/x-www-form-urlencoded" },
+        @{ Method = "POST"; Path = "/new_card.fcgi"; Body = @{ card = "1234567890"; user_id = 1 }; ContentType = "application/x-www-form-urlencoded" },
         @{ Method = "POST"; Path = "/new_biometric_image.fcgi"; Body = "stub-biometric"; ContentType = "application/octet-stream" },
-        @{ Method = "POST"; Path = "/new_qrcode.fcgi"; Body = @{ qrcode = "QR-CODE-1"; user_id = 1 }; ContentType = "application/json" },
+        @{ Method = "POST"; Path = "/new_qrcode.fcgi"; Body = @{ qrcode = "QR-CODE-1"; user_id = 1 }; ContentType = "application/x-www-form-urlencoded" },
         @{ Method = "POST"; Path = "/new_biometric_template.fcgi"; Body = "stub-template"; ContentType = "application/octet-stream" },
-        @{ Method = "POST"; Path = "/new_uhf_tag.fcgi"; Body = @{ tag = "UHF-1" }; ContentType = "application/json" },
-        @{ Method = "POST"; Path = "/new_user_id_and_password.fcgi"; Body = @{ user_id = 1 }; ContentType = "application/json" },
+        @{ Method = "POST"; Path = "/new_uhf_tag.fcgi"; Body = @{ tag = "UHF-1" }; ContentType = "application/x-www-form-urlencoded" },
+        @{ Method = "POST"; Path = "/new_user_id_and_password.fcgi"; Body = @{ user_id = 1 }; ContentType = "application/x-www-form-urlencoded" },
         @{ Method = "POST"; Path = "/device_is_alive.fcgi"; Body = @{ alive = $true }; ContentType = "application/json" },
         @{ Method = "POST"; Path = "/card_create.fcgi"; Body = @{ user_id = 1; card = "1234567890" }; ContentType = "application/json" },
         @{ Method = "POST"; Path = "/fingerprint_create.fcgi"; Body = @{ user_id = 1 }; ContentType = "application/json" },
@@ -632,9 +669,7 @@ function Invoke-CallbackRoutes {
         @{ Method = "POST"; Path = "/api/notifications/pin"; Body = @{ user_id = 1; pin = "1234" }; ContentType = "application/json" },
         @{ Method = "POST"; Path = "/api/notifications/password"; Body = @{ user_id = 1; password = "admin" }; ContentType = "application/json" },
         @{ Method = "POST"; Path = "/api/notifications/catra_event"; Body = @{ user_id = 1; event = "clockwise" }; ContentType = "application/json" },
-        @{ Method = "POST"; Path = "/api/notifications/usb_drive"; Body = @{ usb_drive = @{ event = "export ok" } }; ContentType = "application/json" },
-        @{ Method = "GET"; Path = "/push?device_id=smoke-device"; Body = $null; ContentType = "" },
-        @{ Method = "POST"; Path = "/result?device_id=smoke-device&status=completed"; Body = '{"result":"ok"}'; ContentType = "application/json" }
+        @{ Method = "POST"; Path = "/api/notifications/usb_drive"; Body = @{ usb_drive = @{ event = "export ok" } }; ContentType = "application/json" }
     )
 
     foreach ($callback in $callbackPayloads) {
@@ -657,6 +692,38 @@ function Invoke-CallbackRoutes {
         catch {
             Add-Result "Callbacks" $callback.Path "FAIL" $_.Exception.Message
         }
+    }
+}
+
+function Invoke-CorrelatedPush {
+    try {
+        $queuePage = Invoke-WebRequest -Uri "$AppUrl/PushCenter" -WebSession $webSession -UseBasicParsing
+        $form = Select-PreferredForm -Forms (Get-HtmlForms $queuePage.Content) -FieldName "QueueCommand.Payload" -ActionPattern "/PushCenter/Queue"
+        if (-not $form) { throw "Formulário de fila ausente." }
+        $payload = @{}
+        foreach ($field in $form.Fields) { $payload[$field.Name] = $field.Value }
+        $marker = [Guid]::NewGuid().ToString("N")
+        $payload["QueueCommand.DeviceId"] = "smoke-correlated"
+        $payload["QueueCommand.CommandType"] = "custom"
+        $payload["QueueCommand.UserId"] = "1"
+        $payload["QueueCommand.Payload"] = (@{ smoke = $marker } | ConvertTo-Json -Compress)
+        Invoke-WebRequest -Uri "$AppUrl/PushCenter/Queue" -Method Post -WebSession $webSession -Body $payload -UseBasicParsing | Out-Null
+        $poll = Invoke-WebRequest -Uri "$AppUrl/push?device_id=smoke-correlated" -UseBasicParsing
+        $commandId = [Guid]::Empty
+        if (-not [Guid]::TryParse([string]$poll.Headers["X-ControlID-Command-Id"], [ref]$commandId) -or
+            ($poll.Content | ConvertFrom-Json).smoke -ne $marker) {
+            throw "O poll não retornou o comando sintético enfileirado."
+        }
+        $resultUrl = "$AppUrl/result?device_id=smoke-correlated&status=completed&command_id=$commandId"
+        Invoke-WebRequest -Uri $resultUrl -Method Post -ContentType "application/json" -Body '{"result":"ok"}' -UseBasicParsing | Out-Null
+        $history = Invoke-WebRequest -Uri "$AppUrl/PushCenter" -WebSession $webSession -UseBasicParsing
+        if ($history.Content -notmatch [regex]::Escape($commandId.ToString()) -or $history.Content -notmatch 'completed') {
+            throw "O histórico não confirmou o resultado correlacionado."
+        }
+        Add-Result "Callbacks" "Push: queue → poll → result" "PASS" "Comando e resultado correlacionados."
+    }
+    catch {
+        Add-Result "Callbacks" "Push: queue → poll → result" "FAIL" $_.Exception.Message
     }
 }
 
@@ -700,22 +767,31 @@ function Write-Report {
 }
 
 try {
+    Assert-SmokePortFree -Uri $AppUrl
+    Assert-SmokePortFree -Uri $StubUrl
     Invoke-CheckedDotnetBuild -Project $stubProject
     Invoke-CheckedDotnetBuild -Project $appProject
 
-    $stubArguments = "run --project `"$stubProject`" --no-build --no-launch-profile"
-    $stubProcess = Start-HiddenDotnetProcess -Arguments $stubArguments -WorkingDirectory $root
+    $stubArguments = "tools/ControlIdDeviceStub/bin/Debug/net10.0/ControlIdDeviceStub.dll --urls $StubUrl"
+    $stubProcess = Start-HiddenDotnetProcess -Arguments $stubArguments -WorkingDirectory $root -Environment @{
+        "CONTROLID_STUB_URL" = $StubUrl
+    }
     $processes.Add($stubProcess)
-    Wait-HttpEndpoint -Url "$StubUrl/system_information.fcgi"
+    Wait-HttpEndpoint -Url "$StubUrl/__stub/status" -Process $stubProcess
 
-    $appArguments = "run --project `"$appProject`" --no-build --launch-profile Integracao.ControlID.PoC"
+    $appArguments = "bin/Debug/net10.0/Integracao.ControlID.PoC.dll --urls $AppUrl"
     $appEnvironment = @{
+        "ASPNETCORE_ENVIRONMENT" = "Development"
+        "Push__Origins__0__RemoteIp" = ([Uri]$AppUrl).DnsSafeHost
+        "Push__Origins__0__DeviceId" = "smoke-correlated"
+        "DataProtection__KeyPath" = "$smokeDatabasePath-keys"
+        "Demo__StubUrl" = $StubUrl
         "ConnectionStrings__DefaultConnection" = "Data Source=$smokeDatabasePath"
         "Database__ApplyMigrationsOnStartup"   = "true"
     }
     $appProcess = Start-HiddenDotnetProcess -Arguments $appArguments -WorkingDirectory $root -Environment $appEnvironment
     $processes.Add($appProcess)
-    Wait-HttpEndpoint -Url "$AppUrl/"
+    Wait-HttpEndpoint -Url "$AppUrl/health/ready" -Process $appProcess
 
     if (-not (Ensure-LocalAuthentication)) {
         $summary = Write-Report
@@ -787,6 +863,7 @@ try {
     }
 
     Invoke-OfficialCatalog
+    Invoke-CorrelatedPush
     Invoke-CallbackRoutes
     Invoke-EdgeCases
 

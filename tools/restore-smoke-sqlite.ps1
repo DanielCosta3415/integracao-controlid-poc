@@ -3,11 +3,16 @@ param(
     [string]$BackupDirectory = "",
     [string]$OutputDirectory = ".\artifacts\restore-smoke",
     [ValidateSet("CurrentUser", "LocalMachine")]
-    [string]$ProtectionScope = "CurrentUser"
+    [string]$ProtectionScope = "CurrentUser",
+    [string]$KeyRingPath = "",
+    [string]$CertificatePath = "",
+    [string]$CertificatePasswordFile = "",
+    [string]$ApplicationName = "Integracao.ControlID.PoC"
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "sqlite-recovery-scratch.ps1")
 
 function Resolve-BackupDirectory {
     param([string]$RequestedDirectory)
@@ -37,96 +42,29 @@ function Resolve-BackupDirectory {
     return $latest
 }
 
-function Initialize-DpapiNative {
-    if (-not ("DpapiNative" -as [type])) {
-        Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-
-public static class DpapiNative
-{
-    [StructLayout(LayoutKind.Sequential)]
-    private struct DataBlob
-    {
-        public int cbData;
-        public IntPtr pbData;
-    }
-
-    [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    private static extern bool CryptUnprotectData(
-        ref DataBlob pDataIn,
-        IntPtr ppszDataDescr,
-        IntPtr pOptionalEntropy,
-        IntPtr pvReserved,
-        IntPtr pPromptStruct,
-        int dwFlags,
-        ref DataBlob pDataOut);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr LocalFree(IntPtr hMem);
-
-    public static byte[] Unprotect(byte[] data, bool localMachine)
-    {
-        DataBlob input = new DataBlob();
-        DataBlob output = new DataBlob();
-        input.cbData = data.Length;
-        input.pbData = Marshal.AllocHGlobal(data.Length);
-
-        try
-        {
-            Marshal.Copy(data, 0, input.pbData, data.Length);
-            int flags = localMachine ? 0x4 : 0;
-            if (!CryptUnprotectData(ref input, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, flags, ref output))
-            {
-                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-            }
-
-            byte[] plainData = new byte[output.cbData];
-            Marshal.Copy(output.pbData, plainData, 0, output.cbData);
-            return plainData;
-        }
-        finally
-        {
-            if (input.pbData != IntPtr.Zero) Marshal.FreeHGlobal(input.pbData);
-            if (output.pbData != IntPtr.Zero) LocalFree(output.pbData);
-        }
-    }
-}
-"@
-    }
-}
-
-function Copy-RestoredBackupFile {
-    param(
-        [string]$SourcePath,
-        [string]$DestinationPath,
-        [string]$Scope
-    )
-
-    if ($SourcePath.EndsWith(".protected", [StringComparison]::OrdinalIgnoreCase)) {
-        Initialize-DpapiNative
-        $protectedBytes = [IO.File]::ReadAllBytes($SourcePath)
-        $plainBytes = [DpapiNative]::Unprotect($protectedBytes, $Scope -eq "LocalMachine")
-        [IO.File]::WriteAllBytes($DestinationPath, $plainBytes)
-        return
-    }
-
-    Copy-Item -LiteralPath $SourcePath -Destination $DestinationPath -Force
-}
+. (Join-Path $PSScriptRoot "sqlite-restore-file.ps1")
 
 $backup = Resolve-BackupDirectory -RequestedDirectory $BackupDirectory
-$sourceDatabase = Get-ChildItem -LiteralPath $backup.FullName -File -Filter "*.db" | Select-Object -First 1
-if (-not $sourceDatabase) {
-    $sourceDatabase = Get-ChildItem -LiteralPath $backup.FullName -File -Filter "*.db.protected" | Select-Object -First 1
-}
+$sourceDatabase = @(Get-ChildItem -LiteralPath $backup.FullName -File -Force | Where-Object Name -Match '\.db(?:\.protected)?$')
 
-if (-not $sourceDatabase) {
-    throw "No .db or .db.protected file was found in backup directory '$($backup.FullName)'."
+if ($sourceDatabase.Count -ne 1) {
+    throw "Expected exactly one SQLite backup database."
 }
+$sourceDatabase = $sourceDatabase[0]
 
-$timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$timestamp = (Get-Date -Format "yyyyMMdd-HHmmss") + "-" + [Guid]::NewGuid().ToString("N").Substring(0, 8)
 $smokeDirectory = Join-Path -Path $OutputDirectory -ChildPath ("sqlite-" + $timestamp)
 New-Item -ItemType Directory -Path $smokeDirectory -Force | Out-Null
+$tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\', '/')
+$scratch = Join-Path $tempRoot ("controlid-restore-" + [Guid]::NewGuid().ToString("N"))
+$bundledKeys = Join-Path $backup.FullName "key-ring"
+$protectedInput = $sourceDatabase.Name.EndsWith('.protected', [StringComparison]::OrdinalIgnoreCase)
+$previous = @{}
+New-Item -ItemType Directory -Path $scratch | Out-Null
+try {
+    if ($protectedInput -or (Test-Path -LiteralPath $bundledKeys)) {
+        Protect-SqliteRecoveryDirectory $scratch
+    }
 
 $restoredDatabaseName = if ($sourceDatabase.Name.EndsWith(".protected", [StringComparison]::OrdinalIgnoreCase)) {
     $sourceDatabase.Name.Substring(0, $sourceDatabase.Name.Length - ".protected".Length)
@@ -135,7 +73,7 @@ else {
     $sourceDatabase.Name
 }
 
-$restoreDatabase = Join-Path -Path $smokeDirectory -ChildPath $restoredDatabaseName
+$restoreDatabase = Join-Path -Path $scratch -ChildPath $restoredDatabaseName
 Copy-RestoredBackupFile -SourcePath $sourceDatabase.FullName -DestinationPath $restoreDatabase -Scope $ProtectionScope
 
 foreach ($suffix in @("-wal", "-shm")) {
@@ -151,6 +89,9 @@ foreach ($suffix in @("-wal", "-shm")) {
     }
 }
 
+$project = Join-Path (Split-Path -Parent $PSScriptRoot) "Integracao.ControlID.PoC.csproj"
+dotnet run --project $project --no-build --no-launch-profile -- sqlite-verify-source $restoreDatabase
+if ($LASTEXITCODE -ne 0) { throw "Invalid SQLite snapshot before migration." }
 $connectionString = "Data Source=$restoreDatabase"
 dotnet ef database update --no-build --connection $connectionString
 
@@ -158,13 +99,49 @@ if ($LASTEXITCODE -ne 0) {
     throw "EF migration smoke failed for restored SQLite copy '$restoreDatabase'."
 }
 
+    if (-not $KeyRingPath -and (Test-Path -LiteralPath $bundledKeys)) {
+        $KeyRingPath = Join-Path $scratch "key-ring"
+        New-Item -ItemType Directory -Path $KeyRingPath | Out-Null
+        Assert-SqliteRecoveryEncryption $KeyRingPath
+        $bundledFiles = @(Get-ChildItem -LiteralPath $bundledKeys -File -Force -Filter '*.xml.protected')
+        if ($bundledFiles.Count -eq 0) { throw "The bundled key ring is empty." }
+        foreach ($file in $bundledFiles) {
+            $target = Join-Path $KeyRingPath ([IO.Path]::GetFileNameWithoutExtension($file.Name))
+            Copy-RestoredBackupFile -SourcePath $file.FullName -DestinationPath $target -Scope $ProtectionScope
+        }
+    }
+    $settings = @{
+        POC_RESTORE_KEY_PATH = $KeyRingPath
+        POC_RESTORE_CERTIFICATE_PATH = $CertificatePath
+        POC_RESTORE_CERTIFICATE_PASSWORD_FILE = $CertificatePasswordFile
+        POC_RESTORE_APPLICATION_NAME = $ApplicationName
+    }
+    foreach ($setting in $settings.GetEnumerator()) {
+        $previous[$setting.Key] = [Environment]::GetEnvironmentVariable($setting.Key, "Process")
+        [Environment]::SetEnvironmentVariable($setting.Key, $setting.Value, "Process")
+    }
+    dotnet run --project $project --no-build --no-launch-profile -- sqlite-verify-restore $restoreDatabase
+    if ($LASTEXITCODE -ne 0) { throw "SQLite recovery verification failed." }
+}
+finally {
+    foreach ($setting in $previous.GetEnumerator()) {
+        [Environment]::SetEnvironmentVariable($setting.Key, $setting.Value, "Process")
+    }
+    $resolvedScratch = Get-Item -LiteralPath $scratch -Force
+    if ($resolvedScratch.Parent.FullName -ne $tempRoot -or
+        ($resolvedScratch.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Refusing to remove unexpected SQLite recovery scratch directory."
+    }
+    Remove-Item -LiteralPath $resolvedScratch.FullName -Recurse -Force
+}
+
 $manifestPath = Join-Path -Path $smokeDirectory -ChildPath "restore-smoke-manifest.txt"
 Set-Content -LiteralPath $manifestPath -Encoding UTF8 -Value @(
     "CreatedAtUtc=$((Get-Date).ToUniversalTime().ToString('O'))",
     "BackupDirectory=$($backup.FullName)",
-    "RestoredCopy=$restoreDatabase",
-    "ProtectedInput=$($sourceDatabase.Name.EndsWith('.protected', [StringComparison]::OrdinalIgnoreCase))",
-    "Result=EF database update succeeded on restored copy"
+    "TemporaryCopyRemoved=True",
+    "ProtectedInput=$protectedInput",
+    "Result=EF update, integrity, schema shape and protected-value verification passed"
 )
 
 Write-Host "SQLite restore smoke succeeded at $smokeDirectory"

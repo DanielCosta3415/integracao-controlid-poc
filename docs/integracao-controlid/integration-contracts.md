@@ -224,21 +224,21 @@ Não há loader `.env` configurado. Use `appsettings.json`, User Secrets ou vari
 - Headers: `X-ControlID-Callback-Key` quando `RequireSharedKey=true`; `Content-Type: application/json` recomendado no resultado.
 - Autenticação/autorização: `CallbackSecurityEvaluator`.
 - Request:
-  - `/push`: query opcional de dispositivo.
+  - `/push`: origem vinculada por IP em `Push:Origins`; a query opcional apenas confere o dispositivo.
   - `/result`: body bruto do resultado; query opcional `command_id`, `status`, `device_id`, `user_id`.
 - Response:
-  - `/push` com comando: payload JSON enfileirado.
-  - `/push` sem comando: `{}`.
+  - `/push` com comando: payload JSON enfileirado e `X-ControlID-Command-Id`.
+  - `/push` sem comando elegível ou vínculo único: `{}`. Respostas aceitas usam `Cache-Control: no-store`.
   - `/result`: `200 OK` sem payload.
 - DTO/esquema: `PushCommandLocal`, `PushQueueCommandViewModel`, `PushEventViewModel`; os payloads do comando e do resultado são inferidos e livres.
-- Status codes: `200`, `401`, `403`, `413`, `500`.
-- Erros esperados: shared key ausente/inválida, IP bloqueado, payload acima do limite, falha de persistência.
+- Status codes: `200`, `400`, `401`, `403`, `409`, `413`, `500`, além dos controles comuns de ingresso.
+- Erros esperados: identificador/status/chave inválidos, alegação de dispositivo divergente, conflito de resultado, falha de autenticação de ingresso, corpo acima do limite ou falha de persistência.
 - Timeout: leitura de body limitada por request/cancellation token; limite por `CallbackSecurity:MaxBodyBytes`.
-- Retry/backoff: não implementado; retry de `/result` pode criar ou atualizar registro conforme `command_id`.
+- Retry/backoff: sem reenvio automático de comandos; resultado equivalente pode ser repetido conforme as regras abaixo.
 - Idempotência:
-  - `/push` não é idempotente: altera `pending` para `delivered`.
-- `/result` com `command_id` é idempotente pela sobrescrita do mesmo registro.
-  - `/result` sem `command_id` aceita `Idempotency-Key` ou `idempotency_key` e atualiza o mesmo registro derivado da chave.
+  - `/push` não é idempotente: reserva `queued` como `reserved` e prepara a resposta em `delivery_uncertain`.
+  - `/result` com `command_id` confirma o comando da mesma origem como `completed` ou `failed`, sem substituir o payload original. Repetição com o mesmo estado normalizado e corpo é aceita; resultado divergente ou não associável retorna `409`.
+  - `/result` sem `command_id` aceita `Idempotency-Key` ou `idempotency_key` de origem vinculada; a chave identifica um resultado avulso no escopo de rota e origem, sem sobrescrita.
   - `/result` sem `command_id` e sem chave idempotente cria registro novo.
 - Rate limit: policy `CallbackIngress`, particionada por IP remoto.
 - Circuit breaker: não aplicável a polling ingress.
@@ -251,11 +251,11 @@ Não há loader `.env` configurado. Use `appsettings.json`, User Secrets ou vari
 - Finalidade: manter compatibilidade com `POST /Push/Receive`.
 - Endpoint: `POST /Push/Receive`.
 - Headers/autenticação: iguais ao Push oficial.
-- Request: body bruto; se JSON, campos inferidos `command_type`, `type`, `event`, `status`, `device_id`, `deviceid`, `user_id`, `userid`, `payload`, `data`.
+- Request: corpo bruto; se objeto JSON, campos inferidos `command_type`, `type`, `event`, `device_id`, `deviceid`, `user_id`, `userid`, `payload`, `data`. O remetente não define o estado local.
 - Response: `{ "status": "received", "eventId": "<guid>" }`.
 - DTO/schema: `PushCommandLocal`.
-- Status codes: `200`, `401`, `403`, `413`, `500`.
-- Timeout/retry/backoff/idempotência: sem retry; aceita `Idempotency-Key` ou `idempotency_key` para atualizar o mesmo evento legado, mas cada aceite sem chave cria registro.
+- Status codes: `200`, `400`, `401`, `403`, `409`, `413`, `500`, além dos controles comuns de ingresso.
+- Timeout/retry/backoff/idempotência: sem retry automático; com origem vinculada e chave válida, aceita repetição equivalente sem alterar o registro. Repetição divergente retorna `409`. Cada aceite sem chave cria registro.
 - Logs: registram apenas metadados operacionais, como tamanho do corpo e identificador do evento; não registram o payload bruto.
 - Dados sensíveis: payload bruto.
 
@@ -318,10 +318,24 @@ Não há loader `.env` configurado. Use `appsettings.json`, User Secrets ou vari
 
 - Tipo: script de validação externa.
 - Ponto de chamada: `tools/contract-controlid-device.ps1`.
+- O ensaio exige sessão não vazia, validade positiva, `product_name` e
+  `version` textuais. Tenta encerrar a sessão mesmo após falha. Se o firmware
+  usar outro formato, revise o contrato antes de interpretar o resultado.
+  O teste não comprova licenciamento nem efeito físico.
 - Finalidade: validar `login.fcgi`, `session_is_valid.fcgi` e `system_information.fcgi` contra equipamento real sem versionar credenciais.
 - Ambiente: local/laboratório; exige `CONTROLID_DEVICE_URL`, `CONTROLID_USERNAME` e `CONTROLID_PASSWORD`.
 - Persistência: gera relatório em `artifacts/reports/controlid-device-contract-latest.md` por padrão, fora do Git, omitindo host real, credenciais e session.
 - Restrição: não roda na CI porque depende de equipamento físico e credenciais reais.
+
+## Recuperação de alterações de modo
+
+Em Pro e Enterprise, a PoC consulta os servidores antes de criar um registro.
+Uma instância da aplicação executa uma consulta com criação por vez. Isso não
+coordena outras instâncias nem garante consistência imediata no equipamento.
+Se a criação tiver resultado incerto, a aplicação consulta novamente o equipamento
+sem reenviar a escrita. Confira o ID encontrado antes de autorizar a reutilização.
+Se houver ambiguidade, interrompa a operação e confira os registros no equipamento.
+Se a configuração falhar após a criação, preserve o ID confirmado para a retomada.
 
 ## Exemplos de payloads
 
@@ -407,7 +421,10 @@ Response:
 }
 ```
 
-Efeito: comando muda de `pending` para `delivered`.
+Pré-condição: o IP remoto está vinculado a `device-1` em `Push:Origins`.
+Efeito: `queued` passa por `reserved` até `delivery_uncertain`; a resposta
+inclui `X-ControlID-Command-Id`. Os exemplos omitem os cabeçalhos HMAC, que
+continuam obrigatórios quando exigidos pela configuração.
 
 ### Push - fila vazia
 
@@ -458,12 +475,12 @@ Tempo limite excedido ao comunicar com o equipamento.
 
 Quando um fluxo espera JSON estruturado e o equipamento retorna corpo não parseável, a PoC mantém o resultado bruto e registra warning; o fluxo consumidor deve tratar `JsonDocument` nulo.
 
-## Riscos mitigados nesta revisão
+## Riscos e medidas de mitigação
 
 | Risco | Mitigação |
 | --- | --- |
 | Contratos de integração espalhados | Documento único de inventário e exemplos |
-| Payload Push sem `Content-Length` podendo exceder limite antes da persistência | `CallbackRequestBodyReader` agora limita leitura de `/result` e `/Push/Receive` |
+| Payload Push sem `Content-Length` podendo exceder limite antes da persistência | `CallbackRequestBodyReader` limita a leitura de `/result` e `/Push/Receive` |
 | DTO/status Push implícitos | `PushCommandWorkflowService` e `PushCommandStatuses` centralizam estados e workflow |
 | OpenAPI presumido | Swagger/OpenAPI habilitado em Development ou via `OpenApi:Enabled=true` |
 | Sem circuit breaker outbound | `OfficialApiCircuitBreaker` protege endpoint/equipamento após falhas transitórias repetidas |

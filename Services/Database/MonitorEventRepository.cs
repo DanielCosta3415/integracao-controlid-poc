@@ -3,7 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Integracao.ControlID.PoC.Models.Database;
-using Integracao.ControlID.PoC.Data; // Contexto correto
+using Integracao.ControlID.PoC.Data;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -18,6 +19,26 @@ namespace Integracao.ControlID.PoC.Services.Database
         {
             _dbContext = dbContext;
             _logger = logger;
+        }
+
+        internal async Task<bool> TryAddSignedEventAsync(MonitorEventLocal monitorEvent, CancellationToken cancellationToken)
+        {
+            if (await _dbContext.MonitorEvents.AnyAsync(e => e.EventId == monitorEvent.EventId, cancellationToken))
+                return false;
+
+            try
+            {
+                await AddMonitorEventAsync(monitorEvent);
+                return true;
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is SqliteException { SqliteExtendedErrorCode: 1555 })
+            {
+                // Um segundo processo pode ter persistido o mesmo recibo após a consulta.
+                _dbContext.Entry(monitorEvent).State = EntityState.Detached;
+                if (await _dbContext.MonitorEvents.AnyAsync(e => e.EventId == monitorEvent.EventId, cancellationToken))
+                    return false;
+                throw;
+            }
         }
 
         /// <summary>

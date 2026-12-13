@@ -5,7 +5,7 @@ internal static class StubRequestBodyReader
 {
     private const int MaxRequestBodyBytes = 32 * 1024 * 1024;
 
-    public static async Task<JsonNode?> ReadJsonAsync(HttpRequest request, CancellationToken cancellationToken)
+    public static async Task<JsonNode?> ReadJsonAsync(HttpRequest request, CancellationToken cancellationToken, bool strict = false)
     {
         if (request.ContentLength is 0)
             return null;
@@ -34,10 +34,15 @@ internal static class StubRequestBodyReader
 
             try
             {
-                return JsonNode.Parse(output.GetBuffer().AsSpan(0, checked((int)output.Length)));
+                var node = JsonNode.Parse(output.GetBuffer().AsSpan(0, checked((int)output.Length)));
+                if (strict && node is not JsonObject)
+                    throw new BadHttpRequestException("Esperado um objeto JSON.");
+                return node;
             }
             catch (System.Text.Json.JsonException)
             {
+                if (strict)
+                    throw new BadHttpRequestException("JSON invalido.");
                 return null;
             }
         }

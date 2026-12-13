@@ -3,28 +3,28 @@ using Integracao.ControlID.PoC.Services.ControlIDApi;
 using Integracao.ControlID.PoC.Services.Security;
 using Integracao.ControlID.PoC.ViewModels.OfficialApi;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace Integracao.ControlID.PoC.Controllers
 {
     public class OfficialApiController : Controller
     {
-        private const string SessionDeviceAddressKey = "ControlID_DeviceAddress";
-        private const string SessionSessionStringKey = "ControlID_SessionString";
-
         private readonly OfficialApiCatalogService _catalogService;
         private readonly OfficialApiContractDocumentationService _documentationService;
         private readonly OfficialApiInvokerService _invokerService;
+        private readonly OfficialControlIdApiService _officialApi;
 
         public OfficialApiController(
             OfficialApiCatalogService catalogService,
             OfficialApiContractDocumentationService documentationService,
-            OfficialApiInvokerService invokerService)
+            OfficialApiInvokerService invokerService,
+            OfficialControlIdApiService officialApi)
         {
             _catalogService = catalogService;
             _documentationService = documentationService;
             _invokerService = invokerService;
+            _officialApi = officialApi;
         }
 
         public IActionResult Index(string? category = null, string? method = null, string? direction = null, string? session = null)
@@ -97,7 +97,6 @@ namespace Integracao.ControlID.PoC.Controllers
             if (endpoint == null)
                 return NotFound();
 
-            var sessionString = HttpContext.Session.GetString(SessionSessionStringKey) ?? string.Empty;
             model.SessionString = string.Empty;
             model.Endpoint = endpoint;
             model.Contract = _documentationService.Build(endpoint);
@@ -114,12 +113,23 @@ namespace Integracao.ControlID.PoC.Controllers
                 return View(model);
             }
 
+            var additionalQuery = model.AdditionalQuery?.Trim().TrimStart('?');
+            if (QueryHelpers.ParseQuery(additionalQuery).Keys.Any(key =>
+                string.Equals(key.Trim(), "session", StringComparison.OrdinalIgnoreCase)))
+            {
+                model.AdditionalQuery = string.Empty;
+                ModelState.Remove(nameof(model.AdditionalQuery));
+                model.ErrorMessage = "A sessao oficial e gerenciada pelo servidor.";
+                return View(model);
+            }
+
             model.Result = await _invokerService.InvokeAsync(
                 endpoint,
                 model.DeviceAddress,
-                sessionString,
-                model.AdditionalQuery,
-                model.RequestBody);
+                endpoint.RequiresSession ? _officialApi.GetSessionStringForDevice(model.DeviceAddress) : string.Empty,
+                model.AdditionalQuery ?? string.Empty,
+                model.RequestBody ?? string.Empty,
+                HttpContext.RequestAborted);
 
             if (!string.IsNullOrWhiteSpace(model.Result.ErrorMessage))
                 model.ErrorMessage = model.Result.ErrorMessage;
@@ -134,7 +144,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 EndpointId = endpoint.Id,
                 Endpoint = endpoint,
                 Contract = _documentationService.Build(endpoint),
-                DeviceAddress = HttpContext.Session.GetString(SessionDeviceAddressKey) ?? string.Empty,
+                DeviceAddress = _officialApi.GetDeviceAddress(),
                 RequestBody = endpoint.SamplePayload
             };
         }

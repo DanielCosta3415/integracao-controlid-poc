@@ -43,6 +43,10 @@ body.app-has-open-topnav .app-header {
 .app-topbar__center {
   position: relative;
   z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
   max-width: 640px;
   width: 100%;
   margin: 0 auto;
@@ -389,15 +393,56 @@ body.app-has-open-topnav .app-header {
   padding: 0.25rem 0 0;
 }
 
-body.app-search-open .app-nav-shell,
-body.app-search-open .app-nav,
-body.app-search-open .app-nav-domain__panel {
-  pointer-events: none;
+.app-module-collections > summary,
+.app-module-card-favorite {
+  display: grid;
+  place-items: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  flex: 0 0 auto;
+  padding: 0;
+  cursor: pointer;
+  font-size: 1.1rem;
 }
 
-body.app-search-open .app-command-palette,
-body.app-search-open .app-command-palette__results {
-  pointer-events: auto;
+.app-module-collections > summary {
+  list-style: none;
+}
+
+.app-module-collections > summary::-webkit-details-marker {
+  display: none;
+}
+
+.app-module-collections__panel {
+  position: absolute;
+  inset: calc(100% + 0.75rem) 0 auto auto;
+  width: min(22rem, 100%);
+  max-height: min(22rem, 55vh);
+  overflow: auto;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-header-end);
+  color: var(--color-text-inverse);
+  box-shadow: var(--shadow-soft);
+}
+
+.app-module-collections__panel h2 {
+  margin: 0.5rem 0;
+  font-size: 1rem;
+}
+
+.app-module-card-favorite {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink-700);
+}
+
+.app-module-card-favorite:hover,
+.app-module-card-favorite.is-favorite {
+  background: var(--brand-red-50);
+  color: var(--ink-950);
 }
 
 .connection-rail {
@@ -498,10 +543,6 @@ body.app-search-open .app-command-palette__results {
 }
 
 @media (max-width: 991px) {
-  .app-header {
-    overflow: hidden;
-  }
-
   body.app-has-open-topnav .app-header {
     padding-bottom: 0;
   }

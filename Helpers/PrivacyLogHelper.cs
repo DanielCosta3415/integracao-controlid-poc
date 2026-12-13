@@ -9,6 +9,7 @@ public static class PrivacyLogHelper
 {
     private const int TokenLength = 12;
     private const int MaxSafeLogValueLength = 256;
+    private static readonly byte[] PseudonymizationKey = RandomNumberGenerator.GetBytes(32);
 
     public static string SanitizeForLog(object? value, string emptyValue = "none")
     {
@@ -39,7 +40,7 @@ public static class PrivacyLogHelper
     {
         return address == null
             ? "ip:unknown"
-            : SanitizeForLog($"ip:{Hash(address.ToString())}", "ip:unknown");
+            : SanitizeForLog($"ip:{Hash("ip", address.ToString())}", "ip:unknown");
     }
 
     public static string PseudonymizeEndpoint(string? value)
@@ -48,9 +49,9 @@ public static class PrivacyLogHelper
             return "endpoint:unknown";
 
         if (Uri.TryCreate(value, UriKind.Absolute, out var uri))
-            return SanitizeForLog($"endpoint:{uri.Scheme}:{Hash(uri.Authority)}", "endpoint:unknown");
+            return SanitizeForLog($"endpoint:{uri.Scheme}:{Hash("endpoint", uri.Authority)}", "endpoint:unknown");
 
-        return SanitizeForLog($"endpoint:{Hash(value)}", "endpoint:unknown");
+        return SanitizeForLog($"endpoint:{Hash("endpoint", value)}", "endpoint:unknown");
     }
 
     public static string PseudonymizeIdentifier(object? value, string emptyValue = "ref:unknown")
@@ -69,13 +70,13 @@ public static class PrivacyLogHelper
         if (string.IsNullOrWhiteSpace(value))
             return emptyValue;
 
-        return SanitizeForLog($"ref:{Hash(value.Trim())}", emptyValue);
+        return SanitizeForLog($"ref:{Hash("identifier", value)}", emptyValue);
     }
 
-    private static string Hash(string value)
+    private static string Hash(string purpose, string value)
     {
         var normalized = value.Trim().ToUpperInvariant();
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(normalized));
+        var bytes = HMACSHA256.HashData(PseudonymizationKey, Encoding.UTF8.GetBytes($"{purpose}:{normalized}"));
         return Convert.ToHexString(bytes)[..TokenLength].ToLowerInvariant();
     }
 }

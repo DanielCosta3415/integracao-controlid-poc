@@ -51,6 +51,12 @@ o gate detectar o patch disponível. Na mesma validação, a etiqueta flutuante
 em `sdk:10.0.302-noble` e `aspnet:10.0.11-noble`. A atualização não muda
 framework-alvo, contratos públicos, esquema de dados nem comportamento funcional.
 
+### Revisão de manutenção
+
+Na revisão seguinte, os pacotes EF Core, MVC Testing, a ferramenta local
+`dotnet-ef` e a imagem ASP.NET passaram para `10.0.16`. O destino permanece
+`net10.0`. As versões anteriores acima registram a decisão original.
+
 ## Contratos preservados
 
 - rotas MVC, callbacks, `/push`, `/result` e endpoints de saúde/métricas;

@@ -51,6 +51,22 @@ public class CallbackSignatureValidatorTests
     }
 
     [Fact]
+    public void Validate_AllowsRetryAfterFailedPersistenceButRejectsReplayAfterSuccess()
+    {
+        var options = CreateRequiredOptions();
+        var validator = CreateValidator(options);
+        var context = CreateContext("/new_card.fcgi", "{}");
+        Sign(context.Request, "{}", validator, options, "fixture-reservation");
+
+        var reserved = validator.Validate(context.Request, "{}");
+        Assert.True(reserved.IsAllowed);
+        Assert.False(validator.Validate(context.Request, "{}").IsAllowed);
+        reserved.ReleaseAfterFailedPersistence();
+        Assert.True(validator.Validate(context.Request, "{}").IsAllowed);
+        Assert.False(validator.Validate(context.Request, "{}").IsAllowed);
+    }
+
+    [Fact]
     public void Validate_RejectsReplayedNonceAcrossDifferentCallbackPaths()
     {
         var options = CreateRequiredOptions();

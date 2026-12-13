@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Setup .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
@@ -58,6 +60,9 @@ jobs:
       - name: Build signing proxy
         run: dotnet build .\tools\ControlIdCallbackSigningProxy\ControlIdCallbackSigningProxy.csproj --no-restore -v:minimal
 
+      - name: SQLite snapshot and retention fixtures
+        run: python tests/scripts/test_sqlite_backup.py
+
       - name: Install Playwright Chromium
         shell: pwsh
         run: .\tests\Integracao.ControlID.PoC.E2E\bin\Debug\net10.0\playwright.ps1 install chromium
@@ -67,6 +72,13 @@ jobs:
 
       - name: Browser E2E tests
         run: dotnet test .\tests\Integracao.ControlID.PoC.E2E\Integracao.ControlID.PoC.E2E.csproj --no-build -v:minimal
+
+      - name: Browser JavaScript coverage
+        shell: pwsh
+        run: |
+          npm.cmd ci --prefix tests/browser-coverage --ignore-scripts --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./tools/test-browser-coverage.ps1
 
       - name: Coverage gate
         shell: pwsh
@@ -88,7 +100,7 @@ jobs:
 
       - name: Simulated device contract
         shell: pwsh
-        run: .\tools\contract-controlid-stub.ps1
+        run: .\tools\contract-controlid-stub.ps1 -StrictContract
 
       - name: Format check
         run: dotnet format .\Integracao.ControlID.PoC.sln --verify-no-changes --no-restore -v:minimal
@@ -97,11 +109,16 @@ jobs:
         run: dotnet format .\tools\ControlIdCallbackSigningProxy\ControlIdCallbackSigningProxy.csproj --verify-no-changes --no-restore -v:minimal
 
       - name: Whitespace check
-        run: git diff --check
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          $base = if ($env:PR_BASE) { $env:PR_BASE } elseif ($env:PUSH_BEFORE -and $env:PUSH_BEFORE -notmatch '^0+$') { $env:PUSH_BEFORE } else { 'HEAD^' }
+          git diff --check $base HEAD
 
       - name: Documentation validation
         shell: pwsh
-        run: .\tools\validate-documentation.ps1
+        run: .\tools\validate-documentation.ps1 -CheckSourceEncoding
 
       - name: Secret scan
         shell: pwsh
@@ -164,7 +181,8 @@ jobs:
             artifacts/finops-capacity/**/*.md
             artifacts/reports/**/*.md
             artifacts/sbom/**/*.json
-            artifacts/e2e/**/*
+            artifacts/e2e/screenshots/*.png
+            artifacts/browser-coverage/*/summary.json
             artifacts/performance/**/*
             artifacts/maintainability/**/*
             artifacts/test-readiness/coverage/**/*

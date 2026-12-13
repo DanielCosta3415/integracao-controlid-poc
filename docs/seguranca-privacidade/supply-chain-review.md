@@ -10,10 +10,10 @@ Baseline para revisões de dependências, licenças e SBOM deste repositório.
 - Runtime: .NET 10 LTS, SDK `10.0.302` definido em `global.json`.
 - Lockfiles: `packages.lock.json` na raiz, nos dois projetos em `tests/` e nos
   dois projetos em `tools/`.
-- Ferramenta local: `dotnet-ef` `10.0.11` pinado em
+- Ferramenta local: `dotnet-ef` `10.0.16` pinado em
   `.config/dotnet-tools.json`; não dependa de instalação global para migração ou
   teste de restauração.
-- Frontend: bibliotecas estáticas vendorizadas em `wwwroot/lib`; não há `package.json`, `npm`, `pnpm` ou `yarn`.
+- Interface: bibliotecas estáticas em `wwwroot/lib`. Apenas os testes de cobertura usam Istanbul via npm, com versões fixadas em `tests/browser-coverage/package-lock.json`. Execute `npm audit --prefix tests/browser-coverage` para auditar também as dependências de desenvolvimento. Não publique a pasta de testes na imagem.
 - Outras stacks auditadas: não há arquivos de dependências Python, Cargo ou Node no repositório.
 
 ## Auditorias oficiais
@@ -131,7 +131,7 @@ Não declare proveniência assinada sem registro, identidade e verificação rea
 SBOM descreve componentes; não prova sozinho origem confiável ou ausência de risco.
 
 As imagens de construção e execução são fixadas, respectivamente, em
-`10.0.302-noble` e `10.0.11-noble`. Não substitua essas versões por uma etiqueta
+`10.0.302-noble` e `10.0.16-noble`. Não substitua essas versões por uma etiqueta
 flutuante de linha (`10.0`): ela pode mudar de banda do SDK e deixar de atender o
 `global.json`, mesmo sem alteração no repositório.
 

@@ -36,7 +36,8 @@ public class SessionControllerTests
         handler.EnqueueJson(responseJson);
         var controller = CreateController(handler);
         controller.HttpContext.Session.SetString(SessionDeviceAddressKey, "http://device.local");
-        controller.HttpContext.Session.SetString(SessionSessionStringKey, "official-session");
+        OfficialApiTestFactory.Create(controller.HttpContext, handler)
+            .SetDeviceSession("http://device.local", "official-session");
 
         var result = await controller.Validate();
 

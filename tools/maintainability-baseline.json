@@ -3,7 +3,8 @@
     ".cs": 600,
     ".cshtml": 500,
     ".css": 2500,
-    ".js": 500
+    ".js": 500,
+    ".cjs": 500
   },
   "exceptions": {
     "Controllers/SystemController.cs": 900,

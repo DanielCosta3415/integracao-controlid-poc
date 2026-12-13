@@ -11,7 +11,7 @@ public class AccessibilityAndResponsiveContractTests
 
         Assert.Contains("class=\"skip-link\"", layout);
         Assert.Contains("href=\"#mainContent\"", layout);
-        Assert.Contains("<section class=\"app-page-context\" aria-label=\"Contexto da pagina\">", layout);
+        Assert.Contains("<section class=\"app-page-context\" aria-label=\"Contexto da página\">", layout);
         Assert.Contains("<main id=\"mainContent\" class=\"app-content\" tabindex=\"-1\">", layout);
         Assert.Contains("<div class=\"visually-hidden\" hidden>", layout);
         Assert.Contains("role=\"combobox\"", layout);
@@ -38,7 +38,7 @@ public class AccessibilityAndResponsiveContractTests
         Assert.Contains("ArrowUp", script);
         Assert.Contains("event.key === \"Home\" || event.key === \"End\"", script);
         Assert.Contains("scrollIntoView({ block: \"nearest\" })", script);
-        Assert.Contains("renderSearchResults(searchInput.value, true);", script);
+        Assert.Contains("renderSearchResults(searchInput.value, true)", script);
         Assert.Contains("Busca fechada.", script);
     }
 

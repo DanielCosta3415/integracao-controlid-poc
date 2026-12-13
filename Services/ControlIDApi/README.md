@@ -106,15 +106,19 @@ classDiagram
         +AcquireAsync(deviceTarget, cancellationToken)
     }
     class OfficialApiCircuitBreaker {
-        +TryAcquire(endpointId, deviceTarget)
-        +RecordSuccess(endpointId, deviceTarget)
-        +RecordFailure(endpointId, deviceTarget)
+        +TryAcquire(endpointId, deviceTarget, retryAfter, receipt)
+    }
+    class Receipt {
+        +RecordSuccess()
+        +RecordFailure()
+        +Dispose()
     }
 
     OfficialControlIdApiService --> OfficialApiInvokerService
     OfficialApiInvokerService --> ControlIdInputSanitizer
     OfficialApiInvokerService --> OfficialApiConcurrencyLimiter
     OfficialApiInvokerService --> OfficialApiCircuitBreaker
+    OfficialApiCircuitBreaker --> Receipt
 ```
 
 ### Leitura e apresentação da resposta
@@ -167,9 +171,12 @@ classDiagram
 
 ## Estados do circuit breaker
 
-O implementado não possui estado meio aberto exclusivo. Quando o período aberto
-termina, a próxima chamada é permitida; sucesso zera a contagem e nova falha pode
-reabrir o circuito conforme o limiar configurado.
+Quando a janela aberta termina, a próxima chamada recebe um recibo de sondagem.
+Enquanto a nova janela está ativa, outras chamadas ao mesmo destino e endpoint
+são bloqueadas. Só o recibo da geração vigente pode alterar o estado: sucesso
+fecha o circuito, falha transitória o reabre, e descarte sem resultado libera
+uma nova sondagem. Uma sondagem que não termina antes de a janela expirar pode
+ser substituída; seu recibo antigo deixa de valer.
 
 ```mermaid
 stateDiagram-v2
@@ -180,13 +187,24 @@ stateDiagram-v2
     ContandoFalhas --> Fechado: sucesso
     ContandoFalhas --> Aberto: limiar de falhas atingido
     Aberto --> Aberto: chamada antes de OpenUntilUtc é bloqueada
-    Aberto --> TentativaPermitida: duração expirada
-    TentativaPermitida --> Fechado: sucesso
-    TentativaPermitida --> Aberto: nova falha mantém limiar atingido
+    Aberto --> Sondagem: janela expirada admite uma tentativa
+    Sondagem --> Fechado: sucesso da geração vigente
+    Sondagem --> Aberto: falha transitória da geração vigente
+    Sondagem --> Aberto: descarte libera nova sondagem
+    Sondagem --> Sondagem: janela expirada admite nova geração
 ```
 
 O estado é isolado pela combinação de destino e endpoint. O diagrama não implica
 persistência: a memória do disjuntor é perdida quando o processo reinicia.
+
+## Período dos logs de acesso
+
+`AccessLogQueryBuilder` interpreta as datas do filtro como dias de calendário
+em UTC, sem usar o fuso do servidor: início inclusivo à meia-noite e fim
+exclusivo à meia-noite do dia seguinte. Na data máxima representável, o limite
+superior é omitido para evitar estouro. O controller rejeita intervalo invertido
+e converte timestamps Unix para UTC. A consulta pede ordenação por horário
+decrescente com desempate por ID; a listagem respeita a ordem devolvida pelo alvo.
 
 ## Testes relacionados
 

@@ -9,6 +9,7 @@ using Integracao.ControlID.PoC.Tests.TestSupport;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -16,12 +17,19 @@ namespace Integracao.ControlID.PoC.Tests.Controllers;
 
 public class PushControllerTests
 {
-    [Fact]
-    public async Task Receive_PersistsInvalidJsonAsLegacyReceivedEvent()
+    [Theory]
+    [InlineData("not-json")]
+    [InlineData("[]")]
+    [InlineData("\"text\"")]
+    [InlineData("42")]
+    [InlineData("true")]
+    [InlineData("false")]
+    [InlineData("null")]
+    public async Task Receive_PersistsNonObjectAsOpaqueEvent(string body)
     {
         using var database = new SqliteTestDatabase();
         var controller = CreateController(database);
-        controller.ControllerContext.HttpContext.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("not-json"));
+        controller.ControllerContext.HttpContext.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
 
         var result = await controller.Receive();
 
@@ -29,12 +37,12 @@ public class PushControllerTests
         var command = Assert.Single(await CreateRepository(database).GetAllPushCommandsAsync());
         Assert.Equal("legacy_push_event", command.CommandType);
         Assert.Equal("received", command.Status);
-        Assert.Equal("not-json", command.Payload);
+        Assert.Equal(body, command.Payload);
         Assert.Empty(command.RawJson);
     }
 
     [Fact]
-    public async Task Receive_UsesIdempotencyKeyToUpdateExistingLegacyEvent()
+    public async Task Receive_UsesIdempotencyKeyWithoutMutatingExistingLegacyEvent()
     {
         using var database = new SqliteTestDatabase();
         var controller = CreateController(database);
@@ -43,14 +51,17 @@ public class PushControllerTests
 
         Assert.IsType<OkObjectResult>(await controller.Receive());
 
-        controller.ControllerContext.HttpContext.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("{\"event\":\"second\"}"));
+        controller.ControllerContext.HttpContext.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("{\"event\":\"first\"}"));
         Assert.IsType<OkObjectResult>(await controller.Receive());
 
+        controller.ControllerContext.HttpContext.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("{\"event\":\"second\"}"));
+        Assert.IsType<ConflictObjectResult>(await controller.Receive());
+
         var command = Assert.Single(await CreateRepository(database).GetAllPushCommandsAsync());
-        Assert.Equal("second", command.CommandType);
-        Assert.Equal("{\"event\":\"second\"}", command.Payload);
+        Assert.Equal("first", command.CommandType);
+        Assert.Equal("{\"event\":\"first\"}", command.Payload);
         Assert.Empty(command.RawJson);
-        Assert.NotNull(command.UpdatedAt);
+        Assert.Null(command.UpdatedAt);
     }
 
     [Fact]
@@ -101,7 +112,12 @@ public class PushControllerTests
             new CallbackSignatureValidator(Microsoft.Extensions.Options.Options.Create(options), NullLogger<CallbackSignatureValidator>.Instance),
             CreateWorkflowService(database),
             new CallbackRequestBodyReader(Microsoft.Extensions.Options.Options.Create(options)),
-            new PushIdempotencyKeyResolver())
+            new PushIdempotencyKeyResolver(),
+            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Push:Origins:0:RemoteIp"] = "127.0.0.1",
+                ["Push:Origins:0:DeviceId"] = "device-1"
+            }).Build())
         {
             ControllerContext = new ControllerContext
             {

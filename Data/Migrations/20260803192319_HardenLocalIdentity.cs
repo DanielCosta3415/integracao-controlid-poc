@@ -32,9 +32,22 @@ namespace Integracao.ControlID.PoC.Data.Migrations
 
             migrationBuilder.Sql(
                 """
+                CREATE TEMP TABLE poc_initial_identity_conflict_check (
+                    HasConflict INTEGER CONSTRAINT ReviewNormalizedAccountCollisions CHECK (HasConflict = 0)
+                );
+                INSERT INTO poc_initial_identity_conflict_check
+                SELECT EXISTS (
+                    SELECT 1 FROM (
+                        SELECT Id, poc_normalize_identity(Username) AS Identifier FROM Users
+                        UNION ALL
+                        SELECT Id, poc_normalize_identity(Email) FROM Users
+                    )
+                    GROUP BY Identifier HAVING COUNT(DISTINCT Id) > 1
+                );
+                DROP TABLE poc_initial_identity_conflict_check;
                 UPDATE Users
-                SET NormalizedUsername = UPPER(TRIM(Username)),
-                    NormalizedEmail = UPPER(TRIM(Email));
+                SET NormalizedUsername = poc_normalize_identity(Username),
+                    NormalizedEmail = poc_normalize_identity(Email);
                 """);
 
             migrationBuilder.CreateIndex(

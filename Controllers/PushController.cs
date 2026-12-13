@@ -21,6 +21,7 @@ namespace Integracao.ControlID.PoC.Controllers
         private readonly PushCommandWorkflowService _pushWorkflowService;
         private readonly CallbackRequestBodyReader _bodyReader;
         private readonly PushIdempotencyKeyResolver _idempotencyKeyResolver;
+        private readonly IConfiguration? _configuration;
 
         public PushController(
             ILogger<PushController> logger,
@@ -28,7 +29,8 @@ namespace Integracao.ControlID.PoC.Controllers
             CallbackSignatureValidator signatureValidator,
             PushCommandWorkflowService pushWorkflowService,
             CallbackRequestBodyReader bodyReader,
-            PushIdempotencyKeyResolver idempotencyKeyResolver)
+            PushIdempotencyKeyResolver idempotencyKeyResolver,
+            IConfiguration? configuration = null)
         {
             _logger = logger;
             _securityEvaluator = securityEvaluator;
@@ -36,6 +38,7 @@ namespace Integracao.ControlID.PoC.Controllers
             _pushWorkflowService = pushWorkflowService;
             _bodyReader = bodyReader;
             _idempotencyKeyResolver = idempotencyKeyResolver;
+            _configuration = configuration;
         }
 
         // GET: /Push
@@ -76,9 +79,13 @@ namespace Integracao.ControlID.PoC.Controllers
                 if (signatureRejection != null)
                     return signatureRejection;
 
-                var command = await _pushWorkflowService.StoreLegacyEventAsync(
-                    body,
-                    _idempotencyKeyResolver.Resolve(Request));
+                var origin = PushIngressOrigin.Resolve(Request, _configuration);
+                if (!_idempotencyKeyResolver.TryResolve(Request, "legacy_receive", origin, out var eventId))
+                    return BadRequest(new { error = "Chave idempotente invalida." });
+
+                var command = await _pushWorkflowService.StoreLegacyEventAsync(body, eventId, origin);
+                if (command == null)
+                    return Conflict(new { error = "Evento Push diverge do registro existente." });
 
                 _logger.LogInformation(
                     OperationalEventIds.PushResultStored,

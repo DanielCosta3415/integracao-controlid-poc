@@ -45,6 +45,10 @@
 <div class="container mt-5 app-stack operation-modes-shell">
     <partial name="_AppPageHeader" model="header" />
 
+    @if (!string.IsNullOrWhiteSpace(Model.ReconciliationMessage))
+    {
+        <div class="alert alert-warning" role="alert">@Model.ReconciliationMessage</div>
+    }
     @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
     {
         <div class="alert alert-danger" role="alert">@Model.ErrorMessage</div>
@@ -158,6 +162,10 @@
                         </button>
                     }
                 </div>
+                <label class="form-check app-toggle-item">
+                    <input asp-for="ConfirmOnlinePrerequisites" class="form-check-input" />
+                    <span>Confirmei modelo, firmware, licença e conectividade do servidor para Pro ou Enterprise. No Enterprise, verifique também o serviço externo de identificação.</span>
+                </label>
             </form>
         </section>
 

@@ -15,7 +15,6 @@ namespace Integracao.ControlID.PoC.Tests.Controllers;
 public class SystemControllerTests
 {
     private const string SessionDeviceAddressKey = "ControlID_DeviceAddress";
-    private const string SessionSessionStringKey = "ControlID_SessionString";
 
     [Theory]
     [InlineData("Reset", HighImpactOperationGuard.ConfirmReboot)]
@@ -90,13 +89,13 @@ public class SystemControllerTests
         var httpContext = new DefaultHttpContext();
         httpContext.Features.Set<ISessionFeature>(new TestSessionFeature());
 
+        var officialApi = OfficialApiTestFactory.Create(httpContext, handler);
         if (connected)
         {
             httpContext.Session.SetString(SessionDeviceAddressKey, "http://device.local");
-            httpContext.Session.SetString(SessionSessionStringKey, "official-session");
+            officialApi.SetDeviceSession("http://device.local", "official-session");
         }
 
-        var officialApi = OfficialApiTestFactory.Create(httpContext, handler);
         return new SystemController(
             officialApi,
             new ControlIdSystemClient(officialApi),

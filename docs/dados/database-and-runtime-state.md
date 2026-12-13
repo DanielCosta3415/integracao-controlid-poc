@@ -84,9 +84,14 @@ powershell -ExecutionPolicy Bypass -File .\tools\backup-sqlite.ps1
 powershell -ExecutionPolicy Bypass -File .\tools\restore-smoke-sqlite.ps1
 ```
 
-O script copia `integracao_controlid.db` e, quando existirem, `integracao_controlid.db-wal` e `integracao_controlid.db-shm` para `artifacts/backups/`. Os backups podem conter dados pessoais, sessões, logs e payloads brutos; não versione nem compartilhe esses arquivos.
+Com a aplicação compilada, o script gera um snapshot SQLite on-line em
+`artifacts/backups/`, sem copiar separadamente WAL e SHM. Os backups podem
+conter dados pessoais, sessões, logs e payloads brutos; não os versione nem
+compartilhe sem autorização.
 
-Backups novos são protegidos por DPAPI por padrão e recebem extensão `.protected`. O smoke de restore descriptografa uma cópia temporária, aplica migrations apenas nessa cópia e não sobrescreve o banco real.
+O fluxo protegido exige EFS na área temporária do Windows e grava o backup
+final com DPAPI. O ensaio aplica migrações na cópia temporária, verifica
+integridade, esquema e valores protegidos, remove a cópia e guarda o manifesto.
 
 Restrinja permissões locais de SQLite, logs e backups no host com:
 
@@ -124,11 +129,11 @@ flowchart TD
 | Caminho | Quando surge | Tratamento |
 | --- | --- | --- |
 | `integracao_controlid.db` | Primeiro acesso ao contexto após migração | Estado local; nunca versionar |
-| `integracao_controlid.db-wal`/`-shm` | SQLite em modo WAL | Copiar junto no backup consistente |
+| `integracao_controlid.db-wal`/`-shm` | SQLite em modo WAL | Preservar com o banco ativo em contenção; não copiar separadamente para o snapshot |
 | `Logs/` | Inicialização do Serilog | Aplicar retenção e mascaramento |
 | `artifacts/` | Smoke, backup e gates | Evidência local, fora do Git |
 
-Inspeção segura e somente leitura:
+Inspeção do estado local, sem sobrescrever o banco ativo:
 
 ```powershell
 Get-Item .\integracao_controlid.db* -ErrorAction SilentlyContinue

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Integracao.ControlID.PoC.Options;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
@@ -7,10 +6,11 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi;
 
 public sealed class OfficialApiCircuitBreaker
 {
-    private readonly ConcurrentDictionary<string, CircuitState> _states = new();
-    private readonly object _maintenanceGate = new();
+    private readonly Dictionary<string, CircuitState> _states = new();
+    private readonly object _gate = new();
     private readonly ControlIdCircuitBreakerOptions _options;
     private readonly TimeProvider _timeProvider;
+    private long _generation;
 
     public OfficialApiCircuitBreaker(
         IOptions<ControlIdCircuitBreakerOptions> options,
@@ -20,66 +20,95 @@ public sealed class OfficialApiCircuitBreaker
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    public bool TryAcquire(string endpointId, string deviceTarget, out TimeSpan retryAfter)
+    public bool TryAcquire(string endpointId, string deviceTarget, out TimeSpan retryAfter, out Receipt? receipt)
     {
         retryAfter = TimeSpan.Zero;
+        receipt = null;
 
         if (!_options.Enabled)
             return true;
 
-        var state = GetOrCreateState(BuildKey(endpointId, deviceTarget));
-        lock (state)
+        var key = BuildKey(endpointId, deviceTarget);
+        lock (_gate)
         {
             var now = _timeProvider.GetUtcNow();
+            var state = GetOrCreateState(key, now);
             state.LastTouchedUtc = now;
-            if (state.OpenUntilUtc is null)
-                return true;
-
-            if (state.OpenUntilUtc <= now)
+            if (state.OpenUntilUtc is { } openUntil)
             {
+                if (openUntil > now)
+                {
+                    retryAfter = openUntil - now;
+                    return false;
+                }
+
+                state.Generation = ++_generation;
                 state.HalfOpenProbeActive = true;
                 state.OpenUntilUtc = now.Add(BreakDuration);
-                return true;
             }
 
-            retryAfter = state.OpenUntilUtc.Value - now;
-            return false;
+            receipt = new Receipt(this, key, state.Generation);
+            return true;
         }
     }
 
-    public void RecordSuccess(string endpointId, string deviceTarget)
+    private void Complete(string key, long generation, bool? success)
     {
-        if (!_options.Enabled)
-            return;
-
-        if (!_states.TryGetValue(BuildKey(endpointId, deviceTarget), out var state))
-            return;
-
-        lock (state)
+        lock (_gate)
         {
-            state.ConsecutiveFailures = 0;
-            state.OpenUntilUtc = null;
-            state.HalfOpenProbeActive = false;
-            state.LastTouchedUtc = _timeProvider.GetUtcNow();
-        }
-    }
+            if (!_states.TryGetValue(key, out var state) || state.Generation != generation)
+                return;
 
-    public void RecordFailure(string endpointId, string deviceTarget)
-    {
-        if (!_options.Enabled)
-            return;
-
-        var state = GetOrCreateState(BuildKey(endpointId, deviceTarget));
-        lock (state)
-        {
-            state.ConsecutiveFailures++;
-            state.LastTouchedUtc = _timeProvider.GetUtcNow();
-            if (state.HalfOpenProbeActive || state.ConsecutiveFailures >= FailureThreshold)
+            var now = _timeProvider.GetUtcNow();
+            state.LastTouchedUtc = now;
+            if (success is null)
             {
-                state.OpenUntilUtc = state.LastTouchedUtc.Add(BreakDuration);
+                if (state.HalfOpenProbeActive)
+                {
+                    state.Generation = ++_generation;
+                    state.OpenUntilUtc = now;
+                    state.HalfOpenProbeActive = false;
+                }
+
+                return;
+            }
+
+            if (success.Value)
+            {
+                state.ConsecutiveFailures = 0;
+                state.OpenUntilUtc = null;
+                state.HalfOpenProbeActive = false;
+            }
+            else if (++state.ConsecutiveFailures >= FailureThreshold || state.HalfOpenProbeActive)
+            {
+                state.Generation = ++_generation;
+                state.OpenUntilUtc = now.Add(BreakDuration);
                 state.HalfOpenProbeActive = false;
             }
         }
+    }
+
+    public sealed class Receipt : IDisposable
+    {
+        private OfficialApiCircuitBreaker? _owner;
+        private readonly string _key;
+        private readonly long _generation;
+
+        internal Receipt(OfficialApiCircuitBreaker owner, string key, long generation)
+        {
+            _owner = owner;
+            _key = key;
+            _generation = generation;
+        }
+
+        public void RecordSuccess() => Complete(true);
+
+        public void RecordFailure() => Complete(false);
+
+        public void Dispose() => Complete(null);
+
+        private void Complete(bool? success) =>
+            Interlocked.Exchange(ref _owner, null)?.Complete(_key, _generation, success);
     }
 
     public static bool IsTransientStatusCode(int statusCode)
@@ -99,32 +128,27 @@ public sealed class OfficialApiCircuitBreaker
         Math.Clamp(_options.StateRetentionSeconds, 60, 86_400),
         BreakDuration.TotalSeconds));
 
-    private CircuitState GetOrCreateState(string key)
+    // Called under _gate so eviction and generation validation are atomic.
+    private CircuitState GetOrCreateState(string key, DateTimeOffset now)
     {
         if (_states.TryGetValue(key, out var existing))
             return existing;
 
-        lock (_maintenanceGate)
+        foreach (var candidate in _states)
         {
-            if (_states.TryGetValue(key, out existing))
-                return existing;
-
-            var now = _timeProvider.GetUtcNow();
-            foreach (var candidate in _states)
-            {
-                if (now - candidate.Value.LastTouchedUtc > StateRetention)
-                    _states.TryRemove(candidate.Key, out _);
-            }
-
-            if (_states.Count >= MaxTrackedStates)
-            {
-                var oldest = _states.MinBy(static candidate => candidate.Value.LastTouchedUtc);
-                if (!string.IsNullOrEmpty(oldest.Key))
-                    _states.TryRemove(oldest.Key, out _);
-            }
-
-            return _states.GetOrAdd(key, _ => new CircuitState { LastTouchedUtc = now });
+            if (now - candidate.Value.LastTouchedUtc > StateRetention)
+                _states.Remove(candidate.Key);
         }
+
+        if (_states.Count >= MaxTrackedStates)
+        {
+            var oldest = _states.MinBy(static candidate => candidate.Value.LastTouchedUtc);
+            _states.Remove(oldest.Key);
+        }
+
+        var state = new CircuitState { LastTouchedUtc = now, Generation = ++_generation };
+        _states.Add(key, state);
+        return state;
     }
 
     private static string BuildKey(string endpointId, string deviceTarget)
@@ -134,6 +158,8 @@ public sealed class OfficialApiCircuitBreaker
 
     private sealed class CircuitState
     {
+        public long Generation { get; set; }
+
         public int ConsecutiveFailures { get; set; }
 
         public DateTimeOffset? OpenUntilUtc { get; set; }

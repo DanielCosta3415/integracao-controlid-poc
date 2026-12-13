@@ -30,7 +30,6 @@ namespace Integracao.ControlID.PoC.Controllers
         private const string SessionDeviceNameKey = "ControlID_DeviceName";
         private const string SessionDeviceSerialKey = "ControlID_DeviceSerial";
         private const string SessionDeviceFirmwareKey = "ControlID_DeviceFirmware";
-        private const string SessionSessionStringKey = "ControlID_SessionString";
         private const string SessionConnectionOriginKey = "ControlID_ConnectionOrigin";
         private const int RecentActivitySourceLimit = 4;
         private const string DashboardLocalMetricsTimingName = "dashboard-local-metrics";
@@ -67,7 +66,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 DeviceName = HttpContext.Session.GetString(SessionDeviceNameKey),
                 DeviceSerial = HttpContext.Session.GetString(SessionDeviceSerialKey),
                 DeviceFirmware = HttpContext.Session.GetString(SessionDeviceFirmwareKey),
-                IsSessionActive = !string.IsNullOrWhiteSpace(HttpContext.Session.GetString(SessionSessionStringKey)),
+                IsSessionActive = _officialApi.TryGetConnection(out _, out _),
                 StatusMessage = TempData["StatusMessage"] as string,
                 StatusType = TempData["StatusType"] as string ?? "info",
                 OfficialEndpointCount = endpoints.Count,
@@ -235,6 +234,7 @@ namespace Integracao.ControlID.PoC.Controllers
                     if (string.IsNullOrWhiteSpace(deviceName))
                         deviceName = DeviceModelMapper.GetDeviceNameBySerial(serial ?? string.Empty);
 
+                    _officialApi.InvalidateDeviceSessionOnDestinationChange(baseUrl);
                     HttpContext.Session.SetString(SessionDeviceAddressKey, baseUrl);
                     HttpContext.Session.SetString(SessionDeviceNameKey, deviceName);
                     HttpContext.Session.SetString(SessionDeviceSerialKey, serial ?? string.Empty);

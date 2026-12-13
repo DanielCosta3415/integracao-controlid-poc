@@ -25,6 +25,11 @@ namespace Integracao.ControlID.PoC.Controllers
         public async Task<IActionResult> Index(long? userId, long? deviceId, int? @event, DateTime? startDate, DateTime? endDate)
         {
             var model = new AccessLogListViewModel();
+            if (startDate?.Date > endDate?.Date)
+            {
+                model.ErrorMessage = "A data inicial deve ser anterior ou igual à data final.";
+                return View(model);
+            }
 
             if (!_officialApi.TryGetConnection(out _, out _))
             {
@@ -40,9 +45,7 @@ namespace Integracao.ControlID.PoC.Controllers
                     eventCode: @event,
                     startDate: startDate,
                     endDate: endDate);
-                model.AccessLogs = logs
-                    .OrderByDescending(log => log.Time ?? DateTime.MinValue)
-                    .ToList();
+                model.AccessLogs = logs;
 
                 if (model.AccessLogs.Count == 0)
                     model.ErrorMessage = "Nenhum log de acesso encontrado com os filtros informados.";
@@ -193,9 +196,11 @@ namespace Integracao.ControlID.PoC.Controllers
             {
                 if (element.TryGetProperty(propertyName, out var property) &&
                     property.ValueKind == JsonValueKind.Number &&
-                    property.TryGetInt64(out var unixSeconds))
+                    property.TryGetInt64(out var unixSeconds) &&
+                    unixSeconds >= DateTimeOffset.MinValue.ToUnixTimeSeconds() &&
+                    unixSeconds <= DateTimeOffset.MaxValue.ToUnixTimeSeconds())
                 {
-                    return DateTimeOffset.FromUnixTimeSeconds(unixSeconds).LocalDateTime;
+                    return DateTimeOffset.FromUnixTimeSeconds(unixSeconds).UtcDateTime;
                 }
 
                 if (element.TryGetProperty(propertyName, out property) &&

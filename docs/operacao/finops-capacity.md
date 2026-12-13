@@ -19,7 +19,7 @@ capacidade e desperdício para operação segura e reproduzível.
 | Análise de produto | Métricas internas com privacidade | Número de séries por fluxo, evento e estado | Eventos finitos por lista de permissões, sem rastreamento pessoal. |
 | APIs externas | Equipamento Control iD na rede local | Chamadas oficiais, timeouts, retentativas humanas, falhas repetidas | Timeout, rate limit e circuit breaker por endpoint/equipamento. |
 | Filas/jobs | Fila Push persistida em SQLite, sem broker externo | Volume de `PushCommands`, polling e resultados | Idempotência local, índices e expurgo manual confirmado. |
-| Cópias de segurança | Scripts locais em `artifacts/backups` com espelhamento opcional | Cópias `.db`, `.wal`, `.shm`, proteção DPAPI e espelhamento fora do host | Teste smoke de restauração, DPAPI por padrão e simulação de retenção. |
+| Cópias de segurança | Scripts locais em `artifacts/backups` com espelhamento opcional | Snapshot SQLite, proteção DPAPI, espaço temporário com EFS e cópia externa | Ensaio de restauração; retenção simulada por padrão e preservação de duas gerações verificadas no expurgo. |
 | Build minutes | GitHub Actions e builds locais | Restore, build, testes, smoke, scanners e Docker build | Lockfiles, CI separado e gates opt-in para checks caros. |
 | Ambientes preview | Não há provedor/manifesto dedicado | Serviços esquecidos e volumes orfaos | Governança humana exigida antes de criar preview. |
 | CDN/cache externo | Não encontrado | Não aplicável | Não introduzir sem justificativa. |

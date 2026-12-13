@@ -2,7 +2,7 @@
 
 > **Referência** · Público: novos desenvolvedores · Responsável: Engenharia · Última validação: 2026-08-12.
 
-Este guia leva um novo desenvolvedor do clone ao diagnóstico e entrega segura da
+Este guia orienta quem está começando, da clonagem do repositório ao diagnóstico e à entrega segura da
 PoC. Ele complementa [README.md](../../README.md) e [AGENTS.md](../../AGENTS.md).
 
 ## Visão geral
@@ -37,8 +37,9 @@ dotnet --version
 dotnet --list-sdks
 ```
 
-Resultado esperado: `dotnet --version` informa `10.0.302`, conforme
-`global.json`. Instale o SDK .NET 10 por um canal oficial da Microsoft antes de
+Resultado esperado: `dotnet --version` informa `10.0.302` ou uma correção
+posterior da banda `10.0.3xx` (`latestPatch` em `global.json`).
+Instale o SDK .NET 10 por um canal oficial da Microsoft antes de
 prosseguir; não altere o arquivo para contornar a ausência do SDK.
 
 2. Restaure dependências:
@@ -63,7 +64,7 @@ Para container, copie `.env.example` para `.env` fora do Git e substitua todos o
 placeholders.
 
 Resultado esperado: restores concluídos em modo locked, sem alteração nos
-`packages.lock.json`, e `dotnet-ef` local `10.0.11` disponível pelo manifesto
+`packages.lock.json`, e `dotnet-ef` local `10.0.16` disponível pelo manifesto
 `.config/dotnet-tools.json`. Falha de restore indica SDK incompatível, lockfile,
 manifesto inconsistente ou indisponibilidade do NuGet; não remova o modo locked
 para contornar o problema.
@@ -99,12 +100,14 @@ docker compose up --build
 ### Primeiro acesso local
 
 1. Abra `http://localhost:5000` ou `https://localhost:5001`.
-2. Se ainda não houver usuário, acesse `/Auth/Register` e cadastre somente dados
+2. Em `Development`, se ainda não houver usuário, acesse `/Auth/Register` e cadastre somente dados
    fictícios. O primeiro cadastro é administrador por bootstrap transacional.
 3. Faça login em `/Auth/LocalLogin`.
 4. Para trabalhar sem hardware, execute o stub em outro terminal; ele escuta em
    `http://127.0.0.1:6600` e aceita `stub-admin`/`stub-password`.
-5. Em `/Auth/Login`, conecte a aplicação ao stub e confirme `/Auth/Status`.
+5. No painel inicial, conecte-se a `127.0.0.1` pela porta `6600` usando HTTP.
+   Entre no simulador em `/Auth/Login`, confira `/Auth/Status` e, como administrador,
+   consulte `system_information.fcgi` no catálogo. Não use credenciais reais.
 6. Como administrador local em `Development`, abra `/Development/Simulator`
    para trocar cenário, perfil e massa sem reiniciar processos.
 

@@ -8,12 +8,14 @@ namespace Integracao.ControlID.PoC.ViewModels.OperationModes
     {
         public string ActiveSection { get; set; } = string.Empty;
         public string ErrorMessage { get; set; } = string.Empty;
+        public string? ReconciliationMessage { get; internal set; }
         public string ResultMessage { get; set; } = string.Empty;
         public string ResultStatusType { get; set; } = string.Empty;
         public string ResponseJson { get; set; } = string.Empty;
 
         public bool IsConnected { get; set; }
         public bool SessionValidated { get; set; }
+        public bool ConfirmOnlinePrerequisites { get; set; }
         public string SessionStatusSummary { get; set; } = "Sessão não verificada.";
         public string CurrentModeKey { get; set; } = "unknown";
         public string CurrentModeLabel { get; set; } = "Indeterminado";

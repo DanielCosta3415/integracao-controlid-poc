@@ -142,7 +142,7 @@ public sealed class SensitiveDataProtectionStore
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
             await using var update = connection.CreateCommand();
             update.Transaction = transaction;
-            update.CommandText = $"UPDATE \"{column.Table}\" SET \"{column.Column}\" = @value WHERE rowid = @rowid;";
+            update.CommandText = $"UPDATE \"{column.Table}\" SET \"{column.Column}\" = @value WHERE rowid = @rowid AND \"{column.Column}\" = @original COLLATE BINARY;";
 
             var valueParameter = update.CreateParameter();
             valueParameter.ParameterName = "@value";
@@ -152,10 +152,15 @@ public sealed class SensitiveDataProtectionStore
             rowIdParameter.ParameterName = "@rowid";
             update.Parameters.Add(rowIdParameter);
 
+            var originalParameter = update.CreateParameter();
+            originalParameter.ParameterName = "@original";
+            update.Parameters.Add(originalParameter);
+
             foreach (var row in rows)
             {
                 valueParameter.Value = _protector.Protect(row.Value, column.Purpose);
                 rowIdParameter.Value = row.RowId;
+                originalParameter.Value = row.Value;
 
                 protectedCount += await update.ExecuteNonQueryAsync(cancellationToken);
             }

@@ -21,6 +21,29 @@ Nenhum item pendente deve ser promovido apenas porque a chamada retornou HTTP
 2xx. Para ações físicas e configurações, releia o estado, observe o equipamento e
 registre a evidência.
 
+## Como reproduzir as evidências
+
+Para conhecer a PoC, siga o [percurso por perfil](../primeiros-passos/persona-guides.md).
+Para testar a integração, execute na raiz a verificação abaixo. Para homologar,
+registre modelo, firmware, licença, data e efeito observado na
+[matriz de endpoints](endpoint-validation-matrix.md).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\contract-controlid-stub.ps1 -StrictContract
+```
+
+| Perfil simulado | Resultado verificado no contrato local | Evidência física |
+| --- | --- | --- |
+| `idbox` | Quatro portas numeradas de 1 a 4 | Pendente |
+| `idblock-next` | Contagem de entrada simulada e rejeição da consulta de portas | Pendente |
+| `iduhf` | Uma porta simulada, sem prova de leitura de etiqueta | Pendente |
+| `idface-max` | Consulta de GPIO 2, sem prova de reconhecimento facial | Pendente |
+
+Consulte a data no relatório da execução. O código 501 de uma operação sem
+simulação indica limite do simulador. Não determina o suporte do equipamento.
+Para SIP, mídia e callbacks, confira separadamente a
+[topologia de rede](network-topologies.md) e os [contratos](integration-contracts.md).
+
 ## Compatibilidade funcional por linha
 
 | Linha/produto | Ação física indicada pela documentação oficial | Modos e particularidades relevantes | Cobertura da PoC | Estado atual |

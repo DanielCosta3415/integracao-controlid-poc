@@ -71,6 +71,7 @@ namespace Integracao.ControlID.PoC.Services.Callbacks
             if (!FixedTimeEquals(NormalizeSignature(signature), expectedSignature))
                 return CallbackSignatureValidationResult.Reject(StatusCodes.Status401Unauthorized, "Callback signature is invalid.");
 
+            DateTimeOffset expiresAt;
             lock (_nonceGate)
             {
                 RemoveExpiredNonces(now);
@@ -93,12 +94,28 @@ namespace Integracao.ControlID.PoC.Services.Callbacks
                         "Callback replay protection is temporarily unavailable.");
                 }
 
-                var expiresAt = now.AddSeconds(Math.Clamp(_options.NonceTtlSeconds, 60, 3600));
+                expiresAt = now.AddSeconds(Math.Clamp(_options.NonceTtlSeconds, 60, 3600));
                 _seenNonces.Add(nonce, expiresAt);
                 _nonceExpirations.Enqueue(nonce, expiresAt);
             }
 
-            return CallbackSignatureValidationResult.Allow();
+            // A chave primária do evento mantém o recibo mesmo após reiniciar o processo.
+            var digest = HMACSHA256.HashData(Encoding.UTF8.GetBytes(_options.SharedKey),
+                Encoding.UTF8.GetBytes("monitor-receipt:v1:" + nonce));
+            return CallbackSignatureValidationResult.Allow(() => ReleaseReservation(nonce, expiresAt),
+                new Guid(digest.AsSpan(0, 16)));
+        }
+
+        private void ReleaseReservation(string nonce, DateTimeOffset expiresAt)
+        {
+            lock (_nonceGate)
+            {
+                if (_seenNonces.TryGetValue(nonce, out var current) && current == expiresAt)
+                {
+                    _seenNonces.Remove(nonce);
+                    _nonceExpirations.Remove(nonce, out _, out _);
+                }
+            }
         }
 
         public string ComputeSignature(HttpRequest request, string body, string timestamp, string nonce)
@@ -180,20 +197,30 @@ namespace Integracao.ControlID.PoC.Services.Callbacks
 
     public sealed class CallbackSignatureValidationResult
     {
-        private CallbackSignatureValidationResult(bool isAllowed, int statusCode, string message)
+        private readonly Action? _releaseReservation;
+
+        private CallbackSignatureValidationResult(bool isAllowed, int statusCode, string message, Action? releaseReservation = null)
         {
             IsAllowed = isAllowed;
             StatusCode = statusCode;
             Message = message;
+            _releaseReservation = releaseReservation;
         }
 
         public bool IsAllowed { get; }
         public int StatusCode { get; }
         public string Message { get; }
 
-        public static CallbackSignatureValidationResult Allow()
+        internal void ReleaseAfterFailedPersistence() => _releaseReservation?.Invoke();
+
+        internal Guid? ReceiptId { get; private init; }
+
+        public static CallbackSignatureValidationResult Allow(Action? releaseReservation = null, Guid? receiptId = null)
         {
-            return new CallbackSignatureValidationResult(true, StatusCodes.Status200OK, string.Empty);
+            return new CallbackSignatureValidationResult(true, StatusCodes.Status200OK, string.Empty, releaseReservation)
+            {
+                ReceiptId = receiptId
+            };
         }
 
         public static CallbackSignatureValidationResult Reject(int statusCode, string message)

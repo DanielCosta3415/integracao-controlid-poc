@@ -7,6 +7,7 @@ internal static class StubManagementEndpoints
         {
             scenarios = StubScenario.Names,
             profiles = StubDeviceProfile.Names,
+            profile_matrix = StubDeviceProfile.Matrix,
             dataset_sizes = StubDatasetFactory.SupportedSizes
         }));
 
