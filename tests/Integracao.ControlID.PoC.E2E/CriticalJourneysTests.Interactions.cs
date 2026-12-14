@@ -91,6 +91,11 @@ public sealed partial class CriticalJourneysTests
         await Assertions.Expect(options.First).ToHaveAttributeAsync("href", "/OfficialApi");
         await Assertions.Expect(options.Last).ToHaveAttributeAsync("href", "/Workspace");
         var selected = page.Locator("#moduleSearchResults [aria-selected=true]");
+        await search.PressAsync("ArrowUp");
+        await Assertions.Expect(selected).ToHaveAttributeAsync("href", "/Workspace");
+        await search.PressAsync("ArrowLeft");
+        await Assertions.Expect(search).ToBeFocusedAsync();
+        await Assertions.Expect(search).ToHaveAttributeAsync("aria-activedescendant", "moduleSearchOption-1");
         await search.PressAsync("Home");
         await Assertions.Expect(selected).ToHaveAttributeAsync("href", "/OfficialApi");
         await search.PressAsync("ArrowUp");
@@ -106,6 +111,9 @@ public sealed partial class CriticalJourneysTests
         await search.PressAsync("Escape");
         await Assertions.Expect(page.Locator("#moduleSearchResults")).ToBeHiddenAsync();
         Assert.Null(await search.GetAttributeAsync("aria-activedescendant"));
+        await Assertions.Expect(search).ToBeFocusedAsync();
+        await search.PressAsync("Escape");
+        await Assertions.Expect(search).ToHaveAttributeAsync("aria-expanded", "false");
         await Assertions.Expect(search).ToBeFocusedAsync();
 
         await summary.PressAsync("Enter");
@@ -194,133 +202,6 @@ public sealed partial class CriticalJourneysTests
         await AssertAccessibilityAsync(page, "/Development/Simulator (pendente)");
         Assert.Equal(1, await page.EvaluateAsync<int>("window.scenarioSubmits"));
         Assert.Equal(1, Volatile.Read(ref requests));
-    }
-
-    private static async Task AssertLegacyControlsAsync(IPage page, Func<Task> captureAsync)
-    {
-        // Exercise the legacy markup contracts with the same scripts as the Razor page.
-        const string path = "/e2e/legacy";
-        var action = new Uri(new Uri(page.Url), "/e2e/confirm").AbsoluteUri;
-        var requests = 0;
-        await page.RouteAsync(action, route =>
-        {
-            Interlocked.Increment(ref requests);
-            return route.FulfillAsync(new() { Status = 204 });
-        });
-        await page.RouteAsync(new Uri(new Uri(page.Url), path).AbsoluteUri, route => route.FulfillAsync(new()
-        {
-            ContentType = "text/html; charset=utf-8",
-            Body = """
-                <!doctype html><html lang="pt-BR"><title>Controles E2E</title>
-                <main><h1>Controles E2E</h1>
-                  <section data-nav-group="e2e">
-                    <button data-group-toggle="e2e">Módulos</button>
-                  </section>
-                  <div class="alert alert-warning show">Aviso E2E
-                    <button data-bs-dismiss="alert" title="Fechar alerta"></button>
-                  </div>
-                  <div class="alert alert-info">Informação E2E</div>
-                  <button data-group-toggle="missing">Grupo sem painel</button>
-                  <button data-favorite-toggle data-module-key="removed">Favorito antigo</button>
-                  <button data-bs-dismiss="alert">Fechar aviso anterior</button>
-                  <form method="post" action="/e2e/upload" data-upload-progress>
-                    <button type="submit">Enviar arquivo</button>
-                  </form>
-                  <form method="post" action="/e2e/confirm" data-confirm="Confirmar teste?" data-pending-label="">
-                    <h2>Perfil</h2>
-                    <select><option>Teste</option></select>
-                    <label for="notes">Notas</label><textarea id="notes">Observação</textarea>
-                    <input type="submit" value="Confirmar">
-                  </form>
-                </main>
-                <script src="/js/site-forms.js"></script><script src="/js/site.js"></script>
-                <script src="/js/site-content.js"></script>
-                <script src="/js/site.js"></script><script src="/js/site-content.js"></script>
-                </html>
-                """
-        }));
-        await GoToExpectedPageAsync(page, path);
-        var group = page.GetByRole(AriaRole.Button, new() { Name = "Módulos" });
-        Assert.Null(await group.GetAttributeAsync("aria-label"));
-        await Assertions.Expect(group).ToHaveAttributeAsync("aria-expanded", "true");
-        await group.PressAsync("Space");
-        await Assertions.Expect(group).ToHaveAttributeAsync("aria-expanded", "false");
-        await captureAsync();
-        await GoToExpectedPageAsync(page, path);
-        await Assertions.Expect(group).ToHaveAttributeAsync("aria-expanded", "false");
-        await group.PressAsync("Enter");
-        await Assertions.Expect(group).ToHaveAttributeAsync("aria-expanded", "true");
-
-        var warning = page.GetByRole(AriaRole.Alert);
-        var info = page.GetByRole(AriaRole.Status);
-        await Assertions.Expect(warning).ToHaveAttributeAsync("aria-live", "assertive");
-        await Assertions.Expect(warning).ToHaveAttributeAsync("aria-atomic", "true");
-        await Assertions.Expect(info).ToHaveAttributeAsync("aria-live", "polite");
-        await Assertions.Expect(page.Locator("select")).ToHaveAccessibleNameAsync("Perfil");
-        await Assertions.Expect(page.Locator("#notes")).ToHaveAccessibleNameAsync("Notas");
-        Assert.Null(await page.Locator("#notes").GetAttributeAsync("aria-label"));
-        await AssertAccessibilityAsync(page, path);
-        await warning.GetByRole(AriaRole.Button, new() { Name = "Fechar alerta" }).PressAsync("Enter");
-        await Assertions.Expect(page.Locator(".alert-warning")).ToHaveCountAsync(0);
-        await Assertions.Expect(info).ToHaveTextAsync("Informação E2E");
-
-        var orphan = page.Locator("[data-group-toggle=missing]");
-        await orphan.ClickAsync();
-        Assert.Null(await orphan.GetAttributeAsync("aria-expanded"));
-        await Assertions.Expect(group).ToHaveAttributeAsync("aria-expanded", "true");
-        var favorite = page.Locator("[data-favorite-toggle]");
-        await favorite.ClickAsync();
-        Assert.Null(await favorite.GetAttributeAsync("aria-pressed"));
-        await Assertions.Expect(favorite).ToHaveTextAsync("Favorito antigo");
-        await page.GetByText("Fechar aviso anterior").ClickAsync();
-        await Assertions.Expect(info).ToBeVisibleAsync();
-
-        // Older forms can lack a status region. A completed request must still release the submitter.
-        var uploadUrl = new Uri(new Uri(page.Url), "/e2e/upload").AbsoluteUri;
-        await page.RouteAsync(uploadUrl, route => route.FulfillAsync(new() { Status = 204 }));
-        var upload = page.Locator("[data-upload-progress] button");
-        for (var attempt = 0; attempt < 2; attempt++)
-        {
-            var completed = await page.RunAndWaitForResponseAsync(() => upload.ClickAsync(), uploadUrl);
-            Assert.Equal("POST", completed.Request.Method);
-            Assert.Equal("XMLHttpRequest", await completed.Request.HeaderValueAsync("X-Requested-With"));
-            await Assertions.Expect(upload).Not.ToHaveAttributeAsync("aria-disabled", "true");
-        }
-
-        var submit = page.Locator("input[type=submit]");
-        var dialogs = new List<string>();
-        Task decision = Task.CompletedTask;
-        void OnDialog(object? sender, IDialog dialog)
-        {
-            dialogs.Add($"{dialog.Type}: {dialog.Message}");
-            decision = dialogs.Count == 2 ? dialog.AcceptAsync() : dialog.DismissAsync();
-        }
-
-        page.Dialog += OnDialog;
-        try
-        {
-            await submit.PressAsync("Enter");
-            await decision;
-            Assert.Equal("confirm: Confirmar teste?", Assert.Single(dialogs));
-            await Assertions.Expect(submit).ToBeFocusedAsync();
-            await Assertions.Expect(submit).ToBeEnabledAsync();
-            await Assertions.Expect(submit).ToHaveValueAsync("Confirmar");
-            Assert.Null(await page.Locator("form[data-confirm]").GetAttributeAsync("aria-busy"));
-            Assert.Equal(0, Volatile.Read(ref requests));
-
-            var response = await page.RunAndWaitForResponseAsync(() => submit.PressAsync("Enter"), action);
-            await decision;
-            Assert.Equal(new[] { "confirm: Confirmar teste?", "confirm: Confirmar teste?" }, dialogs);
-            Assert.Equal("POST", response.Request.Method);
-            Assert.Equal(1, Volatile.Read(ref requests));
-            await Assertions.Expect(submit).ToBeDisabledAsync();
-            await Assertions.Expect(submit).ToHaveValueAsync("Processando...");
-            await Assertions.Expect(page.Locator("form[data-confirm]")).ToHaveAttributeAsync("aria-busy", "true");
-        }
-        finally
-        {
-            page.Dialog -= OnDialog;
-        }
     }
 
     private static async Task AssertClipboardFeedbackAsync(IPage page)

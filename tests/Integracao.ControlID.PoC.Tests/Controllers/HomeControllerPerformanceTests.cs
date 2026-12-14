@@ -88,6 +88,28 @@ public class HomeControllerPerformanceTests
         Assert.Empty(database.Context.ChangeTracker.Entries<PushCommandLocal>());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Index_UnavailableDatabaseKeepsNavigationAndPriorFeedback(bool hasFeedback)
+    {
+        using var database = new SqliteTestDatabase();
+        using var controller = CreateController(database);
+        if (hasFeedback)
+        {
+            controller.TempData["StatusMessage"] = "Falha de conexão";
+            controller.TempData["StatusType"] = "danger";
+        }
+        // Closing the private in-memory connection discards only this fixture's schema.
+        database.Connection.Close();
+        var view = Assert.IsType<ViewResult>(await controller.Index());
+        var model = Assert.IsType<HomeDashboardViewModel>(view.Model);
+        Assert.NotEmpty(model.FeaturedModules);
+        Assert.Equal(hasFeedback ? "danger" : "warning", model.StatusType);
+        Assert.Contains(hasFeedback ? "Falha de conexão" : "métricas locais", model.StatusMessage);
+        Assert.Contains("dashboard-local-metrics;dur=", controller.Response.Headers["Server-Timing"].ToString());
+    }
+
     private static HomeController CreateController(SqliteTestDatabase database)
     {
         var httpContext = new DefaultHttpContext();

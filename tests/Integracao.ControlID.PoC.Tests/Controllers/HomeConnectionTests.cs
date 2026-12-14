@@ -1,0 +1,143 @@
+using System.Net;
+using Integracao.ControlID.PoC.Controllers;
+using Integracao.ControlID.PoC.Models.ControlIDApi;
+using Integracao.ControlID.PoC.Services.ControlIDApi;
+using Integracao.ControlID.PoC.Services.Navigation;
+using Integracao.ControlID.PoC.Services.Security;
+using Integracao.ControlID.PoC.Tests.TestSupport;
+using Integracao.ControlID.PoC.ViewModels.Shared;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Routing;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Integracao.ControlID.PoC.Tests.Controllers;
+
+public class HomeConnectionTests
+{
+    private const string Previous = "http://previous.invalid";
+    private readonly RecordingHttpMessageHandler _handler = new();
+    private readonly ConnectionPanelViewModel _panel = new()
+    {
+        Host = "device.local",
+        Scheme = "http",
+        Port = 80,
+        ReturnUrl = "/Workspace"
+    };
+
+    private HomeController Create(IControlIdSystemClient? client = null)
+    {
+        var context = new DefaultHttpContext();
+        context.Features.Set<ISessionFeature>(new TestSessionFeature());
+        context.Session.SetString("ControlID_DeviceAddress", Previous);
+        var api = OfficialApiTestFactory.Create(context, _handler);
+        var navigation = new NavigationCatalogService();
+        var controller = new HomeController(NullLogger<HomeController>.Instance, api,
+            client ?? new ControlIdSystemClient(api), new OfficialApiCatalogService(), null!, null!,
+            navigation, new PageShellService(navigation, new ControlIdInputSanitizer()))
+        {
+            ControllerContext = new ControllerContext { HttpContext = context, RouteData = new RouteData() },
+            TempData = new TempDataDictionary(context, new DictionaryTempDataProvider())
+        };
+        controller.Url = new UrlHelper(controller.ControllerContext);
+        return controller;
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Invalid_connection_rejects_external_return_and_never_sends(bool probe, bool invalidModel)
+    {
+        using var controller = Create();
+        _panel.ReturnUrl = "//external.invalid";
+        if (invalidModel)
+            controller.ModelState.AddModelError("Host", "Host inválido");
+        else
+            _panel.Host = " ";
+
+        var result = probe ? await controller.TestDeviceConnectivity(_panel) : await controller.ConnectToDevice(_panel);
+        Assert.Equal("Index", Assert.IsType<RedirectToActionResult>(result).ActionName);
+        Assert.Equal("danger", controller.TempData["StatusType"]);
+        Assert.False(string.IsNullOrWhiteSpace(controller.TempData["StatusMessage"] as string));
+        Assert.Empty(_handler.Requests);
+        Assert.Equal(Previous, controller.HttpContext.Session.GetString("ControlID_DeviceAddress"));
+    }
+
+    [Theory]
+    [InlineData(true, HttpStatusCode.OK, "success")]
+    [InlineData(true, HttpStatusCode.BadRequest, "warning")]
+    [InlineData(false, HttpStatusCode.BadRequest, "danger")]
+    [InlineData(false, HttpStatusCode.OK, "warning")]
+    public async Task Probe_or_unidentified_device_never_switches_destination(bool probe, HttpStatusCode status, string tone)
+    {
+        using var controller = Create();
+        _handler.EnqueueJson(probe ? """{"serial":"123"}""" : "{}", status);
+        var result = probe ? await controller.TestDeviceConnectivity(_panel) : await controller.ConnectToDevice(_panel);
+        Assert.Equal(_panel.ReturnUrl, Assert.IsType<RedirectResult>(result).Url);
+        Assert.Single(_handler.Requests);
+        Assert.Equal(tone, controller.TempData["StatusType"]);
+        Assert.Equal(Previous, controller.HttpContext.Session.GetString("ControlID_DeviceAddress"));
+    }
+
+    [Theory]
+    [InlineData("""{"serial":0,"device_serial":" ","sn":"19001","firmware_version":"v1"}""", "iDFace", "19001", "v1", "physical-unverified")]
+    [InlineData("""{"name":"Local Stub"}""", "Local Stub", "", "", "simulated")]
+    [InlineData("""{"device_name":"Teste","serial":"120","version":"v2"}""", "Teste", "120", "v2", "physical-unverified")]
+    public async Task Connection_resolves_aliases_and_marks_origin_without_certifying_hardware(
+        string json, string name, string serial, string firmware, string origin)
+    {
+        using var controller = Create();
+        _handler.EnqueueJson(json);
+        await controller.ConnectToDevice(_panel);
+        var session = controller.HttpContext.Session;
+        Assert.Equal("success", controller.TempData["StatusType"]);
+        Assert.Equal(name, session.GetString("ControlID_DeviceName"));
+        Assert.Equal(serial, session.GetString("ControlID_DeviceSerial"));
+        Assert.Equal(firmware, session.GetString("ControlID_DeviceFirmware"));
+        Assert.Equal(origin, session.GetString("ControlID_ConnectionOrigin"));
+        Assert.Equal("device.local", new Uri(session.GetString("ControlID_DeviceAddress")!).Host);
+    }
+
+    [Theory]
+    [InlineData("network", "Falha de rede")]
+    [InlineData("timeout", "Tempo de resposta")]
+    [InlineData("other", "Erro ao conectar")]
+    public async Task Client_failure_preserves_destination_and_omits_internal_diagnostics(string failure, string message)
+    {
+        Exception error = failure switch
+        {
+            "network" => new HttpRequestException("internal-detail"),
+            "timeout" => new TaskCanceledException("internal-detail"),
+            _ => new FormatException("internal-detail")
+        };
+        using var controller = Create(new FailedClient(error));
+        await controller.ConnectToDevice(_panel);
+        Assert.Equal("danger", controller.TempData["StatusType"]);
+        var feedback = Assert.IsType<string>(controller.TempData["StatusMessage"]);
+        Assert.Contains(message, feedback);
+        Assert.DoesNotContain("internal-detail", feedback);
+        Assert.Equal(Previous, controller.HttpContext.Session.GetString("ControlID_DeviceAddress"));
+    }
+
+    private sealed class FailedClient(Exception error) : IControlIdSystemClient
+    {
+        public Task<(OfficialApiInvocationResult Result, OfficialApiJsonPayload? Document)> GetInformationAsync(
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<(OfficialApiInvocationResult Result, OfficialApiJsonPayload? Document)> GetInformationDirectAsync(
+            string deviceAddress, CancellationToken cancellationToken = default) => throw error;
+    }
+
+    [Theory]
+    [InlineData(" ", "Equipamento desconhecido")]
+    [InlineData("1234", "iDAccess")]
+    [InlineData("2042", "iDBlock")]
+    [InlineData("X", "Modelo não identificado")]
+    public void Serial_hint_uses_only_known_prefixes(string serial, string expected) =>
+        Assert.Equal(expected, DeviceModelMapper.GetDeviceNameBySerial(serial));
+}
