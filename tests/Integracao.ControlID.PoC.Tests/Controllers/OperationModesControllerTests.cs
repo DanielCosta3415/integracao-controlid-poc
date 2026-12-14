@@ -155,6 +155,98 @@ public class OperationModesControllerTests
         Assert.Equal(42L, model.ExistingDeviceId);
     }
 
+    [Theory]
+    [InlineData("standalone", "0", "1")]
+    [InlineData("pro", "1", "1")]
+    [InlineData("enterprise", "1", "0")]
+    public async Task ApplyProfile_WritesOnceAndDisplaysReadback(string profile, string online, string local)
+    {
+        using var db = new SqliteTestDatabase();
+        var config = JsonSerializer.Serialize(new
+        {
+            general = new { online, local_identification = local },
+            online_client = new { server_id = "42" }
+        });
+        var handler = Device(config);
+        var controller = Create(db, handler);
+        var model = Input();
+        model.ReuseExistingDevice = true;
+        model.ExistingDeviceId = 42;
+
+        var result = profile switch
+        {
+            "pro" => await controller.ApplyPro(model),
+            "enterprise" => await controller.ApplyEnterprise(model),
+            _ => await controller.ApplyStandalone(model)
+        };
+
+        Assert.Same(model, Assert.IsType<ViewResult>(result).Model);
+        Assert.Equal(new[] { "/set_configuration.fcgi" }, Operations(handler));
+        using var body = JsonDocument.Parse(handler.Requests[0].Body);
+        var general = body.RootElement.GetProperty("general");
+        Assert.Equal(online, general.GetProperty("online").GetString());
+        Assert.Equal(local, general.GetProperty("local_identification").GetString());
+        if (online == "1")
+            Assert.Equal("42", body.RootElement.GetProperty("online_client").GetProperty("server_id").ToString());
+        Assert.Equal("success", model.ResultStatusType);
+        Assert.Equal(profile, model.CurrentModeKey);
+        Assert.True(model.SessionValidated);
+        Assert.Equal("Fixture", model.DetectedProductModel);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OnlineWithoutConfirmation_OnlyReadsState(bool pro)
+    {
+        using var db = new SqliteTestDatabase();
+        var handler = Device("{}");
+        var controller = Create(db, handler);
+        var model = Input();
+        model.ConfirmOnlinePrerequisites = false;
+
+        var result = pro ? await controller.ApplyPro(model) : await controller.ApplyEnterprise(model);
+
+        Assert.Same(model, Assert.IsType<ViewResult>(result).Model);
+        Assert.Contains("Confirme", model.ErrorMessage);
+        Assert.Empty(Operations(handler));
+        Assert.Equal("unknown", model.CurrentModeKey);
+        Assert.True(model.SessionValidated);
+    }
+
+    [Theory]
+    [InlineData("""{"session_is_valid":true}""", "success", "validada", true)]
+    [InlineData("""{"session_is_valid":false}""", "warning", "inválida", false)]
+    [InlineData("{}", "warning", "não informou", false)]
+    public async Task ValidateSession_IncompleteConfigurationDoesNotImplyStandalone(
+        string session, string status, string message, bool valid)
+    {
+        using var db = new SqliteTestDatabase();
+        var handler = Device("""{"general":{"online":"0"}}""", session);
+        var model = Input();
+
+        await Create(db, handler).ValidateSession(model);
+
+        Assert.Equal(status, model.ResultStatusType);
+        Assert.Contains(message, model.ResultMessage);
+        Assert.Equal(valid, model.SessionValidated);
+        Assert.Equal("unknown", model.CurrentModeKey);
+        Assert.Empty(Operations(handler));
+    }
+
+    private static RecordingHttpMessageHandler Device(string config, string session = """{"session_is_valid":true}""") =>
+        new()
+        {
+            Respond = request => new Uri(request.Url).AbsolutePath switch
+            {
+                "/get_configuration.fcgi" => (HttpStatusCode.OK, config),
+                "/set_configuration.fcgi" => (HttpStatusCode.OK, "{}"),
+                "/session_is_valid.fcgi" => (HttpStatusCode.OK, session),
+                "/system_information.fcgi" => (HttpStatusCode.OK, """{"product_name":"Fixture"}"""),
+                _ => (HttpStatusCode.NotFound, "{}")
+            }
+        };
+
     private static string[] Operations(RecordingHttpMessageHandler handler) =>
         handler.Requests.Select(request => new Uri(request.Url).AbsolutePath)
             .Where(path => path is "/load_objects.fcgi" or "/create_objects.fcgi" or "/set_configuration.fcgi")
