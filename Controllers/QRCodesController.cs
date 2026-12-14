@@ -1,5 +1,6 @@
 using System;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Integracao.ControlID.PoC.Models.ControlIDApi;
 using Integracao.ControlID.PoC.Services.ControlIDApi;
 using Integracao.ControlID.PoC.Services.Security;
@@ -289,7 +290,7 @@ namespace Integracao.ControlID.PoC.Controllers
             return qrcodes.Select(qrCode => new QRCodeViewModel
             {
                 Id = qrCode.Id,
-                UserId = qrCode.UserId,
+                UserId = qrCode.OfficialUserId ?? qrCode.UserId,
                 Value = qrCode.Value
             }).ToList();
         }
@@ -297,7 +298,7 @@ namespace Integracao.ControlID.PoC.Controllers
         private async Task<QRCodeViewModel?> LoadSingleQRCodeAsync(long id)
         {
             var qrcodes = await LoadQRCodesAsync(id);
-            return qrcodes.FirstOrDefault();
+            return qrcodes.FirstOrDefault(code => code.Id == id);
         }
 
         private static void EnsureSuccess(OfficialApiInvocationResult result, string prefix)
@@ -324,6 +325,8 @@ namespace Integracao.ControlID.PoC.Controllers
         private sealed class QRCodeRecord
         {
             public long Id { get; set; }
+            [JsonPropertyName("user_id")]
+            public long? OfficialUserId { get; set; }
             public long UserId { get; set; }
             public string Value { get; set; } = string.Empty;
         }

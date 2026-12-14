@@ -12,9 +12,11 @@ function Get-BackupFingerprint {
     param([string]$Directory)
     $base = $Directory.TrimEnd([IO.Path]::DirectorySeparatorChar)
     $receipt = Join-Path $base "restore-verified.marker"
+    if ((Get-Item -LiteralPath $base -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "Backup fingerprint does not accept links or reparse points."
+    }
     $inventory = @(Get-ChildItem -LiteralPath $base -Force -Recurse)
-    if ((Get-Item -LiteralPath $base -Force).Attributes -band [IO.FileAttributes]::ReparsePoint -or
-        ($inventory | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint } | Select-Object -First 1)) {
+    if ($inventory | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint } | Select-Object -First 1) {
         throw "Backup fingerprint does not accept links or reparse points."
     }
     $entries = $inventory | Where-Object { -not $_.PSIsContainer -and $_.FullName -ne $receipt } | Sort-Object FullName |

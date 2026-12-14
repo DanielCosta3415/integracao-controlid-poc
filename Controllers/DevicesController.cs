@@ -255,6 +255,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
             return ExtractArray(document.RootElement, "devices")
                 .Select(MapDevice)
+                .Where(record => !id.HasValue || record.Id == id.Value)
                 .ToList();
         }
 

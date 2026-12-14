@@ -45,7 +45,27 @@ $outside = New-Item -ItemType Directory -Path (Join-Path $target.FullName "neste
 Assert-Blocked {
     Get-SqliteRetentionCandidate -Generations $generations -Expired @($outside) -OutputDirectory $OutputDirectory -RestoreSucceeded
 } "*outside output directory*"
-if (-not $WithoutJunction) {
+if ($WithoutJunction) {
+    # Exercise the rejection decision without creating a filesystem link.
+    # The child scope keeps the synthetic metadata out of every other check.
+    & {
+        function Get-ChildItem { throw "Unexpected enumeration before root validation" }
+        function Get-Item {
+            param([string]$LiteralPath, [switch]$Force)
+            if ($LiteralPath -ne $target.FullName) { throw "Unexpected metadata lookup" }
+            [pscustomobject]@{ Attributes = [IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint }
+        }
+        Assert-Blocked { Get-BackupFingerprint $target.FullName } "*reparse points*"
+    }
+    & {
+        function Get-ChildItem {
+            param([string]$LiteralPath, [switch]$Force, [switch]$Recurse)
+            if ($LiteralPath -ne $target.FullName) { throw "Unexpected inventory path" }
+            [pscustomobject]@{ Attributes = [IO.FileAttributes]::ReparsePoint }
+        }
+        Assert-Blocked { Get-BackupFingerprint $target.FullName } "*reparse points*"
+    }
+} else {
     $link = Join-Path $generations[2].FullName "nested-link"
     New-Item -ItemType Junction -Path $link -Target $target.FullName | Out-Null
     Assert-Blocked { Get-SqliteRetentionCandidate @plan -RestoreSucceeded } "*reparse points*"

@@ -5,6 +5,7 @@ using Integracao.ControlID.PoC.Helpers;
 using Integracao.ControlID.PoC.Services.ControlIDApi;
 using Integracao.ControlID.PoC.Services.Files;
 using Integracao.ControlID.PoC.ViewModels.System;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using static Integracao.ControlID.PoC.Tests.GuardianApi.DeviceScenario;
@@ -16,6 +17,176 @@ public class SystemInformationTests
     private static SystemController Create(DeviceScenario scenario) =>
         scenario.Attach(new SystemController(scenario.Api, new ControlIdSystemClient(scenario.Api),
             new UploadedFileBase64Encoder(), NullLogger<SystemController>.Instance));
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, """{"password":"digest","salt":"nonce"}""", true)]
+    [InlineData(HttpStatusCode.OK, "not-json", false)]
+    [InlineData(HttpStatusCode.OK, "[]", false)]
+    [InlineData(HttpStatusCode.BadRequest, "private-detail", false)]
+    public async Task Hash_MapsDeviceResponseOrReportsSafeError(HttpStatusCode status, string json, bool valid)
+    {
+        var scenario = new DeviceScenario();
+        var controller = Create(scenario);
+        var input = new HashPasswordViewModel { Password = Guid.NewGuid().ToString("N") };
+        scenario.Handler.EnqueueJson(json, status);
+        var model = Model<HashPasswordViewModel>(await controller.HashPassword(input));
+        var request = Assert.Single(scenario.Handler.Requests);
+        Assert.Equal("/user_hash_password.fcgi", new Uri(request.Url).AbsolutePath);
+        Assert.DoesNotContain(input.Password, request.Url);
+        using var body = JsonDocument.Parse(request.Body);
+        Assert.Equal(input.Password, body.RootElement.GetProperty("password").GetString());
+        Assert.Equal(valid, controller.ModelState.IsValid);
+        Assert.Equal(valid ? "digest" : "", model.Hash);
+        Assert.Equal(valid ? "nonce" : "", model.Salt);
+        if (!valid)
+            Assert.DoesNotContain("private-detail", Assert.Single(controller.ModelState[string.Empty]!.Errors).ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "", "success")]
+    [InlineData(HttpStatusCode.OK, "{}", "success")]
+    [InlineData(HttpStatusCode.OK, "echo", "success")]
+    [InlineData(HttpStatusCode.BadRequest, "private-detail", "danger")]
+    public async Task Credentials_OnlyOnePostWithSecretInBody(HttpStatusCode status, string json, string expected)
+    {
+        var scenario = new DeviceScenario();
+        var input = new SystemLoginCredentialsViewModel { Login = "fixture", Password = Guid.NewGuid().ToString("N") };
+        scenario.Handler.EnqueueJson(json == "echo" ? JsonSerializer.Serialize(new { password = input.Password }) : json, status);
+        var model = Model<SystemLoginCredentialsViewModel>(await Create(scenario).LoginCredentials(input));
+        var request = Assert.Single(scenario.Handler.Requests);
+        Assert.Equal("POST", request.Method);
+        Assert.Equal("/change_login.fcgi", new Uri(request.Url).AbsolutePath);
+        Assert.DoesNotContain(input.Password, request.Url);
+        using var body = JsonDocument.Parse(request.Body);
+        Assert.Equal(input.Login, body.RootElement.GetProperty("login").GetString());
+        Assert.Equal(input.Password, body.RootElement.GetProperty("password").GetString());
+        Assert.Equal(expected, model.ResultStatusType);
+        Assert.DoesNotContain("private-detail", model.ResultMessage);
+        Assert.DoesNotContain(input.Password, model.ResponseJson);
+        if (expected == "success")
+        {
+            using var response = JsonDocument.Parse(model.ResponseJson);
+            Assert.Single(response.RootElement.EnumerateObject());
+            Assert.Equal(200, response.RootElement.GetProperty("status").GetInt32());
+        }
+    }
+
+    [Fact]
+    public async Task InvalidForms_DoNotContactDevice()
+    {
+        var scenario = new DeviceScenario();
+        var controller = Create(scenario);
+        controller.ModelState.AddModelError("fixture", "invalid");
+        Assert.IsType<ViewResult>(await controller.HashPassword(new()));
+        Assert.IsType<ViewResult>(await controller.LoginCredentials(new()));
+        Assert.IsType<ViewResult>(await controller.Network(new() { ConfirmationPhrase = HighImpactOperationGuard.ConfirmNetworkChange }));
+        Assert.Empty(scenario.Handler.Requests);
+    }
+
+    [Fact]
+    public async Task Network_ReadsNestedValuesAndHostName()
+    {
+        var scenario = new DeviceScenario();
+        scenario.Handler.EnqueueJson("""
+            {"hostname":"fixture","network":{"ip":"192.0.2.2","netmask":"255.255.255.0","gateway":"192.0.2.1"}}
+            """);
+        var model = Model<SystemNetworkViewModel>(await Create(scenario).Network());
+        Assert.Equal("fixture", model.DeviceHostname);
+        Assert.Equal("192.0.2.2", model.IpAddress);
+        Assert.Equal("255.255.255.0", model.Netmask);
+        Assert.Equal("192.0.2.1", model.Gateway);
+    }
+
+    private static FormFile FileFixture(string name, byte[] content) =>
+        new(new MemoryStream(content), 0, content.Length, "fixture", name)
+        {
+            Headers = new HeaderDictionary(),
+            ContentType = "application/octet-stream"
+        };
+
+    [Theory]
+    [InlineData("fixture.conf", "config")]
+    [InlineData("fixture.ovpn", "config")]
+    [InlineData("fixture.ZIP", "zip")]
+    [InlineData("invalid.zip", null)]
+    [InlineData("invalid.txt", null)]
+    [InlineData(null, null)]
+    public async Task VpnUpload_ValidatesBeforeSendingAndPreservesBytes(string? fileName, string? fileType)
+    {
+        var scenario = new DeviceScenario();
+        byte[] bytes = fileType == "zip" ? [80, 75, 5, 6, 0] : "client\n"u8.ToArray();
+        var input = new SystemVpnViewModel { VpnFile = fileName == null ? null : FileFixture(fileName, bytes) };
+        var model = Model<SystemVpnViewModel>(await Create(scenario).UploadVpnFile(input));
+        var writes = scenario.Handler.Requests.Where(r => new Uri(r.Url).AbsolutePath == "/set_vpn_file.fcgi");
+        if (fileType == null)
+        {
+            Assert.Empty(writes);
+            Assert.Equal("danger", model.ResultStatusType);
+            return;
+        }
+        var request = Assert.Single(writes);
+        Assert.Equal("POST", request.Method);
+        Assert.Contains($"file_type={fileType}", request.Url);
+        Assert.Equal(bytes, request.BodyBytes);
+        Assert.Equal("success", model.ResultStatusType);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("fixture.pem", false)]
+    [InlineData("fixture.txt", true)]
+    [InlineData("fixture.pem", true)]
+    public async Task Certificate_RequiresMatchingExtensionAndPemEnvelope(string? name, bool envelope)
+    {
+        var scenario = new DeviceScenario();
+        var bytes = envelope ? "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----"u8.ToArray() : "fixture"u8.ToArray();
+        var input = new SystemNetworkViewModel { CertificateFile = name == null ? null : FileFixture(name, bytes) };
+        var model = Model<SystemNetworkViewModel>(await Create(scenario).UploadSslCertificate(input));
+        if (!envelope || name != "fixture.pem")
+        {
+            Assert.Empty(scenario.Handler.Requests);
+            Assert.Equal("danger", model.ResultStatusType);
+            return;
+        }
+        var request = Assert.Single(scenario.Handler.Requests);
+        Assert.Equal("/ssl_certificate_change.fcgi", new Uri(request.Url).AbsolutePath);
+        Assert.Equal(bytes, request.BodyBytes);
+        Assert.Equal("success", model.ResultStatusType);
+    }
+
+    [Theory]
+    [InlineData("application/zip", "zip")]
+    [InlineData("application/octet-stream", "bin")]
+    public async Task VpnDownload_StreamsWithMatchingExtension(string mime, string extension)
+    {
+        var scenario = new DeviceScenario();
+        using var target = new MemoryStream();
+        scenario.Context.Response.Body = target;
+        byte[] bytes = [80, 75, 3, 4, 0, 255];
+        var content = new ByteArrayContent(bytes);
+        content.Headers.ContentType = new(mime);
+        scenario.Handler.EnqueueResponse(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        Assert.IsType<EmptyResult>(await Create(scenario).DownloadVpnFile());
+        var request = Assert.Single(scenario.Handler.Requests);
+        Assert.Equal("GET", request.Method);
+        Assert.Equal("/get_vpn_file.fcgi", new Uri(request.Url).AbsolutePath);
+        Assert.Equal(bytes, target.ToArray());
+        Assert.Contains($"openvpn_example.{extension}", scenario.Context.Response.Headers.ContentDisposition.ToString());
+    }
+
+    [Fact]
+    public async Task VpnDownload_RejectionNeverStreamsErrorBody()
+    {
+        var scenario = new DeviceScenario();
+        using var target = new MemoryStream();
+        scenario.Context.Response.Body = target;
+        scenario.Handler.EnqueueJson("private-detail", HttpStatusCode.BadRequest);
+        var controller = Create(scenario);
+        Assert.Equal("Vpn", Assert.IsType<RedirectToActionResult>(await controller.DownloadVpnFile()).ActionName);
+        Assert.Equal("danger", controller.TempData["StatusType"]);
+        Assert.DoesNotContain("private-detail", Assert.IsType<string>(controller.TempData["StatusMessage"]));
+        Assert.Equal(0, target.Length);
+    }
 
     [Theory]
     [InlineData("true", "Online")]

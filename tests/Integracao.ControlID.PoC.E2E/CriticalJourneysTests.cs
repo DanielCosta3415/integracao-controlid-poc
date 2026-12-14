@@ -122,7 +122,10 @@ public sealed class CriticalJourneysTests
         await Assertions.Expect(page.Locator("main .table-responsive .table-responsive")).ToHaveCountAsync(0);
         await CaptureAsync();
         await page.SetViewportSizeAsync(1440, 900);
+        // A malformed preference must not prevent a new favorite from surviving navigation.
+        await page.EvaluateAsync("() => localStorage.setItem('controlid-ui-favorites', '{')");
         await GoToExpectedPageAsync(page, "/");
+        await Assertions.Expect(page.Locator("#favoriteModules a")).ToHaveCountAsync(0);
         var search = page.Locator("#moduleSearchInput");
         await search.FillAsync("zzzinexistente");
         await Assertions.Expect(page.Locator("#moduleSearchResults .command-empty")).ToBeVisibleAsync();
@@ -130,6 +133,12 @@ public sealed class CriticalJourneysTests
         await Assertions.Expect(page.Locator("#moduleSearchResults [role=option]")).ToHaveAttributeAsync("aria-disabled", "true");
         Assert.Null(await search.GetAttributeAsync("aria-activedescendant"));
         await Assertions.Expect(page.Locator("#moduleSearchStatus")).ToHaveTextAsync("Nenhum módulo encontrado para a busca informada.");
+        var homeUrl = page.Url;
+        await search.PressAsync("Enter");
+        await Assertions.Expect(page).ToHaveURLAsync(homeUrl);
+        await Assertions.Expect(search).ToBeFocusedAsync();
+        await Assertions.Expect(search).ToHaveValueAsync("zzzinexistente");
+        await Assertions.Expect(search).ToHaveAttributeAsync("aria-expanded", "true");
         await search.FillAsync("grupos");
         await search.PressAsync("ArrowDown");
         await Assertions.Expect(search).ToHaveAttributeAsync("aria-activedescendant", "moduleSearchOption-0");
@@ -142,6 +151,10 @@ public sealed class CriticalJourneysTests
         await Assertions.Expect(search).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator("#moduleSearchStatus")).ToHaveTextAsync("Busca fechada.");
         await AssertNavigationAndFavoritesAsync(page, CaptureAsync);
+        await CaptureAsync();
+        await AssertBatchSelectionAsync(page);
+        await CaptureAsync();
+        await AssertPendingScenarioAsync(page);
         await CaptureAsync();
         await GoToExpectedPageAsync(page, "/Media/AdMode");
         await Assertions.Expect(page.Locator("#favoriteModules .collection-list__empty")).ToHaveCountAsync(1);
@@ -209,6 +222,11 @@ public sealed class CriticalJourneysTests
         await Assertions.Expect(search).ToHaveAttributeAsync("aria-activedescendant", "moduleSearchOption-1");
         await search.PressAsync("ArrowDown");
         await Assertions.Expect(selected).ToHaveAttributeAsync("href", "/OfficialApi");
+        await options.Last.HoverAsync();
+        await Assertions.Expect(selected).ToHaveAttributeAsync("href", "/Workspace");
+        await Assertions.Expect(options.First).ToHaveAttributeAsync("aria-selected", "false");
+        await Assertions.Expect(search).ToHaveAttributeAsync("aria-activedescendant", "moduleSearchOption-1");
+        await Assertions.Expect(search).ToBeFocusedAsync();
         await search.PressAsync("Escape");
         await Assertions.Expect(page.Locator("#moduleSearchResults")).ToBeHiddenAsync();
         Assert.Null(await search.GetAttributeAsync("aria-activedescendant"));
@@ -219,6 +237,64 @@ public sealed class CriticalJourneysTests
         await favorite.PressAsync("Space");
         await Assertions.Expect(favorite).ToHaveAttributeAsync("aria-pressed", "false");
         await Assertions.Expect(pinned).ToHaveCountAsync(0);
+    }
+
+    private static async Task AssertBatchSelectionAsync(IPage page)
+    {
+        await GoToExpectedPageAsync(page, "/AdvancedOfficial/FacialEnroll");
+        var files = page.Locator("input[name='BatchFiles']");
+        var batch = Enumerable.Range(1, 21).Select(index => new FilePayload
+        {
+            Name = $"fixture-{index}.png",
+            MimeType = "image/png",
+            Buffer = [0]
+        }).ToArray();
+
+        await files.SetInputFilesAsync(batch);
+        await Assertions.Expect(files).ToHaveJSPropertyAsync("validationMessage", "Selecione no máximo 20 arquivos.");
+        Assert.False(await files.EvaluateAsync<bool>("el => el.checkValidity()"));
+
+        // Generate 20 MiB + 1 byte in Chromium, keeping each file within its individual limit.
+        var oversizedBatchIsValid = await files.EvaluateAsync<bool>("""
+            input => {
+              const selection = new DataTransfer();
+              const chunk = new Blob([new Uint8Array(5 * 1024 * 1024)], { type: "image/png" });
+              for (let i = 0; i < 4; i++) {
+                selection.items.add(new File([chunk], `part-${i}.png`, { type: chunk.type }));
+              }
+              selection.items.add(new File(["x"], "extra.png", { type: chunk.type }));
+              input.files = selection.files;
+              input.dispatchEvent(new Event("change", { bubbles: true }));
+              return input.checkValidity();
+            }
+            """);
+        Assert.False(oversizedBatchIsValid);
+        await Assertions.Expect(files).ToHaveJSPropertyAsync("validationMessage", "O conjunto selecionado excede 20 MB.");
+
+        await files.SetInputFilesAsync(batch[..20]);
+        await Assertions.Expect(files).ToHaveJSPropertyAsync("validationMessage", "");
+        Assert.True(await files.EvaluateAsync<bool>("el => el.files.length === 20 && el.checkValidity()"));
+    }
+
+    private static async Task AssertPendingScenarioAsync(IPage page)
+    {
+        await GoToExpectedPageAsync(page, "/Development/Simulator");
+        var form = page.Locator("form[action$='/Development/ApplyScenario']");
+        var submit = form.Locator("button[type=submit]");
+        var reset = page.Locator("form[action$='/Development/ResetSimulator'] button[type=submit]");
+        await Assertions.Expect(submit).ToBeEnabledAsync();
+        // Keep the submitting document in place without changing the stub's scenario.
+        await form.Locator("[name=Endpoint]").FillAsync("/system_information.fcgi");
+        Assert.True(await form.EvaluateAsync<bool>("form => form.checkValidity()"));
+        var action = await form.EvaluateAsync<string>("form => form.action");
+        Assert.Equal("/Development/ApplyScenario", new Uri(action).AbsolutePath);
+        await page.RouteAsync(action, route => route.FulfillAsync(new() { Status = 204 }), new() { Times = 1 });
+        var request = await page.RunAndWaitForRequestAsync(() => submit.ClickAsync(), action);
+        Assert.Equal("POST", request.Method);
+        await Assertions.Expect(form).ToHaveAttributeAsync("aria-busy", "true");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await Assertions.Expect(submit).ToHaveAccessibleNameAsync("Aplicando cenário...");
+        await Assertions.Expect(reset).ToBeEnabledAsync();
     }
 
     private static async Task AssertClipboardFeedbackAsync(IPage page)
@@ -395,6 +471,16 @@ public sealed class CriticalJourneysTests
         {
             await overdue.AbortAsync("aborted");
         }
+
+        // A success marker is not trustworthy outside an HTML response.
+        await page.RouteAsync(uploadUrl, route => route.FulfillAsync(new()
+        {
+            Status = 200,
+            ContentType = "text/plain",
+            Body = "<div id='adModeFeedback' data-upload-response data-outcome='success'><div class='alert'>Recebido</div></div>"
+        }), new() { Times = 1 });
+        await submit.ClickAsync();
+        await AssertFinishedAsync("Resposta inesperada");
 
         foreach (var (code, body, message) in new[]
         {

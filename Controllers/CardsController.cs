@@ -267,6 +267,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
             return ExtractArray(document.RootElement, "cards")
                 .Select(MapCard)
+                .Where(record => !id.HasValue || record.Id == id.Value)
                 .ToList();
         }
 

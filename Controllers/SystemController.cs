@@ -241,6 +241,7 @@ namespace Integracao.ControlID.PoC.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> LoginCredentials(SystemLoginCredentialsViewModel model)
         {
+            model.ResponseJson = string.Empty;
             if (!ModelState.IsValid)
                 return View(model);
 
@@ -263,9 +264,8 @@ namespace Integracao.ControlID.PoC.Controllers
 
                 model.ResultMessage = "Credenciais de login do equipamento alteradas com sucesso.";
                 model.ResultStatusType = "success";
-                model.ResponseJson = string.IsNullOrWhiteSpace(result.ResponseBody)
-                    ? "Operação concluída sem corpo de resposta."
-                    : result.ResponseBody;
+                // A device can echo submitted credentials even on success.
+                model.ResponseJson = JsonSerializer.Serialize(new { status = result.StatusCode });
             }
             catch (Exception ex)
             {

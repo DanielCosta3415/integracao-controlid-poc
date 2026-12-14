@@ -142,7 +142,7 @@ O último comando é um diagnóstico local separado: leia o XML Cobertura indica
 
 ### Retenção do SQLite e isolamento de testes
 
-No Windows, execute `pwsh -NoProfile -File tools/test-powershell-coverage.ps1` em uma cópia local sem pontos de nova análise. A CI também executa essa medição. O script usa dados sintéticos e pontos de interrupção em inícios de instruções de `tools/sqlite-retention.ps1`. O percentual mede pontos atingidos, não ramificações, nem todos os scripts. A medição não cria junções NTFS. A execução padrão de `python tests/scripts/test_sqlite_backup.py` mantém esse cenário separado.
+No Windows, execute `pwsh -NoProfile -File tools/test-powershell-coverage.ps1` em uma cópia local sem pontos de nova análise. A CI também executa essa medição. O script usa dados sintéticos e pontos de interrupção em inícios de instruções de `tools/sqlite-retention.ps1`. O percentual mede pontos atingidos, não ramificações, nem todos os scripts. Para testar a recusa da raiz antes da enumeração e de um item interno durante a inspeção, a medição simula o atributo de ponto de nova análise sem criar uma junção NTFS. A execução padrão de `python tests/scripts/test_sqlite_backup.py` testa separadamente uma junção real dentro de uma geração sintética.
 
 Se a etapa de cobertura do .NET falhar, examine primeiro o resultado do xUnit. A CI interrompe a etapa antes de comparar os pisos quando o processo de testes falha. Os testes de métricas operacionais usam uma coleção não paralela porque consultam e reinicializam o registro global compartilhado com os servidores MVC em memória. O restante da suíte continua paralelo.
 

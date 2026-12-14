@@ -117,7 +117,7 @@ try {
         }
         points = $points
         limitations = @(
-            'No NTFS junction created. The separate standard fixture includes that case.'
+            'Synthetic root and nested reparse flags. No NTFS junction created. The separate standard fixture tests a nested junction.'
             'Not branch or full repository coverage. Several statements can share a line.'
             'Debugger binding depends on sequence points. Unbound probes count as misses.'
             'Includes fixture setup calls to the helper. Synthetic files remain under fixture/.'

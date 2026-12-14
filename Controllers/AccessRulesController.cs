@@ -302,7 +302,7 @@ namespace Integracao.ControlID.PoC.Controllers
         private async Task<AccessRuleViewModel?> LoadSingleRuleAsync(long id)
         {
             var rules = await LoadRulesAsync(id);
-            return rules.FirstOrDefault();
+            return rules.FirstOrDefault(rule => rule.Id == id);
         }
 
         private static void EnsureSuccess(OfficialApiInvocationResult result, string errorPrefix)

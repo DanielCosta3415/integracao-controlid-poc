@@ -104,6 +104,7 @@ public class BiometricTemplatesControllerTests
 
     [Theory]
     [InlineData(HttpStatusCode.OK, """{"templates":[]}""")]
+    [InlineData(HttpStatusCode.OK, """{"templates":[{"id":43,"user_id":7}]}""")]
     [InlineData(HttpStatusCode.Forbidden, Rejection)]
     public async Task MissingOrRejectedTemplate_ReturnsNotFoundWithoutMutation(HttpStatusCode status, string response)
     {

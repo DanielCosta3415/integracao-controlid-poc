@@ -261,6 +261,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
             return ExtractArray(document.RootElement, "templates")
                 .Select(MapTemplate)
+                .Where(record => !id.HasValue || record.Id == id.Value)
                 .ToList();
         }
 
