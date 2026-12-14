@@ -646,6 +646,8 @@ function Invoke-EdgeCases {
 }
 
 function Invoke-CallbackRoutes {
+    # O dispositivo não compartilha cookies nem cabeçalhos com os formulários MVC.
+    $deviceSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
     $callbackPayloads = @(
         @{ Method = "POST"; Path = "/new_user_identified.fcgi"; Body = @{ user_id = 1; user_name = "Ada" }; ContentType = "application/x-www-form-urlencoded" },
         @{ Method = "POST"; Path = "/new_card.fcgi"; Body = @{ card = "1234567890"; user_id = 1 }; ContentType = "application/x-www-form-urlencoded" },
@@ -676,7 +678,7 @@ function Invoke-CallbackRoutes {
         $uri = [Uri]::new([Uri]$AppUrl, $callback.Path).AbsoluteUri
         try {
             if ($callback.Method -eq "GET") {
-                Invoke-RestMethod -Uri $uri -WebSession $webSession -Method Get | Out-Null
+                Invoke-RestMethod -Uri $uri -WebSession $deviceSession -Method Get | Out-Null
                 Add-Result "Callbacks" $callback.Path "PASS" "GET 200"
             }
             else {
@@ -685,7 +687,7 @@ function Invoke-CallbackRoutes {
                     $body = $body | ConvertTo-Json -Depth 5
                 }
 
-                Invoke-RestMethod -Uri $uri -WebSession $webSession -Method Post -Body $body -ContentType $callback.ContentType | Out-Null
+                Invoke-RestMethod -Uri $uri -WebSession $deviceSession -Method Post -Body $body -ContentType $callback.ContentType | Out-Null
                 Add-Result "Callbacks" $callback.Path "PASS" "POST 200"
             }
         }

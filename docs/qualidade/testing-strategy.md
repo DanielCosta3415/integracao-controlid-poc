@@ -145,6 +145,8 @@ dotnet test .\tests\Integracao.ControlID.PoC.Tests\Integracao.ControlID.PoC.Test
 
 ## Como interpretar as omissões do teste integrado
 
+Para reproduzir a execução do GitHub Actions no Windows, use `pwsh -NoProfile -File tools/smoke-localhost.ps1`. O gate local também exercita o roteiro pelo Windows PowerShell. O equipamento simulado envia callbacks em uma sessão HTTP separada da sessão MVC. Não reutilize cookies ou cabeçalhos do operador nos callbacks: no PowerShell 7, compartilhar a sessão causou HTTP 400 nos três formulários da fase de casos extremos.
+
 Uma entrada `SKIP` descreve uma ação não executada naquela etapa. Não a conte como aprovação nem como funcionalidade necessariamente ausente. Na referência com 442 verificações, as 78 omissões se dividem em:
 
 | Entradas | Motivo | Verificação complementar |
