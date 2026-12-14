@@ -49,7 +49,8 @@ public class AccessibilityAndResponsiveContractTests
 
         Assert.Contains("if (\"labels\" in element && element.labels?.length)", script);
         Assert.Contains("return;", script);
-        Assert.Contains("if (normalizeUiText(element.textContent || \"\"))", script);
+        Assert.Contains("const namedByContent = element instanceof HTMLButtonElement || element instanceof HTMLAnchorElement;", script);
+        Assert.Contains("if (namedByContent && normalizeUiText(element.textContent || \"\"))", script);
         Assert.Contains("let label = normalizeUiText(element.getAttribute(\"title\") || element.getAttribute(\"placeholder\") || \"\");", script);
     }
 

@@ -234,6 +234,160 @@ public class OperationModesControllerTests
         Assert.Empty(Operations(handler));
     }
 
+    [Theory]
+    [InlineData("standalone")]
+    [InlineData("pro")]
+    [InlineData("enterprise")]
+    [InlineData("license-pro")]
+    [InlineData("license-enterprise")]
+    [InlineData("session")]
+    public async Task DisconnectedActions_DoNotContactDevice(string action)
+    {
+        using var db = new SqliteTestDatabase();
+        var handler = Device("{}");
+        var controller = Create(db, handler);
+        controller.HttpContext.Session.Clear();
+        var model = Input();
+        var result = action switch
+        {
+            "standalone" => await controller.ApplyStandalone(model),
+            "pro" => await controller.ApplyPro(model),
+            "enterprise" => await controller.ApplyEnterprise(model),
+            "license-pro" => await controller.UpgradeProLicense(model),
+            "license-enterprise" => await controller.UpgradeEnterpriseLicense(model),
+            _ => await controller.ValidateSession(model)
+        };
+        Assert.Same(model, Assert.IsType<ViewResult>(result).Model);
+        Assert.False(model.IsConnected);
+        Assert.False(model.SessionValidated);
+        Assert.Equal("unknown", model.CurrentModeKey);
+        Assert.Contains("conectar", model.ErrorMessage);
+        Assert.Empty(model.RecentSignals);
+        Assert.Empty(handler.Requests);
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, null)]
+    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, HttpStatusCode.OK)]
+    [InlineData(true, HttpStatusCode.BadRequest)]
+    [InlineData(false, HttpStatusCode.BadRequest)]
+    public async Task License_RequiresSelectedValueAndNeverRetries(bool pro, HttpStatusCode? status)
+    {
+        using var db = new SqliteTestDatabase();
+        var handler = Device("{}");
+        var read = handler.Respond!;
+        var path = pro ? "/upgrade_ten_thousand_face_templates.fcgi" : "/idflex_upgrade_enterprise.fcgi";
+        handler.Respond = request => new Uri(request.Url).AbsolutePath == path
+            ? (status ?? HttpStatusCode.BadRequest, status == HttpStatusCode.OK ? "{}" : "internal-detail")
+            : read(request);
+        var model = Input();
+        var selected = status.HasValue ? Guid.NewGuid().ToString("N") : " ";
+        model.ProLicensePassword = pro ? selected : Guid.NewGuid().ToString("N");
+        model.EnterpriseLicensePassword = pro ? Guid.NewGuid().ToString("N") : selected;
+        var controller = Create(db, handler);
+        var result = pro ? await controller.UpgradeProLicense(model) : await controller.UpgradeEnterpriseLicense(model);
+        Assert.Same(model, Assert.IsType<ViewResult>(result).Model);
+        Assert.Equal("licenses", model.ActiveSection);
+        var upgrades = handler.Requests.Where(r => new Uri(r.Url).AbsolutePath.Contains("upgrade", StringComparison.Ordinal));
+        if (!status.HasValue)
+        {
+            Assert.Empty(upgrades);
+            Assert.Contains("Informe", model.ErrorMessage);
+            return;
+        }
+        var request = Assert.Single(upgrades);
+        Assert.Equal(path, new Uri(request.Url).AbsolutePath);
+        Assert.Equal("POST", request.Method);
+        using var body = JsonDocument.Parse(request.Body);
+        Assert.Single(body.RootElement.EnumerateObject());
+        Assert.Equal(selected, body.RootElement.GetProperty("password").GetString());
+        Assert.DoesNotContain(selected, request.Url);
+        Assert.DoesNotContain("internal-detail", model.ErrorMessage ?? "");
+        Assert.Equal(status == HttpStatusCode.OK, model.ResultStatusType == "success");
+        if (status != HttpStatusCode.OK)
+            Assert.False(string.IsNullOrWhiteSpace(model.ErrorMessage));
+    }
+
+    [Theory]
+    [InlineData(true, 0L, "test", "https://app.invalid")]
+    [InlineData(true, null, "test", "https://app.invalid")]
+    [InlineData(false, null, " ", "https://app.invalid")]
+    [InlineData(false, null, "test", " ")]
+    public async Task InvalidServer_DoesNotCreateOrConfigure(bool reuse, long? id, string name, string url)
+    {
+        using var db = new SqliteTestDatabase();
+        var handler = Device("{}");
+        var model = Input();
+        model.ReuseExistingDevice = reuse;
+        model.ExistingDeviceId = id;
+        model.ServerName = name;
+        model.ServerUrl = url;
+        await Create(db, handler).ApplyPro(model);
+        Assert.False(string.IsNullOrWhiteSpace(model.ErrorMessage));
+        Assert.Empty(Operations(handler));
+    }
+
+    [Theory]
+    [InlineData("standalone")]
+    [InlineData("pro")]
+    [InlineData("enterprise")]
+    public async Task RejectedConfiguration_NoRetryAndNoFalseSuccess(string profile)
+    {
+        using var db = new SqliteTestDatabase();
+        var handler = Device("{}");
+        var read = handler.Respond!;
+        handler.Respond = request => new Uri(request.Url).AbsolutePath == "/set_configuration.fcgi"
+            ? (HttpStatusCode.BadRequest, "internal-detail") : read(request);
+        var model = Input();
+        model.ReuseExistingDevice = true;
+        model.ExistingDeviceId = 42;
+        var controller = Create(db, handler);
+        var result = profile switch
+        {
+            "pro" => await controller.ApplyPro(model),
+            "enterprise" => await controller.ApplyEnterprise(model),
+            _ => await controller.ApplyStandalone(model)
+        };
+        Assert.Same(model, Assert.IsType<ViewResult>(result).Model);
+        Assert.Equal(new[] { "/set_configuration.fcgi" }, Operations(handler));
+        Assert.False(string.IsNullOrWhiteSpace(model.ErrorMessage));
+        Assert.DoesNotContain("internal-detail", model.ErrorMessage);
+        Assert.NotEqual("success", model.ResultStatusType);
+    }
+
+    [Fact]
+    public async Task Index_ReportsLatestPerCallbackAndSixNewestRelevantSignals()
+    {
+        using var db = new SqliteTestDatabase();
+        string[] paths = ["/new_card.fcgi", "/new_card.fcgi", "/device_is_alive.fcgi",
+            "/new_biometric_image.fcgi", "/new_user_identified.fcgi", "/NEW_CARD.FCGI",
+            "/api/notifications/operation_mode", "/unrelated"];
+        for (var index = 0; index < paths.Length; index++)
+        {
+            db.Context.MonitorEvents.Add(new()
+            {
+                EventId = Guid.NewGuid(),
+                EventType = "POST " + paths[index],
+                ReceivedAt = DateTime.UnixEpoch.AddMinutes(index),
+                DeviceId = index == 6 ? "" : "fixture"
+            });
+        }
+        await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var result = await Create(db, Device("{}")).Index();
+        var model = Assert.IsType<OperationModesViewModel>(Assert.IsType<ViewResult>(result).Model);
+        Assert.Equal(5, model.Readiness.Count);
+        Assert.All(model.Readiness, item => Assert.Equal("success", item.Tone));
+        var card = Assert.Single(model.Readiness, item => item.Path.EndsWith("/new_card.fcgi", StringComparison.Ordinal));
+        Assert.Equal(DateTime.UnixEpoch.AddMinutes(5), card.LastReceivedAt);
+        Assert.Equal(new[] { "Monitor de modo", "Cartão online", "Usuário identificado (Pro)", "Imagem biométrica", "Keep-alive", "Cartão online" },
+            model.RecentSignals.Select(item => item.Label));
+        Assert.Equal("danger", model.RecentSignals[0].Tone);
+        Assert.Contains("sem identificação", model.RecentSignals[0].Description);
+        Assert.Contains("fixture", model.RecentSignals[1].Description);
+    }
+
     private static RecordingHttpMessageHandler Device(string config, string session = """{"session_is_valid":true}""") =>
         new()
         {

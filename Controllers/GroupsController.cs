@@ -281,7 +281,7 @@ namespace Integracao.ControlID.PoC.Controllers
         private async Task<GroupViewModel?> LoadSingleGroupAsync(long id)
         {
             var groups = await LoadGroupsAsync(id);
-            return groups.FirstOrDefault();
+            return groups.FirstOrDefault(group => group.Id == id);
         }
 
         private static void EnsureSuccess(OfficialApiInvocationResult result, string prefix)

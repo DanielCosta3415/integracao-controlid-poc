@@ -99,6 +99,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 return [];
 
             return ExtractArray(document.RootElement, "access_logs")
+                .Where(row => !id.HasValue || ReadInt64(row, "id") == id.Value)
                 .Select(MapAccessLog)
                 .ToList();
         }
@@ -109,7 +110,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
             return new AccessLogViewModel
             {
-                Id = GetInt64(element, "id"),
+                Id = ReadInt64(element, "id") ?? 0,
                 Event = GetInt32(element, "event"),
                 DeviceId = GetNullableInt64(element, "device_id", "deviceId"),
                 UserId = GetNullableInt64(element, "user_id", "userId"),
@@ -133,7 +134,7 @@ namespace Integracao.ControlID.PoC.Controllers
             return SecurityTextHelper.BuildApiFailureMessage(result, prefix);
         }
 
-        private static long GetInt64(JsonElement element, params string[] propertyNames)
+        private static long? ReadInt64(JsonElement element, params string[] propertyNames)
         {
             foreach (var propertyName in propertyNames)
             {
@@ -147,12 +148,12 @@ namespace Integracao.ControlID.PoC.Controllers
                 }
             }
 
-            return 0;
+            return null;
         }
 
         private static long? GetNullableInt64(JsonElement element, params string[] propertyNames)
         {
-            var value = GetInt64(element, propertyNames);
+            var value = ReadInt64(element, propertyNames);
             return value == 0 ? null : value;
         }
 

@@ -86,6 +86,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 return [];
 
             return ExtractArray(document.RootElement, "change_logs")
+                .Where(row => !id.HasValue || GetNullableInt64(row, "id") == id.Value)
                 .Select(MapChangeLog)
                 .ToList();
         }

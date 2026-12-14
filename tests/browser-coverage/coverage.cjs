@@ -22,6 +22,9 @@ if (process.argv[2] === "prepare") {
   }
   write("baseline.json", map);
 } else if (process.argv[2] === "report") {
+  const razor = createCoverageMap(read("baseline.json"));
+  for (const snapshot of read("razor-snapshots.json")) razor.merge(snapshot);
+  write("razor-summary.json", razor.getCoverageSummary().toJSON());
   const map = createCoverageMap(read("baseline.json"));
   for (const snapshot of read("snapshots.json")) {
     for (const key of Object.keys(snapshot)) {

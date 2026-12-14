@@ -138,6 +138,8 @@ dotnet test tests/Integracao.ControlID.PoC.Tests --no-build --collect "XPlat Cod
 
 Na CI, o Chromium repete a jornada com os scripts próprios de `wwwroot/js` instrumentados pelo Istanbul. A aplicação publicada não muda. A coleta parte de todos os arquivos JavaScript dessa pasta com contadores zerados. Uma falha na jornada ou um arquivo sem linhas executadas interrompe a verificação. O resumo indica linhas e alternativas de decisão não exercitadas. A captura ocorre em pontos explícitos da jornada; eventos entre capturas que navegam para outra página podem não ser contabilizados. As respostas de envio de vídeo são simuladas no navegador.
 
+O arquivo `razor-summary.json` registra a cobertura do JavaScript nas páginas Razor antes dos cenários isolados. O arquivo `summary.json` inclui também controles legados em uma página sintética. Nenhum desses relatórios mede a cobertura do C# nem comprova o funcionamento com equipamento físico.
+
 O último comando é um diagnóstico local separado: leia o XML Cobertura indicado pelo teste, por pacote. Inclui a aplicação, as migrações instrumentáveis, o simulador e o proxy, sem as exclusões por arquivo do perfil histórico. Mede apenas o que roda no processo de testes; não soma execuções externas do servidor. Não combine esses percentuais com os do JavaScript ou do perfil histórico. Esses perfis não medem CSS, Docker ou equipamento físico. A retenção em PowerShell tem medição separada, sem piso percentual.
 
 ### Retenção do SQLite e isolamento de testes

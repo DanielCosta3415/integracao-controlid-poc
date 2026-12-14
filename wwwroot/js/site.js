@@ -216,7 +216,9 @@
           return;
         }
 
-        if (normalizeUiText(element.textContent || "")) {
+        // Options and initial textarea values describe content, not the field.
+        const namedByContent = element instanceof HTMLButtonElement || element instanceof HTMLAnchorElement;
+        if (namedByContent && normalizeUiText(element.textContent || "")) {
           return;
         }
 
@@ -228,7 +230,7 @@
         if (!label) {
           const context = getContextLabel(element);
           const tagName = element.tagName.toLowerCase();
-          label = context ? `${tagName} em ${context}` : "";
+          label = namedByContent && context ? `${tagName} em ${context}` : context;
         }
 
         if (label) {

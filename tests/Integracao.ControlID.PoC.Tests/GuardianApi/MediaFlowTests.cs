@@ -1,10 +1,13 @@
 using System.Net;
 using System.Text.Json;
 using Integracao.ControlID.PoC.Controllers;
+using Integracao.ControlID.PoC.Models.Database;
 using Integracao.ControlID.PoC.Services.Files;
+using Integracao.ControlID.PoC.Tests.TestSupport;
 using Integracao.ControlID.PoC.ViewModels.Media;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using static Integracao.ControlID.PoC.Tests.GuardianApi.DeviceScenario;
 
@@ -14,6 +17,205 @@ public class MediaFlowTests
 {
     private static MediaController CreateController(DeviceScenario scenario) =>
         scenario.Attach(new MediaController(scenario.Api, new UploadedFileBase64Encoder(), NullLogger<MediaController>.Instance));
+
+    [Fact]
+    public async Task Photo_forms_use_generic_names_and_missing_ids_do_not_trigger_requests()
+    {
+        var scenario = new DeviceScenario();
+        var controller = CreateController(scenario);
+        Assert.IsType<NotFoundResult>(controller.Details(null));
+        Assert.IsType<NotFoundResult>(controller.Delete(null));
+        Assert.IsType<NotFoundResult>(await controller.Download(null));
+        Assert.Null(Model<PhotoUploadViewModel>(controller.Upload()).PhotoFile);
+        var photo = Model<PhotoViewModel>(controller.Details(37));
+        Assert.Equal(37L, photo.UserId);
+        Assert.Equal("user-photo.jpg", photo.FileName);
+        Assert.Empty(photo.Base64Image);
+        var preview = Model<PhotoDeleteViewModel>(controller.Delete(37));
+        Assert.Equal(photo.UserId, preview.UserId);
+        Assert.Equal(photo.FileName, preview.FileName);
+        Assert.Empty(scenario.Handler.Requests);
+    }
+
+    [Fact]
+    public async Task Failed_listing_does_not_present_image_owners_from_error_body()
+    {
+        var scenario = new DeviceScenario();
+        scenario.Handler.EnqueueJson("""{"images":[37],"detail":"internal-marker"}""", HttpStatusCode.BadRequest);
+        var model = Model<PhotoListViewModel>(await CreateController(scenario).Index());
+        Assert.Empty(model.Photos);
+        Assert.NotEmpty(model.ErrorMessage);
+        Assert.DoesNotContain("internal-marker", model.ErrorMessage);
+        Assert.Equal("/user_list_images.fcgi", new Uri(Assert.Single(scenario.Handler.Requests).Url).AbsolutePath);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Delete_targets_simulated_photo_owner_not_local_row_id(bool accepted)
+    {
+        using var device = new SqliteTestDatabase();
+        var photos = device.Context.Photos;
+        photos.AddRange(
+            new PhotoLocal { Id = 37, UserId = 9, Base64Image = "AQ==" },
+            new PhotoLocal { Id = 9, UserId = 37, Base64Image = "Ag==" });
+        await device.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var scenario = new DeviceScenario();
+        scenario.Handler.Respond = request =>
+        {
+            if (!accepted)
+                return (HttpStatusCode.Forbidden, """{"detail":"internal-marker"}""");
+            using var body = JsonDocument.Parse(request.BodyBytes);
+            var owner = body.RootElement.GetProperty("user_id").GetInt64();
+            var removed = photos.Where(photo => photo.UserId == owner).ExecuteDelete();
+            return (removed == 1 ? HttpStatusCode.OK : HttpStatusCode.NotFound, "{}");
+        };
+
+        var controller = CreateController(scenario);
+        var redirect = Assert.IsType<RedirectToActionResult>(await controller.DeleteConfirmed(37));
+        Assert.Equal("Index", redirect.ActionName);
+        Assert.Equal(accepted ? "success" : "danger", controller.TempData["StatusType"]);
+        Assert.DoesNotContain("internal-marker", Assert.IsType<string>(controller.TempData["StatusMessage"]));
+        var request = Assert.Single(scenario.Handler.Requests);
+        Assert.Equal("POST", request.Method);
+        Assert.Equal("/user_destroy_image.fcgi", new Uri(request.Url).AbsolutePath);
+        Assert.Equal("application/json", request.ContentType);
+        using var payload = JsonDocument.Parse(request.BodyBytes);
+        Assert.Equal(37L, payload.RootElement.GetProperty("user_id").GetInt64());
+        var remaining = await photos.AsNoTracking().OrderBy(photo => photo.UserId).Select(photo => photo.Base64Image)
+            .ToArrayAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(accepted ? new[] { "AQ==" } : new[] { "AQ==", "Ag==" }, remaining);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2 * 1024 * 1024 + 1)]
+    public async Task Empty_or_oversized_photo_is_rejected_before_transfer(int length)
+    {
+        var scenario = new DeviceScenario();
+        var controller = CreateController(scenario);
+        using var stream = new MemoryStream();
+        stream.Write([255, 216, 255]);
+        stream.SetLength(length);
+        stream.Position = 0;
+        var input = new PhotoUploadViewModel
+        {
+            UserId = 37,
+            PhotoFile = new FormFile(stream, 0, length, "PhotoFile", "sample.jpg")
+            {
+                Headers = new HeaderDictionary(),
+                ContentType = "image/jpeg"
+            }
+        };
+        Assert.Same(input, Model<PhotoUploadViewModel>(await controller.Upload(input)));
+        Assert.False(controller.ModelState.IsValid);
+        Assert.Empty(scenario.Handler.Requests);
+    }
+
+    private static void AssertVideoQuery(RecordedHttpRequest request)
+    {
+        Assert.Equal("POST", request.Method);
+        Assert.Equal("/get_configuration.fcgi", new Uri(request.Url).AbsolutePath);
+        using var body = JsonDocument.Parse(request.BodyBytes);
+        Assert.Empty(body.RootElement.GetProperty("video_player").EnumerateObject());
+    }
+
+    [Theory]
+    [InlineData("1", true)]
+    [InlineData("0", false)]
+    [InlineData("true", true)]
+    [InlineData("\"TRUE\"", true)]
+    [InlineData("\"0\"", false)]
+    [InlineData("null", null)]
+    public async Task Ad_mode_reads_device_state_without_changing_it(string value, bool? expected)
+    {
+        var scenario = new DeviceScenario();
+        scenario.Handler.EnqueueJson("{\"video_player\":{\"custom_video_enabled\":" + value + "}}");
+        var model = Model<AdVideoManageViewModel>(await CreateController(scenario).AdMode());
+        Assert.Empty(model.ErrorMessage);
+        Assert.Equal(expected, model.CustomVideoEnabled);
+        AssertVideoQuery(Assert.Single(scenario.Handler.Requests));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Toggle_posts_string_flag_and_displays_refreshed_state_even_after_rejection(bool enabled, bool accepted)
+    {
+        var scenario = new DeviceScenario();
+        scenario.Handler.EnqueueJson(accepted ? "{}" : """{"detail":"internal-marker"}""",
+            accepted ? HttpStatusCode.OK : HttpStatusCode.BadRequest);
+        scenario.Handler.EnqueueJson("""{"video_player":{"custom_video_enabled":false}}""");
+        var model = Model<AdVideoManageViewModel>(await CreateController(scenario).ToggleAdVideo(enabled));
+        Assert.Equal(accepted ? "success" : "danger", model.ResultStatusType);
+        Assert.False(model.CustomVideoEnabled);
+        Assert.DoesNotContain("internal-marker", model.ResultMessage);
+        Assert.Equal(accepted ? "{}" : string.Empty, model.LastResponseJson);
+        Assert.Equal(2, scenario.Handler.Requests.Count);
+        var command = scenario.Handler.Requests[0];
+        Assert.Equal("POST", command.Method);
+        Assert.Equal("/set_custom_video.fcgi", new Uri(command.Url).AbsolutePath);
+        using var body = JsonDocument.Parse(command.BodyBytes);
+        Assert.Equal(enabled ? "1" : "0", body.RootElement.GetProperty("custom_video_enabled").GetString());
+        AssertVideoQuery(scenario.Handler.Requests[1]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Removal_and_refresh_report_failures_independently(bool removed)
+    {
+        var scenario = new DeviceScenario();
+        scenario.Handler.EnqueueJson("{}", removed ? HttpStatusCode.OK : HttpStatusCode.Forbidden);
+        scenario.Handler.EnqueueJson("""{"video_player":{"custom_video_enabled":1}}""",
+            removed ? HttpStatusCode.BadRequest : HttpStatusCode.OK);
+        var model = Model<AdVideoManageViewModel>(await CreateController(scenario).RemoveAdVideo());
+        Assert.Equal(removed ? "success" : "danger", model.ResultStatusType);
+        if (removed)
+        {
+            Assert.NotEmpty(model.ErrorMessage);
+            Assert.Null(model.CustomVideoEnabled);
+        }
+        else
+        {
+            Assert.Empty(model.ErrorMessage);
+            Assert.True(model.CustomVideoEnabled);
+        }
+        Assert.Equal(2, scenario.Handler.Requests.Count);
+        var command = scenario.Handler.Requests[0];
+        Assert.Equal("POST", command.Method);
+        Assert.Equal("/remove_custom_video.fcgi", new Uri(command.Url).AbsolutePath);
+        Assert.Empty(command.BodyBytes);
+        AssertVideoQuery(scenario.Handler.Requests[1]);
+    }
+
+    [Theory]
+    [InlineData("sample.mp4", 0)]
+    [InlineData("sample.avi", 12)]
+    [InlineData("fake.mp4", 12)]
+    [InlineData("sample.mp4", 256 * 1024 * 1024 + 1)]
+    public async Task Invalid_video_only_refreshes_state(string name, int declaredLength)
+    {
+        var scenario = new DeviceScenario();
+        scenario.Handler.EnqueueJson("""{"video_player":{"custom_video_enabled":1}}""");
+        var bytes = new byte[12];
+        if (name != "fake.mp4")
+            "ftyp"u8.CopyTo(bytes.AsSpan(4));
+        using var stream = new MemoryStream(bytes);
+        var input = new AdVideoManageViewModel
+        {
+            VideoFile = new FormFile(stream, 0, declaredLength, "VideoFile", name)
+            {
+                Headers = new HeaderDictionary(),
+                ContentType = "video/mp4"
+            }
+        };
+        Assert.Same(input, Model<AdVideoManageViewModel>(await CreateController(scenario).UploadAdVideo(input)));
+        Assert.Equal("danger", input.ResultStatusType);
+        Assert.True(input.CustomVideoEnabled);
+        AssertVideoQuery(Assert.Single(scenario.Handler.Requests));
+    }
 
     [Fact]
     public async Task Missing_session_blocks_photos_and_video_even_with_address()

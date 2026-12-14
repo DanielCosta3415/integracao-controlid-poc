@@ -491,9 +491,9 @@ namespace Integracao.ControlID.PoC.Controllers
 
             var configs = JsonSerializer.Deserialize<List<ConfigRecord>>(configsElement.GetRawText(), JsonOptions()) ?? [];
 
-            return configs.Select(dto => new ConfigViewModel
+            return configs.Where(dto => !id.HasValue || dto.Id == id).Select(dto => new ConfigViewModel
             {
-                Id = dto.Id,
+                Id = dto.Id.GetValueOrDefault(),
                 Group = dto.Group,
                 Key = dto.Key,
                 Value = dto.Value
@@ -555,7 +555,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         private sealed class ConfigRecord
         {
-            public long Id { get; set; }
+            public long? Id { get; set; }
             public string Group { get; set; } = string.Empty;
             public string Key { get; set; } = string.Empty;
             public string Value { get; set; } = string.Empty;

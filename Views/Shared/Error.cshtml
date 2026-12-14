@@ -6,8 +6,7 @@
 <div class="container mt-5">
     <h2 class="text-danger">Ocorreu um erro</h2>
     <div class="alert alert-danger">
-        <p><strong>@Model.Message</strong></p>
-        <p class="mb-0">Os detalhes técnicos completos foram preservados apenas nos logs do servidor para evitar exposição de informações sensíveis.</p>
+        <p><strong>@(string.IsNullOrEmpty(Model.Message) ? "Não foi possível concluir a operação." : Model.Message)</strong></p>
         @if (!string.IsNullOrEmpty(Model.RequestId))
         {
             <p class="mt-3"><small>ID da Requisição: <code>@Model.RequestId</code></small></p>

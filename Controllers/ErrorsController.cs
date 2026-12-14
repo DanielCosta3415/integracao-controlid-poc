@@ -50,7 +50,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 PrivacyLogHelper.SanitizeForLog(errorViewModel.RequestId));
 
             Response.StatusCode = 404;
-            return View("NotFound", errorViewModel);
+            return View("_NotFound", errorViewModel);
         }
 
         [Route("Errors/ServerError")]
@@ -66,7 +66,7 @@ namespace Integracao.ControlID.PoC.Controllers
             }
 
             Response.StatusCode = 500;
-            return View("ServerError", errorViewModel);
+            return View("_ServerError", errorViewModel);
         }
 
         [Route("Errors/AccessDenied")]
@@ -85,7 +85,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 PrivacyLogHelper.SanitizeForLog(errorViewModel.RequestId));
 
             Response.StatusCode = 403;
-            return View("AccessDenied", errorViewModel);
+            return View("_AccessDenied", errorViewModel);
         }
 
         private ErrorViewModel CreateErrorViewModelFromException()
@@ -99,10 +99,8 @@ namespace Integracao.ControlID.PoC.Controllers
             if (exceptionFeature != null)
             {
                 errorViewModel.Path = exceptionFeature.Path;
-                // SECURITY: a interface expõe apenas uma mensagem segura e o request id.
-                // Stack trace e detalhes internos permanecem restritos aos logs do servidor.
-                errorViewModel.Message = SecurityTextHelper.BuildSafeUserMessage("Erro interno na aplicação", exceptionFeature.Error);
-                errorViewModel.StackTrace = string.Empty;
+                // Exceções não tratadas podem conter detalhes internos, mesmo após a normalização.
+                errorViewModel.Message = "Erro interno na aplicação. Informe o identificador da requisição ao suporte.";
             }
 
             return errorViewModel;

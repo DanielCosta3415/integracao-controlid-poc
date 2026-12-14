@@ -200,6 +200,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 return [];
 
             return ExtractArray(document.RootElement, "catra_events")
+                .Where(row => !id.HasValue || GetNullableInt64(row, "id") == id.Value)
                 .Select(MapCatraEvent)
                 .ToList();
         }

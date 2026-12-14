@@ -260,6 +260,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 return [];
 
             return ExtractArray(document.RootElement, "users")
+                .Where(row => !id.HasValue || GetNullableInt64(row, "id") == id.Value)
                 .Select(MapUser)
                 .ToList();
         }
