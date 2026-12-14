@@ -3,6 +3,7 @@
     return;
   }
   window.__controlIdContentBootstrapped = true;
+  const copyFeedback = new WeakMap();
 
   document.addEventListener("click", async (event) => {
     const button = event.target instanceof Element ? event.target.closest("[data-copy-target]") : null;
@@ -15,7 +16,12 @@
       return;
     }
 
-    const originalLabel = button.textContent;
+    const previous = copyFeedback.get(button);
+    if (previous) {
+      window.clearTimeout(previous.timer);
+    }
+    const feedback = { label: previous?.label ?? button.textContent };
+    copyFeedback.set(button, feedback);
     const text = source.textContent || "";
 
     try {
@@ -25,16 +31,27 @@
         const helper = document.createElement("textarea");
         helper.value = text;
         document.body.appendChild(helper);
-        helper.select();
-        document.execCommand("copy");
-        helper.remove();
+        try {
+          helper.select();
+          if (!document.execCommand("copy")) {
+            throw new Error("Cópia recusada pelo navegador.");
+          }
+        } finally {
+          helper.remove();
+          button.focus({ preventScroll: true });
+        }
       }
 
+      if (copyFeedback.get(button) !== feedback) return;
       button.textContent = "Copiado";
     } catch {
+      if (copyFeedback.get(button) !== feedback) return;
       button.textContent = "Falhou";
     }
-    window.setTimeout(() => { button.textContent = originalLabel; }, 1400);
+    feedback.timer = window.setTimeout(() => {
+      button.textContent = feedback.label;
+      copyFeedback.delete(button);
+    }, 1400);
   });
 
   document.querySelectorAll(".app-content table.table").forEach((table) => {

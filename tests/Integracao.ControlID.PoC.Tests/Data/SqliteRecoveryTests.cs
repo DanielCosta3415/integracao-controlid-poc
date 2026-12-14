@@ -39,7 +39,11 @@ public sealed class SqliteRecoveryTests
             command.ExecuteNonQuery();
             Assert.Throws<InvalidDataException>(() => SqliteMaintenanceCommand.VerifyBeforeMigration(source));
             using var context = new IntegracaoControlIDContext(
-                new DbContextOptionsBuilder<IntegracaoControlIDContext>().UseSqlite(connection).Options,
+                // The model's converters capture this fixture's temporary key ring.
+                new DbContextOptionsBuilder<IntegracaoControlIDContext>()
+                    .UseSqlite(connection)
+                    .EnableServiceProviderCaching(false)
+                    .Options,
                 new SensitiveDataProtector(provider));
             context.Database.Migrate();
             var protectedValue = new SensitiveDataProtector(provider)

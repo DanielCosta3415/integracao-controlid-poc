@@ -106,17 +106,30 @@ public sealed class CriticalJourneysTests
         var focusedTag = await page.EvaluateAsync<string>("document.activeElement?.tagName || ''");
         Assert.NotEqual("BODY", focusedTag);
 
+        await GoToExpectedPageAsync(page, "/Groups");
+        var groups = page.Locator("main .table-responsive > table.table");
+        await Assertions.Expect(groups).ToBeVisibleAsync();
+        await Assertions.Expect(groups).ToHaveAccessibleNameAsync("Estrutura de agrupamento");
+        await Assertions.Expect(groups.Locator("thead th")).ToHaveTextAsync(new[] { "ID", "Nome", "Ações" });
+        await CaptureAsync();
+
         await GoToExpectedPageAsync(page, "/OfficialObjects?objectName=users");
         var loadForm = page.Locator("form[action$='/OfficialObjects/Load']");
         await loadForm.Locator("textarea[name='LoadWhereJson']").FillAsync("{\"users\":{\"id\":1}}");
         await loadForm.Locator("button[type='submit']").ClickAsync();
-        await Assertions.Expect(page.Locator("main pre").Last).ToContainTextAsync("\"users\"");
+        await Assertions.Expect(page.Locator("main pre.app-code-panel").Last).ToContainTextAsync("\"users\"");
+        await Assertions.Expect(page.Locator("main .table-responsive > table.table")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("main .table-responsive .table-responsive")).ToHaveCountAsync(0);
         await CaptureAsync();
         await page.SetViewportSizeAsync(1440, 900);
         await GoToExpectedPageAsync(page, "/");
         var search = page.Locator("#moduleSearchInput");
         await search.FillAsync("zzzinexistente");
         await Assertions.Expect(page.Locator("#moduleSearchResults .command-empty")).ToBeVisibleAsync();
+        await search.PressAsync("ArrowDown");
+        await Assertions.Expect(page.Locator("#moduleSearchResults [role=option]")).ToHaveAttributeAsync("aria-disabled", "true");
+        Assert.Null(await search.GetAttributeAsync("aria-activedescendant"));
+        await Assertions.Expect(page.Locator("#moduleSearchStatus")).ToHaveTextAsync("Nenhum módulo encontrado para a busca informada.");
         await search.FillAsync("grupos");
         await search.PressAsync("ArrowDown");
         await Assertions.Expect(search).ToHaveAttributeAsync("aria-activedescendant", "moduleSearchOption-0");
@@ -180,6 +193,27 @@ public sealed class CriticalJourneysTests
         await page.WaitForURLAsync("**/OfficialApi");
         await Assertions.Expect(page.Locator("main h1").First).ToHaveTextAsync("Catálogo oficial da API Control iD");
         await Assertions.Expect(page.Locator("#recentModules a").First).ToHaveAttributeAsync("href", "/OfficialApi");
+
+        // The pinned module is also the most recent visit. It must appear only once.
+        await page.Mouse.MoveAsync(0, 0);
+        await search.FocusAsync();
+        var options = page.Locator("#moduleSearchResults [role=option]");
+        await Assertions.Expect(options).ToHaveCountAsync(2);
+        await Assertions.Expect(options.First).ToHaveAttributeAsync("href", "/OfficialApi");
+        await Assertions.Expect(options.Last).ToHaveAttributeAsync("href", "/Workspace");
+        var selected = page.Locator("#moduleSearchResults [aria-selected=true]");
+        await search.PressAsync("Home");
+        await Assertions.Expect(selected).ToHaveAttributeAsync("href", "/OfficialApi");
+        await search.PressAsync("ArrowUp");
+        await Assertions.Expect(selected).ToHaveAttributeAsync("href", "/Workspace");
+        await Assertions.Expect(search).ToHaveAttributeAsync("aria-activedescendant", "moduleSearchOption-1");
+        await search.PressAsync("ArrowDown");
+        await Assertions.Expect(selected).ToHaveAttributeAsync("href", "/OfficialApi");
+        await search.PressAsync("Escape");
+        await Assertions.Expect(page.Locator("#moduleSearchResults")).ToBeHiddenAsync();
+        Assert.Null(await search.GetAttributeAsync("aria-activedescendant"));
+        await Assertions.Expect(search).ToBeFocusedAsync();
+
         await summary.PressAsync("Enter");
         await Assertions.Expect(favorite).ToHaveAttributeAsync("aria-pressed", "true");
         await favorite.PressAsync("Space");
@@ -202,11 +236,77 @@ public sealed class CriticalJourneysTests
         await copy.ClickAsync();
         await Assertions.Expect(copy).ToHaveTextAsync("Copiado");
         Assert.True(await panel.EvaluateAsync<bool>("el => !!window.copiedPanel && window.copiedPanel === el.querySelector('pre').textContent"));
-        await Assertions.Expect(copy).ToHaveTextAsync("Copiar");
+        // Retry while the success label is still visible; never keep it as the default.
         await page.EvaluateAsync("() => { navigator.clipboard.writeText = async () => { throw new Error('Denied'); }; }");
         await copy.ClickAsync();
         await Assertions.Expect(copy).ToHaveTextAsync("Falhou");
         await Assertions.Expect(copy).ToHaveTextAsync("Copiar");
+
+        // Simulate an insecure context without touching the system clipboard.
+        await page.EvaluateAsync("""
+            () => {
+              Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+              window.copyAttempts = [];
+              document.execCommand = command => {
+                const field = document.activeElement;
+                window.copyAttempts.push({
+                  command, field, text: field.value.slice(field.selectionStart, field.selectionEnd)
+                });
+                return true;
+              };
+            }
+            """);
+        var source = panel.Locator("pre");
+        var sourceId = await source.GetAttributeAsync("id");
+        try
+        {
+            // A stale toolbar must not copy another panel or report success.
+            await source.EvaluateAsync("el => el.removeAttribute('id')");
+            await copy.ClickAsync();
+            await Assertions.Expect(copy).ToHaveTextAsync("Copiar");
+            Assert.Equal(0, await page.EvaluateAsync<int>("window.copyAttempts.length"));
+
+            await source.EvaluateAsync("(el, id) => el.id = id", sourceId);
+            await copy.ClickAsync();
+            await Assertions.Expect(copy).ToHaveTextAsync("Copiado");
+            Assert.Equal(1, await page.EvaluateAsync<int>("window.copyAttempts.length"));
+            Assert.Equal("copy", await page.EvaluateAsync<string>("window.copyAttempts[0].command"));
+            // A textarea normalizes CRLF and CR to LF, without trimming other whitespace.
+            Assert.True(await source.EvaluateAsync<bool>("""el => window.copyAttempts[0].text === el.textContent.replace(/\r\n?/g, '\n')"""));
+            Assert.False(await page.EvaluateAsync<bool>("window.copyAttempts[0].field.isConnected"));
+            await Assertions.Expect(copy).ToBeFocusedAsync();
+            await Assertions.Expect(copy).ToHaveTextAsync("Copiar");
+
+            foreach (var throws in new[] { false, true })
+            {
+                await page.EvaluateAsync("""
+                    throws => {
+                      document.execCommand = () => {
+                        window.copyAttempts.push({field: document.activeElement});
+                        if (throws) throw new Error("Denied");
+                        return false;
+                      };
+                    }
+                    """, throws);
+                await copy.ClickAsync();
+                await Assertions.Expect(copy).ToHaveTextAsync("Falhou");
+                Assert.False(await page.EvaluateAsync<bool>("window.copyAttempts.at(-1).field.isConnected"));
+                await Assertions.Expect(copy).ToBeFocusedAsync();
+                await Assertions.Expect(copy).ToHaveTextAsync("Copiar");
+            }
+        }
+        finally
+        {
+            await source.EvaluateAsync("(el, id) => el.id = id", sourceId);
+            await page.EvaluateAsync("""
+                () => {
+                  delete document.execCommand;
+                  delete navigator.clipboard;
+                  delete window.copyAttempts;
+                  delete window.copiedPanel;
+                }
+                """);
+        }
     }
 
     private static async Task AssertVideoFeedbackAsync(IPage page, string uploadUrl, HashSet<string> expectedDiagnostics)
