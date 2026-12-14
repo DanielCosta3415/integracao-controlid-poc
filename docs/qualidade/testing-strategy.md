@@ -143,6 +143,19 @@ dotnet test .\tests\Integracao.ControlID.PoC.Tests\Integracao.ControlID.PoC.Test
 - Cobertura percentual complementa, mas não substitui, cobertura de risco e
   rastreabilidade.
 
+## Como interpretar as omissões do teste integrado
+
+Uma entrada `SKIP` descreve uma ação não executada naquela etapa. Não a conte como aprovação nem como funcionalidade necessariamente ausente. Na referência com 442 verificações, as 78 omissões se dividem em:
+
+| Entradas | Motivo | Verificação complementar |
+| ---: | --- | --- |
+| 48 | O formulário de saída aparece em várias páginas. | A jornada MVC executa o logout uma vez e verifica o redirecionamento de uma página protegida. |
+| 1 | Limpar a sessão do equipamento interromperia as demais operações. | A mesma jornada confirma que a sessão do equipamento desaparece antes do logout local. |
+| 6 | O envio genérico não monta formulários multipart. | Testes MVC com antifalsificação verificam rejeição de arquivos inválidos em certificado, VPN, duas operações de imagem e duas de áudio. Isso não confirma aceitação de arquivos válidos pelo equipamento. |
+| 23 | Callbacks de entrada não têm formulário de invocação manual. | Consulte a fase de callbacks do relatório e os testes de ingresso; não infira equivalência de contratos pela contagem. |
+
+O Chromium simula cancelamento, falha de rede e tempo esgotado no envio de vídeo. O prazo curto é injetado somente no teste; a aplicação não estabelece esse prazo global para arquivos grandes. O cancelamento no navegador não comprova reversão no dispositivo.
+
 ## Evolução da cobertura
 
 1. Elevar gradualmente os pisos de linhas e ramificações com testes de risco.

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Deque.AxeCore.Playwright;
 using Microsoft.Playwright;
 
@@ -45,11 +46,24 @@ public sealed class CriticalJourneysTests
                 snapshots.Add(JsonSerializer.Deserialize<JsonElement>(
                     await page.EvaluateAsync<string>("() => JSON.stringify(window.__coverage__ || {})")));
         }
+        var uploadUrl = new Uri(environment.AppUrl, "/Media/UploadAdVideo").AbsoluteUri;
+        var expectedDiagnostics = new HashSet<string>();
         var consoleErrors = new List<string>();
+        page.PageError += (_, error) => consoleErrors.Add(error);
         page.Console += (_, message) =>
         {
-            if (message.Type == "error")
-                consoleErrors.Add(message.Text);
+            if (message.Type != "error")
+                return;
+
+            // Chromium reports network errors at URL:line:column. Allow each mock only once.
+            if (message.Args.Count == 0 && message.Location.StartsWith(uploadUrl + ":", StringComparison.Ordinal))
+            {
+                var diagnostic = Regex.Match(message.Text,
+                    @"^Failed to load resource: (?:the server responded with a status of (?<key>\d{3})(?: \([^)]*\))?|(?<key>net::ERR_[A-Z_]+))$");
+                if (diagnostic.Success && expectedDiagnostics.Remove(diagnostic.Groups["key"].Value))
+                    return;
+            }
+            consoleErrors.Add(message.Text);
         };
 
         await BootstrapLocalAdministratorAsync(page);
@@ -113,15 +127,64 @@ public sealed class CriticalJourneysTests
         await search.PressAsync("Escape");
         await Assertions.Expect(search).ToHaveAttributeAsync("aria-expanded", "false");
         await Assertions.Expect(search).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#moduleSearchStatus")).ToHaveTextAsync("Busca fechada.");
+        await AssertNavigationAndFavoritesAsync(page, CaptureAsync);
         await CaptureAsync();
-        Assert.Empty(consoleErrors);
-        // HTTP rejections below deliberately generate browser network diagnostics.
         await GoToExpectedPageAsync(page, "/Media/AdMode");
+        await Assertions.Expect(page.Locator("#favoriteModules .collection-list__empty")).ToHaveCountAsync(1);
         await AssertClipboardFeedbackAsync(page);
-        await AssertVideoFeedbackAsync(page);
+        await AssertVideoFeedbackAsync(page, uploadUrl, expectedDiagnostics);
         await CaptureAsync();
         if (!string.IsNullOrEmpty(directory))
             await File.WriteAllTextAsync(Path.Combine(directory, "snapshots.json"), JsonSerializer.Serialize(snapshots), cancellationToken);
+        Assert.Empty(consoleErrors);
+    }
+
+    private static async Task AssertNavigationAndFavoritesAsync(IPage page, Func<Task> captureAsync)
+    {
+        var summary = page.Locator("#domain-summary-api");
+        var panel = page.Locator("#domain-panel-api");
+        var favorite = panel.Locator("[data-favorite-toggle][data-module-key='OfficialApi:Index']");
+        await summary.PressAsync("Enter");
+        await Assertions.Expect(summary).ToHaveAttributeAsync("aria-expanded", "true");
+        await Assertions.Expect(panel).ToHaveAttributeAsync("aria-hidden", "false");
+        await Assertions.Expect(favorite).ToHaveAccessibleNameAsync("Favorito: Catálogo oficial");
+        await Assertions.Expect(favorite).ToHaveAttributeAsync("aria-pressed", "false");
+        await favorite.PressAsync("Space");
+        await Assertions.Expect(favorite).ToHaveAttributeAsync("aria-pressed", "true");
+        await favorite.PressAsync("Escape");
+        await Assertions.Expect(panel).ToBeHiddenAsync();
+        await Assertions.Expect(summary).ToBeFocusedAsync();
+
+        var search = page.Locator("#moduleSearchInput");
+        await search.FillAsync("mapa funcional");
+        await search.PressAsync("ArrowDown");
+        await Assertions.Expect(page.Locator("#moduleSearchResults [aria-selected=true]")).ToHaveAttributeAsync("href", "/Workspace");
+        await captureAsync();
+        await search.PressAsync("Enter");
+        await page.WaitForURLAsync("**/Workspace");
+        await Assertions.Expect(page.Locator("main h1").First).ToHaveTextAsync("Mapa funcional da PoC");
+
+        var collections = page.Locator("#moduleCollections > summary");
+        var pinned = page.Locator("#favoriteModules a");
+        await collections.PressAsync("Enter");
+        await Assertions.Expect(pinned).ToBeVisibleAsync();
+        await Assertions.Expect(pinned).ToHaveAttributeAsync("href", "/OfficialApi");
+        await Assertions.Expect(page.Locator("#recentModules a").First).ToHaveAttributeAsync("href", "/Workspace");
+        await pinned.PressAsync("Escape");
+        await Assertions.Expect(pinned).ToBeHiddenAsync();
+        await Assertions.Expect(collections).ToBeFocusedAsync();
+        await collections.PressAsync("Enter");
+        await captureAsync();
+        await pinned.ClickAsync();
+        await page.WaitForURLAsync("**/OfficialApi");
+        await Assertions.Expect(page.Locator("main h1").First).ToHaveTextAsync("Catálogo oficial da API Control iD");
+        await Assertions.Expect(page.Locator("#recentModules a").First).ToHaveAttributeAsync("href", "/OfficialApi");
+        await summary.PressAsync("Enter");
+        await Assertions.Expect(favorite).ToHaveAttributeAsync("aria-pressed", "true");
+        await favorite.PressAsync("Space");
+        await Assertions.Expect(favorite).ToHaveAttributeAsync("aria-pressed", "false");
+        await Assertions.Expect(pinned).ToHaveCountAsync(0);
     }
 
     private static async Task AssertClipboardFeedbackAsync(IPage page)
@@ -146,13 +209,93 @@ public sealed class CriticalJourneysTests
         await Assertions.Expect(copy).ToHaveTextAsync("Copiar");
     }
 
-    private static async Task AssertVideoFeedbackAsync(IPage page)
+    private static async Task AssertVideoFeedbackAsync(IPage page, string uploadUrl, HashSet<string> expectedDiagnostics)
     {
         var form = page.Locator("form[data-upload-progress]");
         var input = form.Locator("input[type=file]");
         var submit = form.Locator("button[type=submit]");
-        var status = form.Locator("[data-upload-status-text]");
+        var status = form.Locator("[role=status] [data-upload-status-text]");
+        var cancel = form.Locator("[data-upload-cancel]");
+        var progress = form.Locator("[role=progressbar]");
+        Assert.Equal(uploadUrl, await form.EvaluateAsync<string>("el => el.action"));
+
+        async Task AssertFinishedAsync(string message, bool login = false, bool success = false)
+        {
+            await Assertions.Expect(status).ToContainTextAsync(message);
+            await Assertions.Expect(status).ToBeVisibleAsync();
+            await Assertions.Expect(status).ToContainClassAsync(success ? "text-success" : "text-danger");
+            await Assertions.Expect(form.Locator("[data-upload-login]")).ToBeVisibleAsync(new() { Visible = login });
+            await Assertions.Expect(submit).ToBeEnabledAsync();
+            await Assertions.Expect(cancel).ToBeHiddenAsync();
+            await Assertions.Expect(progress).ToBeHiddenAsync();
+            await Assertions.Expect(progress).ToHaveAttributeAsync("aria-valuenow", "0");
+            Assert.Equal(success ? "" : "fixture.mp4", await input.EvaluateAsync<string>("el => el.files[0]?.name ?? ''"));
+        }
+
         await input.SetInputFilesAsync(new FilePayload { Name = "fixture.mp4", MimeType = "video/mp4", Buffer = [1, 2, 3] });
+        // Keep a fallback underneath the one-shot routes so a duplicate never reaches the server.
+        var unexpectedUploads = 0;
+        await page.RouteAsync(uploadUrl, route =>
+        {
+            unexpectedUploads++;
+            return route.AbortAsync();
+        });
+        var pending = new TaskCompletionSource<IRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync(uploadUrl, route =>
+        {
+            pending.SetResult(route);
+            return Task.CompletedTask;
+        }, new() { Times = 1 });
+        await submit.ClickAsync();
+        var held = await pending.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        try
+        {
+            Assert.Equal("POST", held.Request.Method);
+            await Assertions.Expect(submit).ToHaveAttributeAsync("aria-disabled", "true");
+            await Assertions.Expect(progress).ToBeVisibleAsync();
+            await Assertions.Expect(cancel).ToBeVisibleAsync();
+            await cancel.PressAsync("Enter");
+            await AssertFinishedAsync("Envio cancelado neste navegador. Confira o estado do equipamento antes de reenviar.");
+            await Assertions.Expect(submit).ToBeFocusedAsync();
+        }
+        finally
+        {
+            await held.AbortAsync("aborted");
+        }
+
+        expectedDiagnostics.Add("net::ERR_CONNECTION_FAILED");
+        await page.RouteAsync(uploadUrl, route => route.AbortAsync("connectionfailed"), new() { Times = 1 });
+        await submit.ClickAsync();
+        await AssertFinishedAsync("Falha de comunicação. Confira o estado do equipamento antes de reenviar.");
+
+        // Only the next synthetic request receives a short browser deadline.
+        await page.EvaluateAsync("""
+            () => {
+              const original = XMLHttpRequest.prototype.send;
+              XMLHttpRequest.prototype.send = function (body) {
+                XMLHttpRequest.prototype.send = original;
+                this.timeout = 750;
+                return original.call(this, body);
+              };
+            }
+            """);
+        var stalled = new TaskCompletionSource<IRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync(uploadUrl, route =>
+        {
+            stalled.SetResult(route);
+            return Task.CompletedTask;
+        }, new() { Times = 1 });
+        await submit.ClickAsync();
+        var overdue = await stalled.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        try
+        {
+            await AssertFinishedAsync("O tempo de espera terminou. Confira o estado do equipamento antes de reenviar.");
+        }
+        finally
+        {
+            await overdue.AbortAsync("aborted");
+        }
+
         foreach (var (code, body, message) in new[]
         {
             (401, "", "sessão local expirou"),
@@ -163,22 +306,33 @@ public sealed class CriticalJourneysTests
             (503, "", "HTTP 503"),
             (200, "<p>indisponível</p>", "Resposta inesperada"),
             (200, "<div id='adModeFeedback' data-upload-response></div>", "envio não foi confirmado"),
-            (200, "<div id='adModeFeedback' data-upload-response data-outcome='success'><div class='alert'>Recebido</div></div>", "Recebido")
+            (200, """
+                <div id="adModeFeedback" data-upload-response data-outcome="error"><div class="alert">Rejeitado.</div></div>
+                <span data-valmsg-for="VideoFile" class="field-validation-error">Vídeo inválido.</span>
+                """, "Rejeitado. Vídeo inválido."),
+            (200, """
+                <div id="adModeFeedback" data-upload-response data-outcome="success"><div class="alert">Recebido</div></div>
+                <div id="adModeHeader"><span class="app-chip app-chip--success">Ativado</span></div>
+                <div id="adModeState">Vídeo atualizado</div>
+                <div id="adModeTechnical" hidden></div>
+                """, "Recebido")
         })
         {
-            await page.RouteAsync("**/Media/UploadAdVideo", route => route.FulfillAsync(new()
+            if (code >= 400)
+                expectedDiagnostics.Add(code.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            await page.RouteAsync(uploadUrl, route => route.FulfillAsync(new()
             {
                 Status = code,
                 ContentType = "text/html; charset=utf-8",
                 Body = body
             }), new() { Times = 1 });
             await submit.ClickAsync();
-            await Assertions.Expect(status).ToContainTextAsync(message);
-            await Assertions.Expect(form.Locator("[data-upload-login]")).ToBeVisibleAsync(new() { Visible = code == 401 });
-            await Assertions.Expect(submit).ToBeEnabledAsync();
-            await Assertions.Expect(form.Locator("[data-upload-cancel]")).ToBeHiddenAsync();
-            Assert.Equal(message == "Recebido" ? 0 : 1, await input.EvaluateAsync<int>("el => el.files.length"));
+            await AssertFinishedAsync(message, login: code == 401, success: message == "Recebido");
         }
+        Assert.Equal(0, unexpectedUploads);
+        await Assertions.Expect(page.Locator("#adModeHeader .app-chip")).ToHaveTextAsync("Ativado");
+        await Assertions.Expect(page.Locator("#adModeState")).ToHaveTextAsync("Vídeo atualizado");
+        await Assertions.Expect(page.Locator("#adModeTechnical")).ToBeHiddenAsync();
     }
 
     private static async Task GoToExpectedPageAsync(IPage page, string path)

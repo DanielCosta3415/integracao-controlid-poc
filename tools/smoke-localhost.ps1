@@ -340,7 +340,7 @@ function Submit-FormsFromPage {
 
         $hasFile = $form.Fields | Where-Object { $_.Type -eq "file" } | Select-Object -First 1
         if ($hasFile) {
-            Add-Result $Phase $Path "SKIP" "Formulario com upload binario foi coberto pela trilha do catalogo oficial."
+            Add-Result $Phase $Path "SKIP" "Formulario binario requer teste multipart dedicado; o catalogo nao valida este formulario."
             continue
         }
 

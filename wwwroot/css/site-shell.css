@@ -1,3 +1,7 @@
+[data-upload-progress-bar] {
+  width: 0;
+}
+
 /* Top-first shell redesign ------------------------------------------------ */
 .app-shell {
   display: flex;

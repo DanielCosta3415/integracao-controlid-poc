@@ -1,4 +1,6 @@
+using Integracao.ControlID.PoC.Middlewares;
 using Integracao.ControlID.PoC.Services.Observability;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
@@ -6,6 +8,11 @@ using Microsoft.Extensions.Hosting;
 
 namespace Integracao.ControlID.PoC.Tests.Services.Observability;
 
+// In-process MVC tests also write to this process-wide registry between reset and snapshot.
+[CollectionDefinition(nameof(OperationalMetricsCollection), DisableParallelization = true)]
+public sealed class OperationalMetricsCollection;
+
+[Collection(nameof(OperationalMetricsCollection))]
 public class OperationalMetricsTests
 {
     [Fact]
@@ -37,18 +44,22 @@ public class OperationalMetricsTests
     }
 
     [Fact]
-    public void RecordHttpRequest_BoundsArbitraryUnmatchedPathsToOneSeries()
+    public async Task RecordHttpRequest_BoundsArbitraryUnmatchedPathsToOneSeries()
     {
         OperationalMetrics.ResetForTests();
 
-        for (var index = 0; index < 5000; index++)
+        var middleware = new RequestLoggingMiddleware(context =>
         {
-            OperationalMetrics.RecordHttpRequest(
-                "GET",
-                "unmatched",
-                StatusCodes.Status404NotFound,
-                1);
-        }
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return Task.CompletedTask;
+        }, NullLogger<RequestLoggingMiddleware>.Instance);
+        await Parallel.ForEachAsync(Enumerable.Range(0, 5000), TestContext.Current.CancellationToken, async (index, _) =>
+        {
+            var context = new DefaultHttpContext();
+            context.Request.Method = "GET";
+            context.Request.Path = $"/missing/fixture-{index}";
+            await middleware.InvokeAsync(context);
+        });
 
         var snapshot = OperationalMetrics.CaptureSnapshot();
         var counter = Assert.Single(snapshot.Counters, metric => metric.Name == "controlid.http.requests");

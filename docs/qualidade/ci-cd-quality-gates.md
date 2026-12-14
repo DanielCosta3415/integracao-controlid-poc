@@ -138,7 +138,13 @@ dotnet test tests/Integracao.ControlID.PoC.Tests --no-build --collect "XPlat Cod
 
 Na CI, o Chromium repete a jornada com os scripts próprios de `wwwroot/js` instrumentados pelo Istanbul. A aplicação publicada não muda. A coleta parte de todos os arquivos JavaScript dessa pasta com contadores zerados. Uma falha na jornada ou um arquivo sem linhas executadas interrompe a verificação. O resumo indica linhas e alternativas de decisão não exercitadas. A captura ocorre em pontos explícitos da jornada; eventos entre capturas que navegam para outra página podem não ser contabilizados. As respostas de envio de vídeo são simuladas no navegador.
 
-O último comando é um diagnóstico local separado: leia o XML Cobertura indicado pelo teste, por pacote. Inclui a aplicação, as migrações instrumentáveis, o simulador e o proxy, sem as exclusões por arquivo do perfil histórico. Mede apenas o que roda no processo de testes; não soma execuções externas do servidor. Não combine esses percentuais com os do JavaScript ou do perfil histórico. Nenhum perfil mede diretamente CSS, scripts PowerShell, Docker ou equipamento físico.
+O último comando é um diagnóstico local separado: leia o XML Cobertura indicado pelo teste, por pacote. Inclui a aplicação, as migrações instrumentáveis, o simulador e o proxy, sem as exclusões por arquivo do perfil histórico. Mede apenas o que roda no processo de testes; não soma execuções externas do servidor. Não combine esses percentuais com os do JavaScript ou do perfil histórico. Esses perfis não medem CSS, Docker ou equipamento físico. A retenção em PowerShell tem medição separada, sem piso percentual.
+
+### Retenção do SQLite e isolamento de testes
+
+No Windows, execute `pwsh -NoProfile -File tools/test-powershell-coverage.ps1` em uma cópia local sem pontos de nova análise. A CI também executa essa medição. O script usa dados sintéticos e pontos de interrupção em inícios de instruções de `tools/sqlite-retention.ps1`. O percentual mede pontos atingidos, não ramificações, nem todos os scripts. A medição não cria junções NTFS. A execução padrão de `python tests/scripts/test_sqlite_backup.py` mantém esse cenário separado.
+
+Se a etapa de cobertura do .NET falhar, examine primeiro o resultado do xUnit. A CI interrompe a etapa antes de comparar os pisos quando o processo de testes falha. Os testes de métricas operacionais usam uma coleção não paralela porque consultam e reinicializam o registro global compartilhado com os servidores MVC em memória. O restante da suíte continua paralelo.
 
 ## Artefatos
 
@@ -152,6 +158,7 @@ A CI publica artefatos diagnósticos não sensíveis por 14 dias:
 - `artifacts/sbom/**/*.json`.
 - `artifacts/e2e/screenshots/*.png` (somente capturas E2E; não inclui traces);
 - `artifacts/browser-coverage/*/summary.json` (sem os scripts instrumentados ou as capturas de contadores);
+- `artifacts/powershell-coverage/*/summary.json` (somente contadores, metadados e limites da medição);
 - `artifacts/performance/**/*`;
 - `artifacts/maintainability/**/*`;
 - `artifacts/test-readiness/coverage/**/*`.

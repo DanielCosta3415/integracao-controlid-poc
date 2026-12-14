@@ -63,6 +63,10 @@ jobs:
       - name: SQLite snapshot and retention fixtures
         run: python tests/scripts/test_sqlite_backup.py
 
+      - name: PowerShell retention coverage
+        shell: pwsh
+        run: ./tools/test-powershell-coverage.ps1
+
       - name: Install Playwright Chromium
         shell: pwsh
         run: .\tests\Integracao.ControlID.PoC.E2E\bin\Debug\net10.0\playwright.ps1 install chromium
@@ -84,6 +88,7 @@ jobs:
         shell: pwsh
         run: |
           dotnet test .\tests\Integracao.ControlID.PoC.Tests\Integracao.ControlID.PoC.Tests.csproj --no-build --collect "XPlat Code Coverage" --settings .\tools\coverage.runsettings --results-directory .\artifacts\test-readiness\coverage -v:minimal
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\tools\validate-coverage.ps1
 
       - name: Maintainability gate
@@ -183,6 +188,7 @@ jobs:
             artifacts/sbom/**/*.json
             artifacts/e2e/screenshots/*.png
             artifacts/browser-coverage/*/summary.json
+            artifacts/powershell-coverage/*/summary.json
             artifacts/performance/**/*
             artifacts/maintainability/**/*
             artifacts/test-readiness/coverage/**/*

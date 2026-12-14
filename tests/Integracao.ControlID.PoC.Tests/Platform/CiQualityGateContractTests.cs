@@ -17,6 +17,11 @@ public class CiQualityGateContractTests
         Assert.Contains("cache-dependency-path:", workflow, StringComparison.Ordinal);
         Assert.Contains("dotnet restore .\\Integracao.ControlID.PoC.sln --locked-mode", workflow, StringComparison.Ordinal);
         Assert.Contains("dotnet tool restore", workflow, StringComparison.Ordinal);
+        Assert.Contains("./tools/test-powershell-coverage.ps1", workflow);
+        Assert.Contains("./tools/test-browser-coverage.ps1", workflow);
+        Assert.Contains("artifacts/powershell-coverage/*/summary.json", workflow);
+        Assert.DoesNotContain("artifacts/powershell-coverage/**/*", workflow);
+        Assert.Contains("if ($LASTEXITCODE) { exit $LASTEXITCODE }\n          .\\tools\\validate-coverage.ps1", workflow.ReplaceLineEndings("\n"));
         Assert.Contains("dotnet build .\\Integracao.ControlID.PoC.sln --no-restore", workflow, StringComparison.Ordinal);
         Assert.Contains("dotnet test .\\tests\\Integracao.ControlID.PoC.Tests\\Integracao.ControlID.PoC.Tests.csproj --no-build", workflow, StringComparison.Ordinal);
         Assert.Contains("dotnet test .\\tests\\Integracao.ControlID.PoC.E2E\\Integracao.ControlID.PoC.E2E.csproj --no-build", workflow, StringComparison.Ordinal);

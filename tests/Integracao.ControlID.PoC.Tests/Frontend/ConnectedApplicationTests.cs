@@ -16,6 +16,7 @@ namespace Integracao.ControlID.PoC.Tests.Frontend;
 public sealed class ConnectedApplicationTests
 {
     private readonly CancellationToken _token = TestContext.Current.CancellationToken;
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _devicePosts = new();
 
     [Fact]
     public async Task Administrator_ConnectsToSyntheticDevice_AndNavigatesProtectedModules()
@@ -24,7 +25,7 @@ public sealed class ConnectedApplicationTests
         var runtime = new Stub();
         using var app = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
             services.AddHttpClient(OfficialApiInvokerService.HttpClientName)
-                .ConfigurePrimaryHttpMessageHandler(sp => new DeviceHandler(runtime, sp))));
+                .ConfigurePrimaryHttpMessageHandler(sp => new DeviceHandler(runtime, sp, _devicePosts))));
         using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         using var anonymous = await client.GetAsync("/Groups", _token);
         Assert.Equal(HttpStatusCode.Redirect, anonymous.StatusCode);
@@ -67,6 +68,13 @@ public sealed class ConnectedApplicationTests
         var groups = await Page(client, "/Groups");
         Assert.Contains("SyntheticGroup", groups);
         Assert.DoesNotContain("ForbiddenGroup", groups);
+        await AssertRejectedUploadsAsync(client);
+        Assert.Contains("Sessão em contexto", WebUtility.HtmlDecode(await Page(client, "/Session/Status")));
+        await Post(client, "/Session/Status", "/Session/Clear", new());
+        var cleared = WebUtility.HtmlDecode(await Page(client, "/Session/Status"));
+        Assert.Contains("Sessão ausente", cleared);
+        Assert.Contains("Não definido", cleared);
+        Assert.DoesNotContain("SyntheticGroup", await Page(client, "/Groups"));
         await Post(client, "/", "/Auth/LocalLogout", new());
         using var loggedOut = await client.GetAsync("/Groups", _token);
         Assert.Equal(HttpStatusCode.Redirect, loggedOut.StatusCode);
@@ -80,22 +88,59 @@ public sealed class ConnectedApplicationTests
         return await response.Content.ReadAsStringAsync(_token);
     }
 
+    private async Task AssertRejectedUploadsAsync(HttpClient client)
+    {
+        Assert.Contains("/create_objects.fcgi", _devicePosts);
+        foreach (var (form, path, field, message) in new[]
+        {
+            ("/System/Network", "/System/UploadSslCertificate", "CertificateFile", "Envie um certificado PEM"),
+            ("/System/Vpn", "/System/UploadVpnFile", "VpnFile", "Envie um arquivo OpenVPN"),
+            ("/AdvancedOfficial/FacialEnroll", "/AdvancedOfficial/TestImage", "TestFile", "Envie apenas arquivos JPG ou PNG"),
+            ("/AdvancedOfficial/FacialEnroll", "/AdvancedOfficial/SetImageList", "BatchFiles", "Envie apenas arquivos JPG ou PNG"),
+            ("/ProductSpecific", "/ProductSpecific/UploadSipAudio", "SipAudioFile", "Envie um arquivo WAV"),
+            ("/ProductSpecific", "/ProductSpecific/UploadAccessAudio", "AccessAudioFile", "Envie um arquivo WAV")
+        })
+        {
+            var html = await Page(client, form);
+            Assert.Contains($"action=\"{path}\"", html);
+            Assert.Contains($"name=\"{field}\"", html);
+            using var body = new MultipartFormDataContent();
+            body.Add(new StringContent(AntiforgeryToken(html)), "__RequestVerificationToken");
+            body.Add(new ByteArrayContent([1, 2, 3]), field, "fixture.txt");
+            _devicePosts.Clear();
+            using var response = await client.PostAsync(path, body, _token);
+            Assert.True(response.StatusCode == HttpStatusCode.OK, path);
+            var result = await response.Content.ReadAsStringAsync(_token);
+            Assert.True(result.Contains("alert-danger", StringComparison.Ordinal), path);
+            Assert.Contains(message, WebUtility.HtmlDecode(result));
+            Assert.Empty(_devicePosts);
+            Assert.DoesNotContain("fixture.txt", result);
+        }
+    }
+
+    private static string AntiforgeryToken(string html)
+    {
+        var match = Regex.Match(html, """name="__RequestVerificationToken"[^>]*value="([^"]+)""");
+        Assert.True(match.Success);
+        return WebUtility.HtmlDecode(match.Groups[1].Value);
+    }
+
     private async Task Post(HttpClient client, string form, string path, Dictionary<string, string> fields)
     {
-        var html = await Page(client, form);
-        var match = Regex.Match(html, """name="__RequestVerificationToken"[^>]*value="([^"]+)""");
-        Assert.True(match.Success, form);
-        fields["__RequestVerificationToken"] = WebUtility.HtmlDecode(match.Groups[1].Value);
+        fields["__RequestVerificationToken"] = AntiforgeryToken(await Page(client, form));
         using var response = await client.PostAsync(path, new FormUrlEncodedContent(fields), _token);
         Assert.True(response.StatusCode == HttpStatusCode.Redirect, $"{path}: {response.StatusCode}");
     }
 
-    private sealed class DeviceHandler(Stub runtime, IServiceProvider services) : HttpMessageHandler
+    private sealed class DeviceHandler(Stub runtime, IServiceProvider services,
+        System.Collections.Concurrent.ConcurrentQueue<string> posts) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var uri = request.RequestUri!;
             Assert.Equal("127.0.0.1", uri.Host);
+            if (request.Method == HttpMethod.Post)
+                posts.Enqueue(uri.AbsolutePath);
             var context = new DefaultHttpContext { RequestServices = services };
             context.Request.Path = uri.AbsolutePath;
             context.Request.Method = request.Method.Method;

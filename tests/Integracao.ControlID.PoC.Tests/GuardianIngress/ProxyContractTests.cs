@@ -24,6 +24,30 @@ public class ProxyContractTests
     }
 
     [Fact]
+    public void Empty_prefix_configuration_preserves_only_the_default_routes()
+    {
+        var options = Options(new()
+        {
+            ["Proxy:SharedKey"] = Guid.NewGuid().ToString(),
+            ["Proxy:AllowedPathPrefixes"] = "",
+            ["Proxy:NonceHeaderName"] = "X-Test-Nonce",
+            ["Proxy:SignatureHeaderName"] = "X-Test-Signature",
+            ["Proxy:SharedKeyHeaderName"] = "X-Test-Key",
+            ["Proxy:TimestampHeaderName"] = "X-Test-Time",
+            ["Proxy:InboundSharedKeyHeaderName"] = "X-Test-Source"
+        });
+        options.Validate();
+        Assert.True(options.IsPathAllowed("/api/notifications/card"));
+        Assert.False(options.IsPathAllowed("/"));
+        Assert.False(options.IsPathAllowed("/other"));
+        Assert.Equal("X-Test-Nonce", options.NonceHeaderName);
+        Assert.Equal("X-Test-Signature", options.SignatureHeaderName);
+        Assert.Equal("X-Test-Key", options.SharedKeyHeaderName);
+        Assert.Equal("X-Test-Time", options.TimestampHeaderName);
+        Assert.Equal("X-Test-Source", options.InboundSharedKeyHeaderName);
+    }
+
+    [Fact]
     public void Defaults_require_configuration_and_limit_clients_to_loopback()
     {
         var options = Options(new());

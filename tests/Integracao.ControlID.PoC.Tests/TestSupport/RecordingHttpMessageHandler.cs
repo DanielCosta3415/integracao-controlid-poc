@@ -9,6 +9,7 @@ public sealed class RecordingHttpMessageHandler : HttpMessageHandler
 
     public List<RecordedHttpRequest> Requests { get; } = [];
     public Func<Task>? BeforeSend { get; init; }
+    public Func<RecordedHttpRequest, (HttpStatusCode Status, string Json)>? Respond { get; set; }
 
     public void EnqueueJson(string json, HttpStatusCode statusCode = HttpStatusCode.OK)
     {
@@ -32,7 +33,7 @@ public sealed class RecordingHttpMessageHandler : HttpMessageHandler
             : await request.Content.ReadAsByteArrayAsync(cancellationToken);
         var body = Encoding.UTF8.GetString(bodyBytes);
 
-        Requests.Add(new RecordedHttpRequest(
+        var recorded = new RecordedHttpRequest(
             request.Method.Method,
             request.RequestUri?.ToString() ?? string.Empty,
             body,
@@ -41,14 +42,27 @@ public sealed class RecordingHttpMessageHandler : HttpMessageHandler
             request.Headers.ToDictionary(
                 header => header.Key,
                 header => string.Join(",", header.Value),
-                StringComparer.OrdinalIgnoreCase)));
+                StringComparer.OrdinalIgnoreCase));
 
-        return _responses.Count == 0
-            ? new HttpResponseMessage(HttpStatusCode.OK)
+        lock (Requests)
+        {
+            Requests.Add(recorded);
+            if (Respond != null)
             {
-                Content = new StringContent("{}", Encoding.UTF8, "application/json")
+                var response = Respond(recorded);
+                return new HttpResponseMessage(response.Status)
+                {
+                    Content = new StringContent(response.Json, Encoding.UTF8, "application/json")
+                };
             }
-            : _responses.Dequeue();
+
+            return _responses.Count == 0
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{}", Encoding.UTF8, "application/json")
+                }
+                : _responses.Dequeue();
+        }
     }
 }
 

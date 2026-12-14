@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$OutputDirectory)
+param([Parameter(Mandatory)][string]$OutputDirectory, [switch]$WithoutJunction)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
@@ -38,12 +38,20 @@ $candidates = @(Get-SqliteRetentionCandidate @plan -RestoreSucceeded)
 if ($candidates.Count -ne 1 -or $candidates[0] -ne $generations[2].FullName) {
     throw "Retention must spare the two newest verified generations"
 }
+if (@(Get-BackupDirectories (Join-Path $OutputDirectory 'missing')).Count) { throw "Unexpected backup" }
 $target = New-Item -ItemType Directory -Path (Join-Path $OutputDirectory "fixture-target")
-$link = Join-Path $generations[2].FullName "nested-link"
-New-Item -ItemType Junction -Path $link -Target $target.FullName | Out-Null
-Assert-Blocked { Get-SqliteRetentionCandidate @plan -RestoreSucceeded } "*reparse points*"
-[IO.Directory]::Delete($link, $false)
-if (-not (Test-Path -LiteralPath $target.FullName)) { throw "Junction target was lost" }
+if (Test-BackupGeneration $target $source) { throw "Missing manifest accepted" }
+$outside = New-Item -ItemType Directory -Path (Join-Path $target.FullName "nested")
+Assert-Blocked {
+    Get-SqliteRetentionCandidate -Generations $generations -Expired @($outside) -OutputDirectory $OutputDirectory -RestoreSucceeded
+} "*outside output directory*"
+if (-not $WithoutJunction) {
+    $link = Join-Path $generations[2].FullName "nested-link"
+    New-Item -ItemType Junction -Path $link -Target $target.FullName | Out-Null
+    Assert-Blocked { Get-SqliteRetentionCandidate @plan -RestoreSucceeded } "*reparse points*"
+    [IO.Directory]::Delete($link, $false)
+    if (-not (Test-Path -LiteralPath $target.FullName)) { throw "Junction target was lost" }
+}
 foreach ($index in 1, 2) {
     Set-Content -LiteralPath (Join-Path $generations[$index].FullName "fixture.db") -Value "changed"
 }

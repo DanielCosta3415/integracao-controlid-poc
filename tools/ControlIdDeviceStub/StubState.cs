@@ -889,8 +889,9 @@ sealed class StubState
         return node switch
         {
             JsonArray array => array,
-            JsonObject obj => [obj],
-            _ => []
+            // A JsonArray would try to take ownership of the request's child node.
+            JsonObject obj => new JsonNode?[] { obj },
+            _ => Array.Empty<JsonNode?>()
         };
     }
 
