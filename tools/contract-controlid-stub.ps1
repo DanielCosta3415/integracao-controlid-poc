@@ -262,3 +262,7 @@ finally {
     $client.Dispose()
     Pop-Location
 }
+
+# A sonda de sessao expirada retorna 1 por contrato. A CI le LASTEXITCODE;
+# sinalize sucesso apenas depois de todas as assercoes e da limpeza.
+exit 0

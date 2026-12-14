@@ -81,7 +81,7 @@ bloqueia uploads da configuração avançada e pode desabilitar o workflow.
 | Desempenho | `tools/performance-baseline.ps1 -FailOnBudget` | p95 local supera 1 s ou o stub supera 768 MiB. |
 | SQLite após a compilação | `python tests/scripts/test_sqlite_backup.py` | No Windows, verifica uma transação WAL pendente e a seleção de gerações para retenção. Não exige EFS no executor da CI. |
 | Verificação integrada local | `tools/smoke-localhost.ps1` | No Windows, exige `Get-NetTCPConnection` para conferir os processos que escutam nas portas. Falha se a identidade divergir ou se um fluxo produzir resultado incorreto. O endereço `localhost` da aplicação é fixado em IPv4 durante o teste Push. |
-| Contrato simulado Control iD | `tools/contract-controlid-stub.ps1` | O simulador não cumpre autenticação, sessão ou consulta de informações do sistema. |
+| Contrato simulado Control iD | `tools/contract-controlid-stub.ps1 -StrictContract` | Falha se o simulador divergir das respostas, dos perfis, da paginação ou da exportação esperados. A sonda deve aceitar a sessão válida e rejeitar a expirada. O script retorna zero somente após validar ambos os resultados e concluir as demais verificações. |
 | Formatação/análise estática | `dotnet format --verify-no-changes` | Código fora do padrão. |
 | Espaços em branco | `git diff --check $base HEAD` | Espaço em branco inválido ou marcador de conflito nas alterações versionadas. |
 | Documentação | `tools/validate-documentation.ps1` | Inventário, UTF-8, metadados, links, caminhos, blocos, licença ou mapa de testes ficam inconsistentes. |
@@ -188,7 +188,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\validate-coverage.ps1
 powershell -ExecutionPolicy Bypass -File .\tools\maintainability-check.ps1
 powershell -ExecutionPolicy Bypass -File .\tools\performance-baseline.ps1 -FailOnBudget
 powershell -ExecutionPolicy Bypass -File .\tools\smoke-localhost.ps1
-powershell -ExecutionPolicy Bypass -File .\tools\contract-controlid-stub.ps1
+pwsh -NoProfile -File .\tools\contract-controlid-stub.ps1 -StrictContract
 dotnet format .\Integracao.ControlID.PoC.sln --verify-no-changes --no-restore -v:minimal
 dotnet format .\tools\ControlIdCallbackSigningProxy\ControlIdCallbackSigningProxy.csproj --verify-no-changes --no-restore -v:minimal
 git diff --check
