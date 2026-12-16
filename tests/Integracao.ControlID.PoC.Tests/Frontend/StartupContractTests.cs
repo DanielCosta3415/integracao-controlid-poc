@@ -1,0 +1,92 @@
+using System.Net;
+using System.Text.Json;
+using Integracao.ControlID.PoC.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+
+namespace Integracao.ControlID.PoC.Tests.Frontend;
+
+public sealed class StartupContractTests
+{
+    private static readonly WebApplicationFactoryClientOptions NoRedirect = new() { AllowAutoRedirect = false };
+
+    [Theory]
+    [InlineData(true, HttpStatusCode.OK, "Healthy")]
+    [InlineData(false, HttpStatusCode.ServiceUnavailable, "Unhealthy")]
+    public async Task Health_probes_distinguish_process_from_migration_readiness(
+        bool migrate, HttpStatusCode expected, string state)
+    {
+        using var factory = new PocWebApplicationFactory();
+        using var app = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Database:ApplyMigrationsOnStartup", migrate.ToString());
+            builder.UseSetting("Database:Encryption:RequireProtectedSensitiveColumns", "false");
+            builder.UseSetting("Security:RequireHttps", "true");
+            builder.UseSetting("Security:HttpsPort", "8443");
+        });
+        using var client = app.CreateClient(NoRedirect);
+        await CheckProbeAsync(client, "live", HttpStatusCode.OK, "Healthy");
+        await CheckProbeAsync(client, "ready", expected, state);
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IntegracaoControlIDContext>();
+        var pending = await db.Database.GetPendingMigrationsAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(!migrate, pending.Any());
+        using var redirect = await client.GetAsync("/Auth/LocalLogin?test=1", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.PermanentRedirect, redirect.StatusCode);
+        Assert.Equal(new Uri("https://localhost:8443/Auth/LocalLogin?test=1"), redirect.Headers.Location);
+    }
+
+    private static async Task CheckProbeAsync(HttpClient client, string path, HttpStatusCode code, string state)
+    {
+        using var result = await client.GetAsync("/health/" + path, TestContext.Current.CancellationToken);
+        Assert.Equal(code, result.StatusCode);
+        Assert.True(result.Headers.CacheControl?.NoStore);
+        using var json = JsonDocument.Parse(await result.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var field = Assert.Single(json.RootElement.EnumerateObject());
+        Assert.Equal("status", field.Name);
+        Assert.Equal(state, field.Value.GetString());
+    }
+
+    [Fact]
+    public async Task Proxy_configuration_bounds_forwarding_depth_and_ignores_invalid_addresses()
+    {
+        using var factory = new PocWebApplicationFactory();
+        using var app = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("ForwardedHeaders:Enabled", "true");
+            builder.UseSetting("Database:Encryption:RequireProtectedSensitiveColumns", "true");
+            builder.UseSetting("ForwardedHeaders:ForwardLimit", "99");
+            builder.UseSetting("ForwardedHeaders:KnownProxies:0", "192.0.2.19");
+            builder.UseSetting("ForwardedHeaders:KnownProxies:1", "invalid");
+        });
+        var options = app.Services.GetRequiredService<IOptions<ForwardedHeadersOptions>>().Value;
+        Assert.Equal(10, options.ForwardLimit);
+        Assert.Contains(IPAddress.Parse("192.0.2.19"), options.KnownProxies);
+        Assert.DoesNotContain(IPAddress.Any, options.KnownProxies);
+        using var client = app.CreateClient(NoRedirect);
+        await CheckProbeAsync(client, "live", HttpStatusCode.OK, "Healthy");
+    }
+
+    [Theory]
+    [InlineData("/js/site.js?v=fixture", true)]
+    [InlineData("/js/site.js", false)]
+    public async Task Only_versioned_static_assets_receive_immutable_cache_policy(string url, bool immutable)
+    {
+        using var factory = new PocWebApplicationFactory();
+        using var client = factory.CreateClient(NoRedirect);
+        using var response = await client.GetAsync(url, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var policy = response.Headers.CacheControl;
+        Assert.Equal(immutable, policy?.Extensions.Any(e => e.Name == "immutable") == true);
+        if (immutable)
+        {
+            Assert.NotNull(policy);
+            Assert.True(policy.Public);
+            Assert.Equal(TimeSpan.FromDays(365), policy.MaxAge);
+        }
+    }
+}
