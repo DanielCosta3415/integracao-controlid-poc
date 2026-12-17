@@ -63,7 +63,7 @@ namespace Integracao.ControlID.PoC.Models.ControlIDApi
         /// </summary>
         public override string ToString()
         {
-            return $"PushCommand: Id={CommandId}, Type={CommandType}, Status={Status}, DeviceId={DeviceId}, UserId={UserId}, ReceivedAt={ReceivedAt}";
+            return $"PushCommand: Id={CommandId}, ReceivedAt={ReceivedAt:O}";
         }
 
         // Adicione outros campos conforme o tipo de comando/evento recebido da sua API.

@@ -58,7 +58,7 @@ namespace Integracao.ControlID.PoC.Models.ControlIDApi
         /// </summary>
         public override string ToString()
         {
-            return $"[MonitorEvent] Id={EventId}, Type={EventType}, Device={DeviceId}, User={UserId}, At={ReceivedAt}, SourceIp={SourceIp}, Notes={Notes}";
+            return $"[MonitorEvent] Id={EventId}, At={ReceivedAt:O}";
         }
 
         // Adicione outros campos conforme a estrutura dos eventos recebidos da sua API.

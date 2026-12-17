@@ -58,7 +58,7 @@ namespace Integracao.ControlID.PoC.Models.ControlIDApi
         /// </summary>
         public override string ToString()
         {
-            return $"[{OccurredAt:O}] ErrorId={ErrorId}, Status={StatusCode}, Path={Path}, User={User}, Message={Message}, Inner={InnerException}, StackTrace={StackTrace}";
+            return $"[{OccurredAt:O}] ErrorId={ErrorId}, Status={StatusCode}";
         }
 
         // Adicione outros campos conforme necessidade do seu projeto.

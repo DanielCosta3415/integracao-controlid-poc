@@ -35,9 +35,10 @@ namespace Integracao.ControlID.PoC.Middlewares
                 var response = context.Response;
 
                 var correlationId = ObservabilityConstants.GetCorrelationId(context);
+                var route = ResolveMetricPath(context);
                 OperationalMetrics.RecordHttpRequest(
                     request.Method,
-                    ResolveMetricPath(context),
+                    route,
                     response.StatusCode,
                     sw.Elapsed.TotalMilliseconds);
                 RecordProductAnalytics(request, response.StatusCode, sw.Elapsed.TotalMilliseconds);
@@ -48,7 +49,7 @@ namespace Integracao.ControlID.PoC.Middlewares
                     "[{Timestamp}] {Method} {Path} => {StatusCode} ({Elapsed} ms) IP:{IPRef} User:{UserRef} Correlation:{CorrelationId} Trace:{TraceId}",
                     DateTime.UtcNow,
                     PrivacyLogHelper.SanitizeForLog(request.Method),
-                    PrivacyLogHelper.SanitizeForLog(request.Path.Value),
+                    PrivacyLogHelper.SanitizeForLog(route),
                     response.StatusCode,
                     sw.ElapsedMilliseconds,
                     PrivacyLogHelper.PseudonymizeIp(context.Connection.RemoteIpAddress),
@@ -75,9 +76,11 @@ namespace Integracao.ControlID.PoC.Middlewares
 
         private static string ResolveMetricPath(HttpContext context)
         {
-            return context.GetEndpoint() is RouteEndpoint routeEndpoint
-                ? routeEndpoint.RoutePattern.RawText ?? "matched"
-                : "unmatched";
+            if (context.GetEndpoint() is not RouteEndpoint routeEndpoint)
+                return "unmatched";
+
+            var pattern = routeEndpoint.RoutePattern.RawText;
+            return string.IsNullOrWhiteSpace(pattern) ? "matched" : pattern;
         }
 
         private static void RecordProductAnalytics(HttpRequest request, int statusCode, double elapsedMilliseconds)

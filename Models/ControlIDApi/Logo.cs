@@ -58,7 +58,7 @@ namespace Integracao.ControlID.PoC.Models.ControlIDApi
         /// </summary>
         public override string ToString()
         {
-            return $"Logo Id={Id}, FileName={FileName}, Format={Format}, Size={FileSize}, Timestamp={Timestamp}, Description={Description}";
+            return $"Logo Id={Id}, Size={FileSize}, Timestamp={Timestamp:O}";
         }
 
         // Adicione outros campos conforme resposta da API ou necessidades do projeto.

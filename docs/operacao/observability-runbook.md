@@ -100,6 +100,13 @@ e exposição de usuário, IP, query, body ou segredo.
 
 ## Métricas instrumentadas
 
+No evento de conclusão HTTP, `Path` identifica o padrão de rota, sem os valores
+informados na URL. O middleware registra `matched` se o padrão não tiver texto
+e `unmatched` se não houver um endpoint de rota. Para investigar uma requisição
+específica, use `CorrelationId` e `TraceId`. Nos registros do manipulador de
+eventos do Monitor, use `MonitorEventId` para correlacionar a persistência e
+as falhas, sem depender do identificador do dispositivo.
+
 As métricas são publicadas via `System.Diagnostics.Metrics` no meter
 `Integracao.ControlID.PoC.Operations` e também expostas em `/metrics` em formato
 Prometheus text, sem dependência externa. Labels de rota substituem segmentos

@@ -58,7 +58,7 @@ namespace Integracao.ControlID.PoC.Models.ControlIDApi
         /// </summary>
         public override string ToString()
         {
-            return $"QRCode: Id={Id}, UserId={UserId}, Value={Value}, Status={Status}";
+            return $"QRCode: Id={Id}";
         }
 
         // Adicione outros campos conforme resposta da API ou necessidade do projeto.

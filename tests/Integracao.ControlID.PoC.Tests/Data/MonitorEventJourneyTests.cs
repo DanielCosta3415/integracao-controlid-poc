@@ -86,12 +86,24 @@ public sealed class MonitorEventJourneyTests
 
         input.EventId = saved.EventId;
         input.Payload = "replacement";
+        Exception? persistenceFailure = null;
+        db.Context.SaveChangesFailed += (_, args) => persistenceFailure = args.Exception;
         await handler.HandleMonitorEventAsync(input);
         db.Context.ChangeTracker.Clear();
         var unchanged = await db.Context.MonitorEvents.AsNoTracking().SingleAsync(ct);
         Assert.Equal(saved.Payload, unchanged.Payload);
-        var failure = Assert.Single(logger.Errors);
-        var update = Assert.IsType<DbUpdateException>(failure);
+        Assert.Null(Assert.Single(logger.Errors));
+        Assert.Contains(nameof(DbUpdateException), logger.Messages.Last());
+        Assert.Equal(2, logger.Messages.Count);
+        Assert.All(logger.Messages, message =>
+        {
+            Assert.Contains(saved.EventId.ToString(), message);
+            Assert.DoesNotContain(input.DeviceId, message);
+            Assert.DoesNotContain(input.EventType, message);
+            Assert.DoesNotContain(input.UserId, message);
+            Assert.DoesNotContain(saved.Payload, message);
+        });
+        var update = Assert.IsType<DbUpdateException>(persistenceFailure);
         Assert.Equal(19, Assert.IsType<Microsoft.Data.Sqlite.SqliteException>(update.InnerException).SqliteErrorCode);
         Assert.Equal(saved.EventId, Assert.IsType<Models.Database.MonitorEventLocal>(Assert.Single(update.Entries).Entity).EventId);
     }
@@ -99,11 +111,13 @@ public sealed class MonitorEventJourneyTests
     private sealed class EventLog : ILogger<MonitorEventHandler>
     {
         public List<Exception?> Errors { get; } = [];
+        public List<string> Messages { get; } = [];
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
         public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception,
             Func<TState, Exception?, string> formatter)
         {
+            Messages.Add(formatter(state, exception));
             if (level == LogLevel.Error)
                 Errors.Add(exception);
         }

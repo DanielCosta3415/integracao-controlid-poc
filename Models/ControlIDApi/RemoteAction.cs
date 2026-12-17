@@ -64,7 +64,7 @@ namespace Integracao.ControlID.PoC.Models.ControlIDApi
         /// </summary>
         public override string ToString()
         {
-            return $"RemoteAction: Id={Id}, Action={Action}, PerformedBy={PerformedBy}, Status={StatusCode}, Result={Result}";
+            return $"RemoteAction: Id={Id}, Status={StatusCode}, ExecutedAt={ExecutedAt:O}";
         }
 
         // Adicione outros campos conforme resposta da API ou necessidades do projeto.

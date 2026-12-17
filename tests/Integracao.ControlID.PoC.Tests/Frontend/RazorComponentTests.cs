@@ -26,12 +26,15 @@ namespace Integracao.ControlID.PoC.Tests.Frontend;
 // Component rendering includes tag helpers, but does not imply a routable controller action.
 public sealed partial class RazorComponentTests(PocWebApplicationFactory factory) : IClassFixture<PocWebApplicationFactory>
 {
-    private async Task<string> RenderAsync(string path, object model)
+    private async Task<string> RenderAsync(string path, object model,
+        Action<ViewDataDictionary, ITempDataDictionary>? configure = null, ISession? session = null)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var http = new DefaultHttpContext { RequestServices = services };
         http.Request.Host = new HostString("localhost");
+        if (session is not null)
+            http.Session = session;
         http.Request.Scheme = "https";
         http.SetEndpoint(new Endpoint(null, EndpointMetadataCollection.Empty, "component"));
         var routes = new RouteData();
@@ -47,6 +50,7 @@ public sealed partial class RazorComponentTests(PocWebApplicationFactory factory
             Model = model
         };
         var temp = services.GetRequiredService<ITempDataDictionaryFactory>().GetTempData(http);
+        configure?.Invoke(data, temp);
         using var writer = new StringWriter();
         await view.RenderAsync(new ViewContext(action, view, data, temp, writer, new HtmlHelperOptions()));
         return writer.ToString();

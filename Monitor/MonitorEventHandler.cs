@@ -24,12 +24,13 @@ namespace Integracao.ControlID.PoC.Monitor
         /// </summary>
         public async Task HandleMonitorEventAsync(MonitorEvent evt)
         {
+            var eventId = Guid.Empty;
             try
             {
-                // Mapeia o evento recebido (API) para o modelo local.
+                eventId = evt.EventId == Guid.Empty ? Guid.NewGuid() : evt.EventId;
                 var monitorEventLocal = new MonitorEventLocal
                 {
-                    EventId = evt.EventId == Guid.Empty ? Guid.NewGuid() : evt.EventId,
+                    EventId = eventId,
                     EventType = evt.EventType,
                     Payload = evt.Payload,
                     Status = evt.Notes,
@@ -41,15 +42,12 @@ namespace Integracao.ControlID.PoC.Monitor
 
                 await _monitorEventRepository.AddMonitorEventAsync(monitorEventLocal);
 
-                _logger.LogInformation("Evento monitorado processado e salvo: {EventType} ({DeviceId})", evt.EventType, evt.DeviceId);
-
-                // Outras ações: notificação, log externo, integração com SignalR, etc.
-                // Exemplo: await _notifier.NotifyAsync(monitorEventLocal);
+                _logger.LogInformation("Evento monitorado salvo: {MonitorEventId}.", eventId);
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Erro ao processar evento monitorado do equipamento {DeviceId}.", evt.DeviceId);
-                // Pode-se persistir log de erro localmente ou escalar para mecanismo de alerta.
+                _logger.LogError("Erro ao processar evento monitorado {MonitorEventId}: {FailureType}.",
+                    eventId, ex.GetType().Name);
             }
         }
     }
