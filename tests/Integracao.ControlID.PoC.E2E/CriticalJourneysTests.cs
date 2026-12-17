@@ -285,6 +285,25 @@ public sealed partial class CriticalJourneysTests
             await held.AbortAsync("aborted");
         }
 
+        var leaving = new TaskCompletionSource<IRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync(uploadUrl, route =>
+        {
+            leaving.SetResult(route);
+            return Task.CompletedTask;
+        }, new() { Times = 1 });
+        await submit.ClickAsync();
+        var leavingRoute = await leaving.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        try
+        {
+            await Assertions.Expect(submit).ToHaveAttributeAsync("aria-disabled", "true");
+            await page.EvaluateAsync("() => window.dispatchEvent(new PageTransitionEvent('pagehide'))");
+            await AssertFinishedAsync("Envio cancelado neste navegador.");
+        }
+        finally
+        {
+            await leavingRoute.AbortAsync("aborted");
+        }
+
         expectedDiagnostics.Add("net::ERR_CONNECTION_FAILED");
         await page.RouteAsync(uploadUrl, route => route.AbortAsync("connectionfailed"), new() { Times = 1 });
         await submit.ClickAsync();

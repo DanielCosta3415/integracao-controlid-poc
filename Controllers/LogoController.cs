@@ -141,7 +141,7 @@ namespace Integracao.ControlID.PoC.Controllers
                     Response,
                     metadata,
                     $"logo_slot_{id.Value}.{GetFileExtension(metadata.ContentType)}",
-                    "image/jpeg"),
+                    "image/png"),
                 additionalQuery: $"id={id.Value}",
                 cancellationToken: HttpContext.RequestAborted);
             if (!result.Success)

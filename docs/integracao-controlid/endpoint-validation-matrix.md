@@ -32,6 +32,10 @@ métodos, corpos e requisitos de sessão.
 | Produto/licença | iDFace, iDFlex, iDBox, Pro e Enterprise | CÓDIGO, TESTE, perfis STUB | Modelo, firmware e licença específicos |
 | Alto impacto | reset, recovery, remoção de admins e reboot | CÓDIGO e TESTE de bloqueio | Execução manual aprovada e rollback |
 
+No download de logotipos, se o equipamento não informar o tipo de conteúdo,
+a PoC usa `image/png` e a extensão `.png`. Esse padrão não converte os bytes
+nem comprova o formato da imagem recebida.
+
 ## Regras de atualização
 
 1. Não promover `STUB` para `FÍSICO` por inferência.

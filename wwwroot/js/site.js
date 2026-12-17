@@ -126,7 +126,8 @@
     }
   };
 
-  const getSearchResultOptions = () => Array.from(searchResults?.querySelectorAll(".command-result") || []);
+  // Chamado apenas pelos eventos registrados quando ambos os elementos existem.
+  const getSearchResultOptions = () => Array.from(searchResults.querySelectorAll(".command-result"));
 
   const setActiveSearchResult = (index) => {
     const options = getSearchResultOptions();
@@ -331,21 +332,6 @@
     });
   };
 
-  const setCachedSearchItems = (term, items) => {
-    if (searchResultCache.has(term)) {
-      searchResultCache.delete(term);
-    }
-
-    searchResultCache.set(term, items);
-
-    if (searchResultCache.size > SEARCH_CACHE_LIMIT) {
-      const oldestKey = searchResultCache.keys().next().value;
-      if (oldestKey) {
-        searchResultCache.delete(oldestKey);
-      }
-    }
-  };
-
   const buildDefaultSearchItems = () => {
     const token = `${Array.from(favoriteSet).sort().join("|")}::${recentKeys.join("|")}`;
     if (token === defaultSearchToken) {
@@ -372,7 +358,10 @@
     // PERFORMANCE: os módulos são estáticos durante a sessão; um cache pequeno
     // evita repetir filtros de string para buscas digitadas com frequência.
     const items = modules.filter((item) => item.searchIndex.includes(term)).slice(0, MAX_SEARCH_RESULTS);
-    setCachedSearchItems(term, items);
+    searchResultCache.set(term, items);
+    if (searchResultCache.size > SEARCH_CACHE_LIMIT) {
+      searchResultCache.delete(searchResultCache.keys().next().value);
+    }
     return items;
   };
 
@@ -394,10 +383,6 @@
   };
 
   const renderSearchResults = (query, force = false) => {
-    if (!searchResults) {
-      return;
-    }
-
     const term = normalizeSearchTerm(query);
     const items = resolveSearchItems(term);
     const token = `${term}|${items.map((item) => item.key).join("|")}`;
@@ -713,12 +698,8 @@
   updateTopMenuLayoutState();
 
   document.addEventListener("click", (event) => {
-    const target = event.target;
-    if (!(target instanceof Node)) {
-      return;
-    }
-
-    if (!topMenus.some((menu) => menu.contains(target))) {
+    const path = event.composedPath();
+    if (!topMenus.some((menu) => path.includes(menu))) {
       closeTopMenus();
     }
   });

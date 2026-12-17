@@ -76,6 +76,14 @@ public sealed class ConnectedApplicationTests
 
         await CheckProtectedFormsAsync(client, runtime.Device.Session, password);
         await CheckDeviceRecordsAsync(client);
+        var records = runtime.Device.LoadObjects(new JsonObject { ["object"] = "templates" });
+        var templates = System.Text.Json.JsonSerializer.SerializeToNode(records)!["templates"]!.AsArray();
+        var record = Assert.Single(templates)!;
+        var template = record["template"]!.GetValue<string>();
+        Assert.NotEmpty(template);
+        var details = WebUtility.HtmlDecode(await Page(client, $"/BiometricTemplates/Details/{record["id"]}"));
+        Assert.Contains("Conteúdo protegido", details);
+        Assert.DoesNotContain(template, details);
         await CheckEventDetailsAsync(client, app.Services);
         using var missingDomain = await client.GetAsync("/Workspace/Domain/unknown-fixture", _token);
         Assert.Equal(HttpStatusCode.NotFound, missingDomain.StatusCode);

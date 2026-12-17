@@ -151,6 +151,9 @@ Procedimento mínimo recomendado para incidente:
 
 ## Critérios de aceite de privacidade
 
+- A tela de detalhes de biometria informa se o template está presente, sem
+  incluir seu conteúdo no HTML. Esse controle não se estende ao formulário
+  de edição, que manipula o valor do template.
 - Fluxo que grava payload bruto documenta tabela, finalidade e forma de limpeza local.
 - Tela que apaga histórico local exige confirmação textual.
 - Mensagem ao usuário não expõe stack trace, secret, sessão, IP interno sensível ou payload completo.

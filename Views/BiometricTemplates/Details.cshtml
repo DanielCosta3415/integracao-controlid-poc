@@ -30,7 +30,7 @@
             <div class="app-detail-list__row"><dt>Validade inicial</dt><dd>@(Model.BeginTime?.ToString("dd/MM/yyyy HH:mm") ?? "-")</dd></div>
             <div class="app-detail-list__row"><dt>Validade final</dt><dd>@(Model.EndTime?.ToString("dd/MM/yyyy HH:mm") ?? "-")</dd></div>
             <div class="app-detail-list__row"><dt>Criado em</dt><dd>@(Model.CreatedAt?.ToString("dd/MM/yyyy HH:mm") ?? "-")</dd></div>
-            <div class="app-detail-list__row"><dt>Template</dt><dd><span class="app-inline-code">@Model.Template</span></dd></div>
+            <div class="app-detail-list__row"><dt>Template</dt><dd>@(string.IsNullOrWhiteSpace(Model.Template) ? "Não informado" : "Conteúdo protegido")</dd></div>
         </dl>
     </section>
 </div>

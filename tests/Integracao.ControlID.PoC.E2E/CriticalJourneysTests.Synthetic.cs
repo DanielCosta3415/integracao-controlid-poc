@@ -17,6 +17,8 @@ public sealed partial class CriticalJourneysTests
                     <summary data-topnav-summary>Menu</summary>
                     <div data-topnav-panel><a href="#perfil">Perfil</a></div>
                   </details>
+                  <button data-sidebar-toggle>Abrir barra</button>
+                  <button data-sidebar-close>Fechar barra</button>
                 </main>
                 <script src="/js/site.js"></script></html>
                 """
@@ -25,12 +27,34 @@ public sealed partial class CriticalJourneysTests
         var summary = page.Locator("summary");
         await summary.PressAsync("Enter");
         await Assertions.Expect(summary).ToHaveAttributeAsync("aria-expanded", "true");
+        // An adopted element keeps its original window's prototype chain.
+        await page.EvaluateAsync("""
+            () => {
+              const frame = document.body.appendChild(document.createElement("iframe"));
+              const button = frame.contentDocument.createElement("button");
+              document.body.appendChild(button);
+              try {
+                button.click();
+              } finally {
+                button.remove();
+                frame.remove();
+              }
+            }
+            """);
+        await Assertions.Expect(summary).ToHaveAttributeAsync("aria-expanded", "false");
+        await summary.PressAsync("Enter");
+        await Assertions.Expect(summary).ToHaveAttributeAsync("aria-expanded", "true");
         await summary.PressAsync("Tab");
         var link = page.GetByRole(AriaRole.Link);
         await Assertions.Expect(link).ToBeFocusedAsync();
         await link.PressAsync("Escape");
         await Assertions.Expect(summary).ToBeFocusedAsync();
         await Assertions.Expect(summary).ToHaveAttributeAsync("aria-expanded", "false");
+        var body = page.Locator("body");
+        await page.Locator("[data-sidebar-toggle]").ClickAsync();
+        Assert.True(await body.EvaluateAsync<bool>("body => body.classList.contains('sidebar-open')"));
+        await page.Locator("[data-sidebar-close]").ClickAsync();
+        Assert.False(await body.EvaluateAsync<bool>("body => body.classList.contains('sidebar-open')"));
     }
 
     private static async Task AssertLegacyControlsAsync(IPage page, Func<Task> captureAsync)
