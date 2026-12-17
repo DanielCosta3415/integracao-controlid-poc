@@ -28,7 +28,7 @@ namespace Integracao.ControlID.PoC.ViewModels.Auth
         [Phone(ErrorMessage = "Telefone inválido.")]
         [StringLength(LocalIdentityPolicy.PhoneMaxLength, ErrorMessage = "O telefone deve ter no máximo 32 caracteres.")]
         [Display(Name = "Telefone")]
-        public string Phone { get; set; } = string.Empty;
+        public string? Phone { get; set; }
 
         [Required(ErrorMessage = "Senha obrigatória.")]
         [StringLength(LocalIdentityPolicy.PasswordMaxLength, MinimumLength = LocalIdentityPolicy.PasswordMinLength, ErrorMessage = "A senha deve ter entre 12 e 128 caracteres.")]

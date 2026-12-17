@@ -139,6 +139,9 @@ recusa uma tabela já populada. A transação SQLite permite somente um primeiro
 cadastro; a conta recebe o papel `Administrator`. Depois disso, somente um
 administrador autenticado pode cadastrar outras contas, sempre como `Operator`.
 
+O provisionamento inicial não exige telefone. No formulário de cadastro,
+o telefone é opcional e, quando informado, deve ter um formato válido.
+
 Em demonstrações, use somente nomes e e-mails fictícios. A senha deve ter de 12
 a 128 caracteres. O repositório não fornece senha pronta para a conta local.
 
@@ -189,7 +192,9 @@ antes da adoção desse controle também exigem novo login.
 - Um administrador pode abrir o mesmo fluxo para outro identificador, mas a
   implementação ainda exige a senha atual dessa conta.
 - A senha é armazenada como hash PBKDF2; senha em claro não é persistida nem deve
-  aparecer em registros.
+  aparecer em registros. A verificação exige os tamanhos gerados pela PoC:
+  16 bytes de sal e 32 bytes de hash após a decodificação Base64. Registros
+  PBKDF2 incompletos ou com tamanhos diferentes não autenticam.
 - Hashes legados reconhecidos são atualizados para PBKDF2 após login válido,
   apenas se a credencial verificada ainda estiver vigente.
 - Usuário e e-mail compartilham o mesmo espaço de login: novos cadastros

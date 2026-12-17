@@ -1,0 +1,146 @@
+extern alias ControlIdDeviceStub;
+
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using StubState = ControlIdDeviceStub::StubState;
+
+namespace Integracao.ControlID.PoC.Tests.Tools;
+
+public sealed class StubStateBoundaryTests
+{
+    [Theory]
+    [InlineData("sec_boxs", 65793)]
+    [InlineData("network_interlocking_rules", 1)]
+    [InlineData("pins", 1)]
+    [InlineData("uhf_tags", 1)]
+    public void Numeric_upsert_updates_seed_and_assigns_next_id_to_new_row(string table, int seedId)
+    {
+        var state = new StubState();
+        var request = new JsonObject
+        {
+            ["object"] = table,
+            ["values"] = new JsonArray(
+                new JsonObject { ["id"] = seedId, ["marker"] = "updated" },
+                new JsonObject { ["marker"] = "added" })
+        };
+
+        AssertJson("""{"changes":2}""", state.CreateOrModifyObjects(request));
+
+        var query = new JsonObject
+        {
+            ["object"] = table,
+            ["fields"] = new JsonArray("id", "marker"),
+            ["order"] = new JsonArray("id")
+        };
+        var rows = Assert.IsType<JsonObject>(state.LoadObjects(query))[table]!;
+        AssertJson($$"""[{"id":{{seedId}},"marker":"updated"},{"id":{{seedId + 1}},"marker":"added"}]""", rows);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{}")]
+    [InlineData("""{"values":false}""")]
+    public void Missing_or_scalar_values_leave_unnamed_collection_unchanged(string? payload)
+    {
+        var state = new StubState();
+        state.CreateObjects(JsonNode.Parse("""{"values":{"marker":"keep"}}"""));
+        var body = payload is null ? null : JsonNode.Parse(payload);
+
+        AssertJson("""{"ids":[]}""", state.CreateObjects(body));
+        AssertJson("""{"changes":0}""", state.CreateOrModifyObjects(body));
+        state.ModifyObjects(body);
+        state.DestroyObjects(body);
+
+        AssertJson("""{"":[{"id":1,"marker":"keep"}]}""", state.LoadObjects(body));
+    }
+
+    [Fact]
+    public void Create_advances_past_large_string_id_and_falls_back_for_invalid_ids()
+    {
+        var state = new StubState();
+        var request = JsonNode.Parse("""
+            {"object":"sample","values":[{"id":"3000000000"},{"id":"invalid"},{"id":false},{"id":{}},{"id":2},{}]}
+            """);
+
+        AssertJson("""{"ids":[3000000000,3000000001,3000000002,3000000003,2,3000000004]}""",
+            state.CreateObjects(request));
+        AssertJson("""{"ids":[3000000005]}""",
+            state.CreateObjects(JsonNode.Parse("""{"object":"sample","values":{}}""")));
+    }
+
+    [Fact]
+    public void Null_and_scalar_batch_entries_receive_distinct_generated_ids()
+    {
+        var state = new StubState();
+        var request = JsonNode.Parse("""{"object":"sample","values":[null,42]}""");
+
+        AssertJson("""{"ids":[1,2]}""", state.CreateObjects(request));
+        AssertJson("""{"changes":2}""", state.CreateOrModifyObjects(request));
+
+        AssertJson("""{"sample":[{"id":1},{"id":2},{"id":3},{"id":4}]}""",
+            state.LoadObjects(JsonNode.Parse("""{"object":"sample"}""")));
+    }
+
+    [Fact]
+    public void Pagination_clamps_nonpositive_inputs_and_defaults_invalid_inputs()
+    {
+        var state = new StubState();
+        state.CreateObjects(JsonNode.Parse("""{"object":"sample","values":[{},{}]}"""));
+
+        AssertJson("""{"sample":[{"id":1}]}""",
+            state.LoadObjects(JsonNode.Parse("""{"object":"sample","offset":-2,"limit":0}""")));
+        AssertJson("""{"sample":[{"id":1},{"id":2}]}""",
+            state.LoadObjects(JsonNode.Parse("""{"object":"sample","offset":[],"limit":"invalid"}""")));
+    }
+
+    [Fact]
+    public void Empty_configuration_selection_returns_full_snapshot_and_non_object_updates_are_ignored()
+    {
+        var state = new StubState();
+        var snapshot = JsonSerializer.SerializeToNode(state.GetConfiguration(null))!.AsObject();
+        Assert.True(snapshot.ContainsKey("general"));
+        Assert.True(snapshot.ContainsKey("buzzer"));
+
+        Assert.True(JsonNode.DeepEquals(snapshot, JsonSerializer.SerializeToNode(state.SetConfiguration(new JsonArray()))));
+        Assert.True(JsonNode.DeepEquals(snapshot, JsonSerializer.SerializeToNode(state.GetConfiguration(new JsonObject()))));
+    }
+
+    [Fact]
+    public void Configuration_preserves_null_fields_but_omits_null_sections_from_selection()
+    {
+        var state = new StubState();
+        state.SetConfiguration(JsonNode.Parse("""{"extra":{"mode":"test","level":2},"other":{"level":1}}"""));
+        state.SetConfiguration(JsonNode.Parse("""{"extra":{"mode":null},"other":null}"""));
+
+        var selection = JsonNode.Parse("""{"extra":[],"other":[]}""");
+        AssertJson("""{"extra":{"mode":null,"level":2}}""", state.GetConfiguration(selection));
+
+        state.SetConfiguration(JsonNode.Parse("""{"extra":"replacement"}"""));
+        AssertJson("""{"extra":"replacement"}""", state.GetConfiguration(selection));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{}")]
+    [InlineData("""{"stop":null,"target":null}""")]
+    public void Missing_options_preserve_alarm_state_and_start_sip_with_empty_target(string? payload)
+    {
+        var state = new StubState();
+        var body = payload is null ? null : JsonNode.Parse(payload);
+
+        AssertJson("""{"active":true,"cause":7}""", state.GetAlarmStatus(body));
+        state.GetAlarmStatus(JsonNode.Parse("""{"stop":true}"""));
+        AssertJson("""{"active":false,"cause":0}""", state.GetAlarmStatus(body));
+
+        AssertJson("""{"success":true,"target":""}""", state.MakeSipCall(body));
+        AssertJson("""{"status":200,"in_call":true}""", state.GetSipStatus());
+        state.FinalizeSipCall();
+        AssertJson("""{"status":200,"in_call":false}""", state.GetSipStatus());
+    }
+
+    private static void AssertJson(string expected, object response)
+    {
+        var actual = JsonSerializer.SerializeToNode(response);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), actual), actual?.ToJsonString());
+    }
+}

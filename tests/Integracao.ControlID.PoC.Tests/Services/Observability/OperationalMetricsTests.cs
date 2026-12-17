@@ -169,6 +169,68 @@ public class OperationalMetricsTests
         }
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("invalid-connection")]
+    [InlineData("Mode=ReadOnly")]
+    [InlineData("DataSource=alternate.db")]
+    public void Storage_counts_sidecars_and_falls_back_to_local_database(string? connectionString)
+    {
+        var root = Directory.CreateTempSubdirectory("capacity-fixture-");
+        try
+        {
+            var path = Path.Combine(root.FullName, "integracao_controlid.db");
+            File.WriteAllBytes(path, [1]);
+            File.WriteAllBytes(path + "-wal", [2, 3]);
+            File.WriteAllBytes(path + "-shm", [4, 5, 6]);
+            File.WriteAllBytes(Path.Combine(root.FullName, "alternate.db"), [1, 2, 3, 4]);
+            var output = StorageSnapshot(root, connectionString);
+            var bytes = connectionString == "DataSource=alternate.db" ? 4 : 6;
+            Assert.Contains($"controlid_runtime_storage_local_bytes{{scope=\"sqlite\"}} {bytes}\n", output);
+            Assert.Contains("controlid_runtime_storage_scan_truncated{scope=\"sqlite\"} 0\n", output);
+            Assert.DoesNotContain(root.Name, output);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(100, 0)]
+    [InlineData(101, 1)]
+    public void Storage_scan_marks_only_incomplete_totals_as_truncated(int count, int truncated)
+    {
+        var root = Directory.CreateTempSubdirectory("capacity-limit-");
+        try
+        {
+            var logs = root.CreateSubdirectory("Logs");
+            for (var i = 0; i < count; i++)
+                File.WriteAllBytes(Path.Combine(logs.FullName, $"{i}.log"), [1, 2]);
+            var output = StorageSnapshot(root, null);
+            Assert.Contains("controlid_runtime_storage_local_bytes{scope=\"logs\"} 200\n", output);
+            Assert.Contains($"controlid_runtime_storage_scan_truncated{{scope=\"logs\"}} {truncated}\n", output);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private static string StorageSnapshot(DirectoryInfo root, string? connectionString)
+    {
+        OperationalMetrics.ResetForTests();
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:DefaultConnection"] = connectionString,
+                ["Observability:CapacityMaxFilesPerScope"] = "1"
+            }).Build();
+        RuntimeCapacityMetricsProvider.RecordSnapshot(new CapacityTestServiceProvider(
+            configuration, new CapacityTestHostEnvironment(root.FullName)));
+        return PrometheusMetricsWriter.Format(OperationalMetrics.CaptureSnapshot()).ReplaceLineEndings("\n");
+    }
+
     private sealed class CapacityTestServiceProvider : IServiceProvider
     {
         private readonly IConfiguration _configuration;

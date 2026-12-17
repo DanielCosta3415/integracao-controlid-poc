@@ -1,6 +1,11 @@
+using System.Net;
+using System.Text.RegularExpressions;
+using Integracao.ControlID.PoC.Data;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Integracao.ControlID.PoC.Tests.Frontend;
 
@@ -31,6 +36,49 @@ public sealed class RenderedApplicationContractTests : IClassFixture<PocWebAppli
         Assert.Contains("data-val-length-max=\"128\"", html, StringComparison.Ordinal);
         Assert.Contains("id=\"mainContent\"", html, StringComparison.Ordinal);
         Assert.DoesNotContain(" onsubmit=", html, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("invalid", false)]
+    [InlineData("00000000", true)]
+    public async Task Registration_validates_optional_phone_before_persisting(string? phone, bool accepted)
+    {
+        using var factory = new PocWebApplicationFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        const string path = "/Auth/Register";
+        var ct = TestContext.Current.CancellationToken;
+        var html = await client.GetStringAsync(path, ct);
+        var token = Regex.Match(html, """name="__RequestVerificationToken"[^>]*value="([^"]+)""");
+        Assert.True(token.Success);
+        var password = Guid.NewGuid().ToString("N");
+        var fields = new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = WebUtility.HtmlDecode(token.Groups[1].Value),
+            ["Username"] = "fixture",
+            ["Name"] = "Registration Fixture",
+            ["Email"] = "fixture@example.invalid",
+            ["Password"] = password,
+            ["ConfirmPassword"] = password
+        };
+        if (phone != null)
+            fields["Phone"] = phone;
+        using var body = new FormUrlEncodedContent(fields);
+        using var response = await client.PostAsync(path, body, ct);
+        using var scope = factory.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<IntegracaoControlIDContext>().Users.AsNoTracking();
+        if (accepted)
+        {
+            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+            Assert.Equal(phone ?? string.Empty, (await users.SingleAsync(ct)).Phone);
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Contains("Telefone inválido.", WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(ct)));
+            Assert.False(await users.AnyAsync(ct));
+        }
     }
 
     [Fact]

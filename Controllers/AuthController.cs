@@ -310,7 +310,7 @@ namespace Integracao.ControlID.PoC.Controllers
                     Registration = model.Username,
                     Username = model.Username,
                     Email = model.Email,
-                    Phone = model.Phone,
+                    Phone = model.Phone ?? string.Empty,
                     PasswordHash = CryptoHelper.HashPassword(model.Password),
                     Salt = string.Empty,
                     Status = "active"

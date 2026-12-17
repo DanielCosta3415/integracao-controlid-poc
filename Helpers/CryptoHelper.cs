@@ -82,12 +82,16 @@ namespace Integracao.ControlID.PoC.Helpers
             {
                 var salt = Convert.FromBase64String(parts[2]);
                 var expectedHash = Convert.FromBase64String(parts[3]);
+                // Um registro incompleto não deve determinar o tamanho da comparação.
+                if (salt.Length != Pbkdf2SaltBytes || expectedHash.Length != Pbkdf2HashBytes)
+                    return false;
+
                 var actualHash = Rfc2898DeriveBytes.Pbkdf2(
                     password,
                     salt,
                     iterations,
                     HashAlgorithmName.SHA256,
-                    expectedHash.Length);
+                    Pbkdf2HashBytes);
 
                 return CryptographicOperations.FixedTimeEquals(actualHash, expectedHash);
             }
