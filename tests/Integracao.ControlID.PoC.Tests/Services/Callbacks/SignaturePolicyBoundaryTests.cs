@@ -1,0 +1,196 @@
+using Integracao.ControlID.PoC.Helpers;
+using Integracao.ControlID.PoC.Options;
+using Integracao.ControlID.PoC.Services.Callbacks;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Integracao.ControlID.PoC.Tests.Services.Callbacks;
+
+public class SignaturePolicyBoundaryTests
+{
+    private const string Signature = "X-ControlID-Signature";
+    private const string Timestamp = "X-ControlID-Timestamp";
+    private const string Nonce = "X-ControlID-Nonce";
+    private readonly TestClock _clock = new();
+
+    [Fact]
+    public void Validate_MissingSigningKeyFailsClosedBeforeReadingHeaders()
+    {
+        var validator = CreateValidator(" ");
+
+        var result = validator.Validate(new DefaultHttpContext().Request, "");
+
+        Assert.False(result.IsAllowed);
+        Assert.Equal(StatusCodes.Status500InternalServerError, result.StatusCode);
+        Assert.Null(result.ReceiptId);
+    }
+
+    [Theory]
+    [InlineData("not-a-date", "Callback timestamp is invalid.")]
+    [InlineData("9223372036854775807", "Callback timestamp is invalid.")]
+    [InlineData("-31", "Callback timestamp is outside the accepted window.")]
+    [InlineData("31", "Callback timestamp is outside the accepted window.")]
+    public void Validate_RejectsInvalidOrOutOfWindowSignedTimestamp(string timestamp, string message)
+    {
+        var validator = CreateValidator();
+        var request = SignedRequest(validator, timestamp);
+
+        AssertUnauthorized(validator.Validate(request, ""), message);
+    }
+
+    [Theory]
+    [InlineData("-30")]
+    [InlineData("30")]
+    [InlineData("1970-01-01T01:00:00+01:00")]
+    public void Validate_AcceptsInclusiveSkewAndOffsetDatesWithMaximumNonce(string timestamp)
+    {
+        var validator = CreateValidator();
+        var request = SignedRequest(validator, timestamp, new string('n', 128));
+
+        var result = validator.Validate(request, "");
+
+        Assert.True(result.IsAllowed);
+        Assert.NotNull(result.ReceiptId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Validate_RejectsSignedNonceWithControlCharacterOrExcessLength(bool control)
+    {
+        var validator = CreateValidator();
+        var request = SignedRequest(validator, nonce: control ? "a\tb" : new string('n', 129));
+
+        AssertUnauthorized(validator.Validate(request, ""), "Callback nonce is invalid.");
+    }
+
+    [Theory]
+    [InlineData("!invalid!")]
+    [InlineData("AA==")]
+    public void Validate_MalformedOrShortSignatureDoesNotReserveNonce(string invalid)
+    {
+        var validator = CreateValidator();
+        var request = SignedRequest(validator);
+        var valid = request.Headers[Signature].ToString();
+        request.Headers[Signature] = invalid;
+
+        AssertUnauthorized(validator.Validate(request, ""), "Callback signature is invalid.");
+
+        request.Headers[Signature] = $" ShA256= {valid} ";
+        Assert.True(validator.Validate(request, "").IsAllowed);
+    }
+
+    [Fact]
+    public void Validate_BlankHeaderConfigurationUsesDefaultNamesAndNullBodyMatchesEmpty()
+    {
+        var validator = CreateValidator();
+        var request = new DefaultHttpContext().Request;
+        request.Method = HttpMethods.Post;
+        request.Headers[Timestamp] = "0";
+        request.Headers[Nonce] = "fixture";
+        request.Headers[Signature] = validator.ComputeSignature(request, (string)null!, "0", "fixture");
+
+        Assert.True(validator.Validate(request, "").IsAllowed);
+        Assert.Equal(StatusCodes.Status409Conflict, validator.Validate(request, (string)null!).StatusCode);
+    }
+
+    [Fact]
+    public void ReleaseAfterFailedPersistence_ExpiredReservationCannotReleaseItsReplacement()
+    {
+        var validator = CreateValidator();
+        var original = validator.Validate(SignedRequest(validator), "");
+        Assert.True(original.IsAllowed);
+
+        _clock.Now = DateTimeOffset.UnixEpoch.AddSeconds(60);
+        var request = SignedRequest(validator, "60");
+        var replacement = validator.Validate(request, "");
+        Assert.True(replacement.IsAllowed);
+        Assert.NotNull(original.ReceiptId);
+        Assert.Equal(original.ReceiptId, replacement.ReceiptId);
+
+        original.ReleaseAfterFailedPersistence();
+        var replay = validator.Validate(request, "");
+        Assert.Equal(StatusCodes.Status409Conflict, replay.StatusCode);
+        replay.ReleaseAfterFailedPersistence();
+        Assert.Equal(StatusCodes.Status409Conflict, validator.Validate(request, "").StatusCode);
+    }
+
+    [Fact]
+    public void NormalizeForDisplay_TruncatesOnlyAfterRemovingControls()
+    {
+        var limit = new string('x', 240);
+
+        Assert.Equal(limit, SecurityTextHelper.NormalizeForDisplay("\0" + limit));
+        Assert.Equal(new string('x', 237) + "...", SecurityTextHelper.NormalizeForDisplay(limit + "y"));
+    }
+
+    [Theory]
+    [InlineData("\0\uFFFD", "fallback")]
+    [InlineData("  a\u00C3\u00B1o\n", "a\u00F1o")]
+    public void NormalizeForDisplay_HandlesEmptyAndLegacyEncodedText(string input, string expected)
+    {
+        Assert.Equal(expected, SecurityTextHelper.NormalizeForDisplay(input, "fallback"));
+    }
+
+    [Theory]
+    [InlineData("\0", "****")]
+    [InlineData("ab", "****")]
+    [InlineData("abcde", "*****")]
+    [InlineData("abcdef", "abc...ef")]
+    public void MaskSensitiveValue_HidesOverlappingOrAdjacentEdges(string input, string expected)
+    {
+        Assert.Equal(expected, SecurityTextHelper.MaskSensitiveValue(input, prefix: 3, suffix: 2));
+    }
+
+    [Fact]
+    public void BuildSafeUserMessage_TimeoutOmitsExceptionDetails()
+    {
+        var message = SecurityTextHelper.BuildSafeUserMessage("Callback", new TaskCanceledException("fixture-detail"));
+
+        Assert.Equal("Callback: tempo de resposta excedido.", message);
+    }
+
+    private CallbackSignatureValidator CreateValidator(string key = "fixture")
+    {
+        var options = new CallbackSecurityOptions
+        {
+            RequireSignedRequests = true,
+            SharedKey = key,
+            SignatureHeaderName = " ",
+            TimestampHeaderName = "",
+            NonceHeaderName = " ",
+            MaxClockSkewSeconds = 1,
+            NonceTtlSeconds = 60
+        };
+        return new CallbackSignatureValidator(
+            Microsoft.Extensions.Options.Options.Create(options),
+            NullLogger<CallbackSignatureValidator>.Instance,
+            _clock);
+    }
+
+    private static HttpRequest SignedRequest(CallbackSignatureValidator validator, string timestamp = "0", string nonce = "fixture")
+    {
+        var request = new DefaultHttpContext().Request;
+        request.Method = HttpMethods.Post;
+        request.Path = "/result";
+        request.Headers[Timestamp] = timestamp;
+        request.Headers[Nonce] = nonce;
+        request.Headers[Signature] = validator.ComputeSignature(request, "", timestamp, nonce);
+        return request;
+    }
+
+    private static void AssertUnauthorized(CallbackSignatureValidationResult result, string message)
+    {
+        Assert.False(result.IsAllowed);
+        Assert.Equal(StatusCodes.Status401Unauthorized, result.StatusCode);
+        Assert.Equal(message, result.Message);
+        Assert.Null(result.ReceiptId);
+    }
+
+    private sealed class TestClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+}

@@ -24,7 +24,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Integracao.ControlID.PoC.Tests.Frontend;
 
 // Component rendering includes tag helpers, but does not imply a routable controller action.
-public sealed class RazorComponentTests(PocWebApplicationFactory factory) : IClassFixture<PocWebApplicationFactory>
+public sealed partial class RazorComponentTests(PocWebApplicationFactory factory) : IClassFixture<PocWebApplicationFactory>
 {
     private async Task<string> RenderAsync(string path, object model)
     {
