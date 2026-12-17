@@ -7,6 +7,16 @@ namespace Integracao.ControlID.PoC.Tests.Helpers;
 public class SecurityTextHelperTests
 {
     [Fact]
+    public void DisposedObject_DoesNotExposeInternalObjectName()
+    {
+        const string detail = "internal-fixture";
+        var failure = new ObjectDisposedException(detail);
+        var message = SecurityTextHelper.BuildSafeUserMessage("Logout", failure);
+        Assert.StartsWith("Logout:", message);
+        Assert.DoesNotContain(detail, message);
+    }
+
+    [Fact]
     public void BuildSafeUserMessage_HidesUnexpectedInfrastructureDetails()
     {
         var message = SecurityTextHelper.BuildSafeUserMessage("Erro ao autenticar", new HttpRequestException("socket failure"));

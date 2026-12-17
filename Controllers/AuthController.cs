@@ -191,13 +191,12 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError(string.Empty, SecurityTextHelper.BuildSafeUserMessage("Erro ao autenticar", ex));
+                ModelState.AddModelError(string.Empty, DeviceAuthError("Erro ao autenticar", ex));
                 OperationalMetrics.RecordLocalAuth("device_error");
                 _logger.LogError(
                     OperationalEventIds.DeviceAuthFailed,
-                    ex,
-                    "Erro ao fazer login no dispositivo Control iD em {DeviceRef}",
-                    PrivacyLogHelper.PseudonymizeEndpoint(deviceAddress));
+                    "Erro ao fazer login no dispositivo Control iD em {DeviceRef}: {FailureType}",
+                    PrivacyLogHelper.PseudonymizeEndpoint(deviceAddress), ex.GetType().Name);
                 return View(model);
             }
         }
@@ -256,9 +255,10 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                TempData["StatusMessage"] = SecurityTextHelper.BuildSafeUserMessage("Erro ao realizar logout", ex);
+                TempData["StatusMessage"] = DeviceAuthError("Erro ao realizar logout", ex);
                 TempData["StatusType"] = "danger";
-                _logger.LogError(ex, "Erro ao realizar logout do dispositivo Control iD em {DeviceRef}", PrivacyLogHelper.PseudonymizeEndpoint(deviceAddress));
+                _logger.LogError("Erro ao realizar logout do dispositivo Control iD em {DeviceRef}: {FailureType}",
+                    PrivacyLogHelper.PseudonymizeEndpoint(deviceAddress), ex.GetType().Name);
             }
 
             _officialApi.ClearDeviceSession();
@@ -412,6 +412,11 @@ namespace Integracao.ControlID.PoC.Controllers
 
             return RedirectToAction(nameof(Status));
         }
+
+        private static string DeviceAuthError(string context, Exception failure) =>
+            failure is InvalidOperationException
+                ? $"{context}: verifique a conexão e a sessão do equipamento."
+                : SecurityTextHelper.BuildSafeUserMessage(context, failure);
 
         private static string BuildErrorMessage(string prefix, OfficialApiInvocationResult result)
         {

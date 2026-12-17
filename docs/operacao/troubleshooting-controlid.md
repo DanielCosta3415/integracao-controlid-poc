@@ -31,6 +31,12 @@ flowchart TD
 
 ## Sintomas da interface e da conta local
 
+Se a aplicação não inicia ao carregar o PKCS#12, confira a montagem e a
+permissão de leitura do certificado e do arquivo de senha. Uma senha direta
+preenchida prevalece sobre o arquivo. Confira a origem sem imprimir o segredo
+e não substitua o chaveiro existente. Veja as
+[regras de configuração](../seguranca-privacidade/security-hardening.md).
+
 | Sintoma | Causa provável | Como confirmar | Ação segura |
 | --- | --- | --- | --- |
 | Redirecionamento contínuo para `/Auth/LocalLogin` | Cookie ausente, expirado ou HTTPS/cookie incompatível | Verificar ambiente, URL usada e horário | Entrar novamente pela mesma origem; corrigir TLS/configuração, não enfraquecer o cookie. |
@@ -65,6 +71,11 @@ O script físico valida login, sessão, informações e logout. Execute somente 
 bancada autorizada; variáveis reais permanecem fora do Git.
 
 ## Sessão oficial inválida
+
+Se a interface solicitar que você verifique a conexão e a sessão, confira o
+equipamento selecionado antes de autenticar novamente. Em caso de falha no
+logout, a remoção do token na PoC não comprova o encerramento no equipamento.
+Correlacione o horário e o tipo da falha sem registrar credenciais.
 
 1. Confirme que a sessão ASP.NET ainda contém um equipamento.
 2. Abra a validação de sessão, que consulta `session_is_valid.fcgi`.

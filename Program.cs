@@ -82,10 +82,13 @@ var dataProtectionCertificatePath = builder.Configuration["DataProtection:Certif
 if (!string.IsNullOrWhiteSpace(dataProtectionCertificatePath))
 {
     var resolvedCertificatePath = Path.GetFullPath(dataProtectionCertificatePath, builder.Environment.ContentRootPath);
-    var certificatePassphrase = builder.Configuration["DataProtection:CertificatePassword"] ??
-                              RuntimeSecurityValidator.ReadSecretFile(
-                                    builder.Configuration["DataProtection:CertificatePasswordFile"],
-                                    builder.Environment.ContentRootPath);
+    var certificatePassphrase = builder.Configuration["DataProtection:CertificatePassword"];
+    if (string.IsNullOrWhiteSpace(certificatePassphrase))
+    {
+        certificatePassphrase = RuntimeSecurityValidator.ReadSecretFile(
+            builder.Configuration["DataProtection:CertificatePasswordFile"],
+            builder.Environment.ContentRootPath);
+    }
     var certificate = X509CertificateLoader.LoadPkcs12FromFile(
         resolvedCertificatePath,
         certificatePassphrase,

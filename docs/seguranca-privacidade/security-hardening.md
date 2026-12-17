@@ -24,6 +24,11 @@
 - O invocador genérico oficial exige administrador e obtém a sessão exclusivamente do estado protegido no servidor; o token não integra o HTML nem é aceito por model binding.
 - Sessão, biometria, cartões, QR Codes, fotos, configurações e cargas operacionais sensíveis são protegidos por coluna antes de serem persistidos no SQLite.
 - Fora de `Development`, o chaveiro de Data Protection exige certificado PKCS#12, e o volume criptografado deve ser atestado explicitamente.
+- Na inicialização, `DataProtection:CertificatePassword` tem precedência quando
+  preenchida. Se estiver ausente, vazia ou contiver apenas espaços, a aplicação
+  lê a senha de `DataProtection:CertificatePasswordFile`, como no Docker Compose.
+  Apenas as quebras de linha finais do arquivo são removidas. Uma senha direta
+  incorreta não provoca nova tentativa com o arquivo.
 - Cabeçalhos HTTP reforçados com CSP sem `unsafe-inline`, `Permissions-Policy`, `frame-ancestors`, `nosniff`, COOP, `Referrer-Policy` e HSTS fora de `Development`.
 - `Referrer-Policy` usa `no-referrer` para reduzir vazamento acidental de URLs internas, inclusive quando a Access API exige `session` em query string.
 - Rate limit global por usuário autenticado ou IP cobre a UI e atua junto das políticas específicas de login local e ingressos externos.

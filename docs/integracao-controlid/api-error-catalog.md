@@ -9,6 +9,11 @@ de interpretar um campo como definitivo.
 
 ## Camadas de erro
 
+No login e no logout do equipamento, a mensagem “verifique a conexão e a
+sessão do equipamento” indica uma falha de estado na PoC. Não é um código
+oficial da Control iD nem comprova senha incorreta. O diagnóstico registra
+o tipo da exceção e uma referência pseudonimizada do destino.
+
 | Camada | Exemplos | Responsável inicial |
 | --- | --- | --- |
 | Interface/entrada | Campo obrigatório, JSON inválido, confirmação ausente | Usuário/Produto |

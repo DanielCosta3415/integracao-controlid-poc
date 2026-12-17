@@ -105,6 +105,7 @@ namespace Integracao.ControlID.PoC.Helpers
             {
                 TaskCanceledException => $"{context}: tempo de resposta excedido.",
                 HttpRequestException => $"{context}: falha de comunicação com o equipamento.",
+                ObjectDisposedException => $"{context}: não foi possível concluir a operação no estado atual.",
                 InvalidOperationException invalidOperationException => $"{context}: {NormalizeForDisplay(invalidOperationException.Message)}",
                 _ => $"{context}: ocorreu uma falha inesperada. Consulte os logs da PoC."
             };
