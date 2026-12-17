@@ -3,7 +3,10 @@ extern alias ControlIdDeviceStub;
 using System.Net;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Integracao.ControlID.PoC.Data;
+using Integracao.ControlID.PoC.Models.Database;
 using Integracao.ControlID.PoC.Services.ControlIDApi;
+using Integracao.ControlID.PoC.Services.Push;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,6 +31,9 @@ public sealed class ConnectedApplicationTests
                 .ConfigurePrimaryHttpMessageHandler(sp => new DeviceHandler(runtime, sp, _devicePosts))));
         using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         using var anonymous = await client.GetAsync("/Groups", _token);
+        using var denied = await client.GetAsync("/health/details", _token);
+        Assert.Equal(HttpStatusCode.Redirect, denied.StatusCode);
+        Assert.Contains("/Auth/LocalLogin", denied.Headers.Location!.AbsolutePath);
         Assert.Equal(HttpStatusCode.Redirect, anonymous.StatusCode);
         Assert.Contains("/Auth/LocalLogin", anonymous.Headers.Location!.AbsolutePath);
         var password = Guid.NewGuid().ToString("N");
@@ -40,6 +46,13 @@ public sealed class ConnectedApplicationTests
             ["ConfirmPassword"] = password
         });
         await Post(client, "/Auth/LocalLogin", "/Auth/LocalLogin", login);
+        var diagnostics = JsonNode.Parse(await Page(client, "/health/details"))!;
+        foreach (var check in new[] { "self", "sqlite-runtime-state", "sensitive-data-protection" })
+        {
+            var entry = diagnostics["checks"]![check]!;
+            Assert.Equal("Healthy", entry["status"]!.GetValue<string>());
+            Assert.Null(entry["exception"]);
+        }
         await Post(client, "/", "/Home/ConnectToDevice", new()
         {
             ["Scheme"] = "http",
@@ -62,6 +75,8 @@ public sealed class ConnectedApplicationTests
         }
 
         await CheckProtectedFormsAsync(client, runtime.Device.Session, password);
+        await CheckDeviceRecordsAsync(client);
+        await CheckEventDetailsAsync(client, app.Services);
         using var missingDomain = await client.GetAsync("/Workspace/Domain/unknown-fixture", _token);
         Assert.Equal(HttpStatusCode.NotFound, missingDomain.StatusCode);
 
@@ -87,6 +102,91 @@ public sealed class ConnectedApplicationTests
         Assert.Contains("/Auth/LocalLogin", loggedOut.Headers.Location!.AbsolutePath);
     }
 
+    private async Task CheckDeviceRecordsAsync(HttpClient client)
+    {
+        foreach (var (module, label) in new[]
+        {
+            ("Groups", "Administrators"), ("Cards", "1234567890"), ("AccessRules", "Office Hours")
+        })
+        {
+            var listing = await Page(client, $"/{module}");
+            foreach (var action in new[] { "Details", "Edit", "Delete" })
+            {
+                var url = $"/{module}/{action}/1";
+                Assert.Contains($"href=\"{url}\"", listing);
+                var html = await Page(client, url);
+                Assert.Contains(label, html);
+                if (action != "Details")
+                {
+                    Assert.NotEmpty(AntiforgeryToken(PostForm(html, url)));
+                }
+            }
+            Assert.Contains(label, await Page(client, $"/{module}/Details/1"));
+            using var missing = await client.GetAsync($"/{module}/Details/0", _token);
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        }
+        Assert.Contains("Ada Lovelace", await Page(client, "/Users/Details/1"));
+        foreach (var (page, action) in new[]
+        {
+            ("Cards/Create", "Cards/Create"), ("Config/Diagnostics", "Config/PingTest"),
+            ("Config/Official", "Config/GetOfficial"), ("Media/AdMode", "Media/UploadAdVideo")
+        })
+        {
+            var html = await Page(client, "/" + page);
+            Assert.NotEmpty(AntiforgeryToken(PostForm(html, "/" + action)));
+        }
+    }
+
+    private async Task CheckEventDetailsAsync(HttpClient client, IServiceProvider services)
+    {
+        var eventId = Guid.NewGuid();
+        var commandId = Guid.NewGuid();
+        const string raw = """{"label":"<sample>"}""";
+        using (var scope = services.CreateScope())
+        {
+            var database = scope.ServiceProvider.GetRequiredService<IntegracaoControlIDContext>();
+            database.MonitorEvents.Add(new MonitorEventLocal
+            {
+                EventId = eventId,
+                EventType = "fixture-event",
+                RawJson = raw,
+                Payload = "event-body",
+                ReceivedAt = DateTime.UtcNow
+            });
+            database.PushCommands.Add(new PushCommandLocal
+            {
+                CommandId = commandId,
+                CommandType = "fixture-command",
+                Status = "success",
+                RawJson = PushCommandStatuses.ResultPrefix + raw,
+                Payload = "command-body",
+                ReceivedAt = DateTime.UtcNow,
+                CreatedAt = DateTime.UtcNow
+            });
+            await database.SaveChangesAsync(_token);
+        }
+
+        foreach (var (module, id, type) in new[]
+        {
+            ("OfficialEvents", eventId, "event"), ("PushCenter", commandId, "command")
+        })
+        {
+            var path = $"/{module}/Details";
+            var html = await Page(client, $"{path}/{id}");
+            Assert.Contains(id.ToString(), html);
+            Assert.Contains($"fixture-{type}", html);
+            Assert.Contains($"{type}-body", html);
+            Assert.Contains("&lt;sample&gt;", html);
+            Assert.DoesNotContain("<sample>", html);
+            Assert.DoesNotContain(PushCommandStatuses.ResultPrefix, html);
+            foreach (var suffix in new[] { "", "/" + Guid.Empty })
+            {
+                using var response = await client.GetAsync(path + suffix, _token);
+                Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            }
+        }
+    }
+
     private async Task<string> Page(HttpClient client, string path)
     {
         using var response = await client.GetAsync(path, _token);
@@ -108,10 +208,10 @@ public sealed class ConnectedApplicationTests
         })
         {
             var html = await Page(client, form);
-            Assert.Contains($"action=\"{path}\"", html);
-            Assert.Contains($"name=\"{field}\"", html);
+            var upload = PostForm(html, path);
+            Assert.Contains($"name=\"{field}\"", upload);
             using var body = new MultipartFormDataContent();
-            body.Add(new StringContent(AntiforgeryToken(html)), "__RequestVerificationToken");
+            body.Add(new StringContent(AntiforgeryToken(upload)), "__RequestVerificationToken");
             body.Add(new ByteArrayContent([1, 2, 3]), field, "fixture.txt");
             _devicePosts.Clear();
             using var response = await client.PostAsync(path, body, _token);
@@ -146,21 +246,27 @@ public sealed class ConnectedApplicationTests
             var html = await Page(client, path);
             Assert.DoesNotContain(session, html);
             Assert.DoesNotContain(password, html);
-            var forms = Regex.Matches(html, @"<form\b[^>]*>.*?</form>", RegexOptions.Singleline,
-                TimeSpan.FromSeconds(2));
-            var target = Assert.Single(forms, form => form.Value.Contains($"action=\"{path}\"", StringComparison.Ordinal));
-            Assert.Contains("method=\"post\"", target.Value, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains($"name=\"{field}\"", target.Value);
-            Assert.NotEmpty(AntiforgeryToken(target.Value));
+            var target = PostForm(html, path);
+            Assert.Contains($"name=\"{field}\"", target);
+            Assert.NotEmpty(AntiforgeryToken(target));
             if (field == "BiometryFile")
-                Assert.Contains("multipart/form-data", target.Value);
+                Assert.Contains("multipart/form-data", target);
             if (field == "Password")
             {
-                var inputs = Regex.Matches(target.Value, @"<input\b[^>]*>", RegexOptions.None, TimeSpan.FromSeconds(2));
+                var inputs = Regex.Matches(target, @"<input\b[^>]*>", RegexOptions.None, TimeSpan.FromSeconds(2));
                 var passwordInput = Assert.Single(inputs, input => input.Value.Contains("name=\"Password\"", StringComparison.Ordinal));
                 Assert.Contains("type=\"password\"", passwordInput.Value);
             }
         }
+    }
+
+    private static string PostForm(string html, string path)
+    {
+        var forms = Regex.Matches(html, @"<form\b[^>]*>.*?</form>", RegexOptions.Singleline,
+            TimeSpan.FromSeconds(2));
+        var target = Assert.Single(forms, form => form.Value.Contains($" action=\"{path}\"", StringComparison.Ordinal));
+        Assert.Contains("method=\"post\"", target.Value, StringComparison.OrdinalIgnoreCase);
+        return target.Value;
     }
 
     private static string AntiforgeryToken(string html)

@@ -40,6 +40,33 @@ public sealed class StartupContractTests
         Assert.Equal(new Uri("https://localhost:8443/Auth/LocalLogin?test=1"), redirect.Headers.Location);
     }
 
+    [Fact]
+    public void Migration_only_mode_requires_migrations_to_be_enabled()
+    {
+        using var factory = new PocWebApplicationFactory();
+        using var app = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Database:ApplyMigrationsOnStartup", "false");
+            builder.UseSetting("Database:ExitAfterMigrations", "true");
+        });
+        var error = Assert.Throws<InvalidOperationException>(() => app.CreateClient(NoRedirect));
+        Assert.Contains("Database:ExitAfterMigrations requires Database:ApplyMigrationsOnStartup=true", error.Message);
+    }
+
+    [Fact]
+    public async Task Protection_on_empty_fixture_database_leaves_readiness_healthy()
+    {
+        using var factory = new PocWebApplicationFactory();
+        using var app = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Database:ApplyMigrationsOnStartup", "true");
+            builder.UseSetting("Database:Encryption:ProtectLegacyDataOnStartup", "true");
+            builder.UseSetting("Database:Encryption:RequireProtectedSensitiveColumns", "true");
+        });
+        using var client = app.CreateClient(NoRedirect);
+        await CheckProbeAsync(client, "ready", HttpStatusCode.OK, "Healthy");
+    }
+
     private static async Task CheckProbeAsync(HttpClient client, string path, HttpStatusCode code, string state)
     {
         using var result = await client.GetAsync("/health/" + path, TestContext.Current.CancellationToken);

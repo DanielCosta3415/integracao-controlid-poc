@@ -4,8 +4,40 @@ namespace Integracao.ControlID.PoC.E2E;
 
 public sealed partial class CriticalJourneysTests
 {
+    private static async Task AssertMenuWithoutSearchAsync(IPage page)
+    {
+        const string path = "/e2e/menu-only";
+        await page.RouteAsync(new Uri(new Uri(page.Url), path).AbsoluteUri, route => route.FulfillAsync(new()
+        {
+            ContentType = "text/html; charset=utf-8",
+            Body = """
+                <!doctype html><html lang="pt-BR"><title>Menu</title>
+                <main><h1>Menu</h1>
+                  <details data-topnav-menu>
+                    <summary data-topnav-summary>Menu</summary>
+                    <div data-topnav-panel><a href="#perfil">Perfil</a></div>
+                  </details>
+                </main>
+                <script src="/js/site.js"></script></html>
+                """
+        }));
+        await GoToExpectedPageAsync(page, path);
+        var summary = page.Locator("summary");
+        await summary.PressAsync("Enter");
+        await Assertions.Expect(summary).ToHaveAttributeAsync("aria-expanded", "true");
+        await summary.PressAsync("Tab");
+        var link = page.GetByRole(AriaRole.Link);
+        await Assertions.Expect(link).ToBeFocusedAsync();
+        await link.PressAsync("Escape");
+        await Assertions.Expect(summary).ToBeFocusedAsync();
+        await Assertions.Expect(summary).ToHaveAttributeAsync("aria-expanded", "false");
+    }
+
     private static async Task AssertLegacyControlsAsync(IPage page, Func<Task> captureAsync)
     {
+        await AssertMenuWithoutSearchAsync(page);
+        await captureAsync();
+
         // Exercise the legacy markup contracts with the same scripts as the Razor page.
         const string path = "/e2e/legacy";
         var action = new Uri(new Uri(page.Url), "/e2e/confirm").AbsoluteUri;
@@ -149,6 +181,7 @@ public sealed partial class CriticalJourneysTests
                 <main class="app-content"><h1>Shell E2E</h1>
                   <details data-topnav-menu><summary>Menu</summary>Conteúdo</details>
                   <a data-search-entry data-module-key="" href="#perfil">Perfil</a>
+                  <a data-search-entry data-module-key="extra" data-module-tags="extra"></a>
                   <a data-search-entry data-module-key="missing-url" data-module-label="Arquivo"><span class="app-nav-link__icon">AR</span></a>
                   <a data-module-key="obsolete" href="#perfil">Antigo</a>
                   <button data-favorite-toggle>Sem chave</button>
@@ -234,9 +267,14 @@ public sealed partial class CriticalJourneysTests
         await Assertions.Expect(search).Not.ToBeFocusedAsync();
         await Assertions.Expect(search).ToHaveAttributeAsync("aria-expanded", "false");
         await Assertions.Expect(page.Locator("#moduleSearchResults")).ToBeHiddenAsync();
+        await search.FillAsync("extra");
+        await search.PressAsync("ArrowDown");
+        var option = page.Locator("#moduleSearchResults .command-result");
+        await Assertions.Expect(option).ToHaveAttributeAsync("data-module-key", "extra");
+        await Assertions.Expect(option.Locator("strong")).ToHaveTextAsync("");
+        await Assertions.Expect(option.Locator("small")).ToHaveTextAsync("Módulos");
         await search.FillAsync("arquivo");
         await search.PressAsync("Home");
-        var option = page.Locator("#moduleSearchResults .command-result");
         await Assertions.Expect(option).ToHaveAttributeAsync("href", "#");
         await Assertions.Expect(search).ToHaveAttributeAsync("aria-activedescendant", "moduleSearchOption-0");
         // A document-level click has no element target and must not dismiss the search.
@@ -246,6 +284,14 @@ public sealed partial class CriticalJourneysTests
         await search.PressAsync("End");
         await Assertions.Expect(option).ToHaveCountAsync(2);
         await Assertions.Expect(option.Last).ToHaveAttributeAsync("aria-selected", "true");
+        // A bubbling event from text has no closest option; preserve keyboard selection.
+        await option.First.EvaluateAsync("""
+            link => {
+              const text = document.createTreeWalker(link, NodeFilter.SHOW_TEXT).nextNode();
+              text.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+            }
+            """);
+        await Assertions.Expect(search).ToHaveAttributeAsync("aria-activedescendant", "moduleSearchOption-1");
         await option.First.EvaluateAsync("""
             link => {
               link.dataset.searchResultIndex = "invalid";
@@ -259,6 +305,8 @@ public sealed partial class CriticalJourneysTests
         await search.PressAsync("Home");
         await Assertions.Expect(option).ToHaveCountAsync(1);
         // A result can disappear before the delegated mouseover reaches the list.
+        await Assertions.Expect(search).ToHaveAttributeAsync("aria-activedescendant", "moduleSearchOption-0");
+        await Assertions.Expect(option).ToHaveAttributeAsync("aria-selected", "true");
         await option.EvaluateAsync("""
             link => {
               link.addEventListener("mouseover", () => link.remove(), { once: true });
@@ -362,15 +410,39 @@ public sealed partial class CriticalJourneysTests
         await Assertions.Expect(field).ToHaveValueAsync("teste");
 
         var progress = new Uri(new Uri(page.Url), "/e2e/progress").AbsoluteUri;
+        const string success = """<div id="adModeFeedback" data-upload-response data-outcome="success"><div class="alert">OK</div></div>""";
         await page.RouteAsync(progress, route => route.FulfillAsync(new()
         {
             Status = 200,
-            Body = """<div id="adModeFeedback" data-upload-response data-outcome="success"><div class="alert">OK</div></div>"""
-        }));
+            Body = success
+        }), new() { Times = 1 });
         var upload = page.Locator("[data-upload-progress] button");
         var result = await page.RunAndWaitForResponseAsync(() => upload.ClickAsync(), progress);
         Assert.Null(await result.HeaderValueAsync("Content-Type"));
         await Assertions.Expect(page.Locator("[data-upload-status-text]")).ToContainTextAsync("Resposta inesperada");
         await Assertions.Expect(upload).Not.ToHaveAttributeAsync("aria-disabled", "true");
+
+        // Without a final URL, even a valid success fragment must not be trusted.
+        await page.RouteAsync(progress, route => route.FulfillAsync(new()
+        {
+            ContentType = "text/html",
+            Body = success
+        }));
+        await page.EvaluateAsync("""
+            () => {
+              const send = XMLHttpRequest.prototype.send;
+              XMLHttpRequest.prototype.send = function (body) {
+                XMLHttpRequest.prototype.send = send;
+                Object.defineProperty(this, "responseURL", { value: "" });
+                return send.call(this, body);
+              };
+            }
+            """);
+        await page.RunAndWaitForResponseAsync(() => upload.ClickAsync(), progress);
+        var status = page.Locator("[data-upload-status-text]");
+        await Assertions.Expect(status).ToContainTextAsync("Resposta inesperada");
+        await Assertions.Expect(upload).Not.ToHaveAttributeAsync("aria-disabled", "true");
+        await upload.ClickAsync();
+        await Assertions.Expect(status).ToHaveTextAsync("OK");
     }
 }
