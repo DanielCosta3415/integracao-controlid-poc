@@ -11,6 +11,20 @@ namespace Integracao.ControlID.PoC.Tests.Services.Security;
 public sealed class AdministratorProvisioningTests
 {
     [Fact]
+    public async Task MissingEnvironment_DoesNotCreateAnAdministrator()
+    {
+        Assert.SkipWhen(new[] { "PASSWORD", "USERNAME", "EMAIL", "NAME" }
+            .Any(field => Environment.GetEnvironmentVariable("CONTROLID_BOOTSTRAP_" + field) is not null),
+            "The empty-environment test must not use configured provisioning inputs.");
+        using var db = new SqliteTestDatabase();
+        var repository = new UserRepository(db.Context, NullLogger<UserRepository>.Instance);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            LocalAdministratorProvisioning.RunAsync(repository));
+        Assert.Contains("provisioning inputs", error.Message);
+        Assert.False(await db.Context.Users.AnyAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task Invalid_input_does_not_consume_bootstrap_and_a_second_account_cannot_replace_the_first()
     {
         using var db = new SqliteTestDatabase();
