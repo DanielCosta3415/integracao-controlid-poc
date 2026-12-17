@@ -3,6 +3,7 @@ using Integracao.ControlID.PoC.Services.Observability;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 
@@ -217,13 +218,59 @@ public class OperationalMetricsTests
         }
     }
 
-    private static string StorageSnapshot(DirectoryInfo root, string? connectionString)
+    [Theory]
+    [InlineData(" ", 3)]
+    [InlineData("absent/nested/logs", 0)]
+    public void Storage_resolves_empty_or_missing_locations_without_leaking_paths(string location, int expected)
+    {
+        var root = Directory.CreateTempSubdirectory("capacity-path-");
+        try
+        {
+            File.WriteAllBytes(Path.Combine(root.FullName, "sample"), [1, 2, 3]);
+            var output = StorageSnapshot(root, "Data Source=.", location);
+            Assert.Contains($"controlid_runtime_storage_local_bytes{{scope=\"logs\"}} {expected}\n", output);
+            Assert.Contains("controlid_runtime_storage_local_bytes{scope=\"sqlite\"} 3\n", output);
+            Assert.Contains("controlid_runtime_disk_measurement_available{scope=\"logs\"}", output);
+            Assert.DoesNotContain(root.Name, output);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Storage_without_configuration_uses_default_locations_under_host_root()
+    {
+        var root = Directory.CreateTempSubdirectory("capacity-default-");
+        try
+        {
+            var logs = root.CreateSubdirectory("Logs");
+            File.WriteAllBytes(Path.Combine(logs.FullName, "fixture"), [1, 2]);
+            using var services = new ServiceCollection()
+                .AddSingleton<IHostEnvironment>(new CapacityTestHostEnvironment(root.FullName))
+                .BuildServiceProvider();
+            OperationalMetrics.ResetForTests();
+            RuntimeCapacityMetricsProvider.RecordSnapshot(services);
+            var output = PrometheusMetricsWriter.Format(OperationalMetrics.CaptureSnapshot()).ReplaceLineEndings("\n");
+            Assert.Contains("controlid_runtime_storage_local_bytes{scope=\"logs\"} 2\n", output);
+            Assert.Contains("controlid_runtime_storage_local_bytes{scope=\"sqlite\"} 0\n", output);
+            Assert.DoesNotContain(root.Name, output);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private static string StorageSnapshot(DirectoryInfo root, string? connectionString, string? logsPath = null)
     {
         OperationalMetrics.ResetForTests();
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:DefaultConnection"] = connectionString,
+                ["Logging:File:Path"] = logsPath,
                 ["Observability:CapacityMaxFilesPerScope"] = "1"
             }).Build();
         RuntimeCapacityMetricsProvider.RecordSnapshot(new CapacityTestServiceProvider(
