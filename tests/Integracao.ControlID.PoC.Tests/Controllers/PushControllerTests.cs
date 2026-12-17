@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using Integracao.ControlID.PoC.Controllers;
+using Integracao.ControlID.PoC.Helpers;
 using Integracao.ControlID.PoC.Options;
 using Integracao.ControlID.PoC.Services.Callbacks;
 using Integracao.ControlID.PoC.Services.Database;
@@ -9,6 +10,7 @@ using Integracao.ControlID.PoC.Tests.TestSupport;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -93,6 +95,75 @@ public class PushControllerTests
 
         var status = Assert.IsType<ObjectResult>(result);
         Assert.Equal(StatusCodes.Status413PayloadTooLarge, status.StatusCode);
+        Assert.Empty(await CreateRepository(database).GetAllPushCommandsAsync());
+    }
+
+    [Fact]
+    public void Legacy_navigation_preserves_command_identity()
+    {
+        using var database = new SqliteTestDatabase();
+        using var controller = CreateController(database);
+        var index = Assert.IsType<RedirectToActionResult>(controller.Index());
+        Assert.Equal("PushCenter", index.ControllerName);
+        Assert.Equal("Index", index.ActionName);
+        Assert.IsType<NotFoundResult>(controller.Details(null));
+        var id = Guid.NewGuid();
+        var details = Assert.IsType<RedirectToActionResult>(controller.Details(id));
+        Assert.Equal("PushCenter", details.ControllerName);
+        Assert.Equal("Details", details.ActionName);
+        Assert.Equal(id, details.RouteValues!["id"]);
+    }
+
+    [Fact]
+    public async Task Clear_requires_explicit_confirmation_before_removing_events()
+    {
+        using var database = new SqliteTestDatabase();
+        using var controller = CreateController(database);
+        controller.Request.Body = new MemoryStream("{}"u8.ToArray());
+        Assert.IsType<OkObjectResult>(await controller.Receive());
+        var repo = CreateRepository(database);
+        var id = Assert.Single(await repo.GetAllPushCommandsAsync()).CommandId;
+        Assert.IsType<RedirectToActionResult>(await controller.Clear(""));
+        Assert.Equal("warning", controller.TempData["StatusType"]);
+        Assert.Equal(id, Assert.Single(await repo.GetAllPushCommandsAsync()).CommandId);
+        var cleared = Assert.IsType<RedirectToActionResult>(await controller.Clear(HighImpactOperationGuard.ConfirmClearPushQueue));
+        Assert.Equal("PushCenter", cleared.ControllerName);
+        Assert.Equal("success", controller.TempData["StatusType"]);
+        Assert.Empty(await repo.GetAllPushCommandsAsync());
+    }
+
+    [Fact]
+    public async Task Invalid_event_key_and_unsigned_request_never_write()
+    {
+        using var database = new SqliteTestDatabase();
+        using var invalid = CreateController(database);
+        invalid.Request.Headers["Idempotency-Key"] = new string('a', 129);
+        invalid.Request.Body = new MemoryStream("{}"u8.ToArray());
+        Assert.IsType<BadRequestObjectResult>(await invalid.Receive());
+        using var unsigned = CreateController(database, options =>
+        {
+            options.RequireSignedRequests = true;
+            options.SharedKey = Guid.NewGuid().ToString("N");
+        });
+        unsigned.Request.Path = "/Push/Receive";
+        unsigned.Request.Body = new MemoryStream("{}"u8.ToArray());
+        var rejection = Assert.IsType<ObjectResult>(await unsigned.Receive());
+        Assert.Equal(401, rejection.StatusCode);
+        Assert.Empty(await CreateRepository(database).GetAllPushCommandsAsync());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("fixture")]
+    public async Task Read_only_storage_returns_generic_failure_without_a_partial_event(string body)
+    {
+        using var database = new SqliteTestDatabase();
+        await database.Context.Database.ExecuteSqlRawAsync("PRAGMA query_only = ON", TestContext.Current.CancellationToken);
+        using var controller = CreateController(database);
+        controller.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
+        var failure = Assert.IsType<ObjectResult>(await controller.Receive());
+        Assert.Equal(500, failure.StatusCode);
+        Assert.Equal("Erro ao processar evento Push", failure.Value);
         Assert.Empty(await CreateRepository(database).GetAllPushCommandsAsync());
     }
 

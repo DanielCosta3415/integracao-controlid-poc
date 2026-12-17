@@ -20,8 +20,12 @@
     var responsePanel = Model.Result == null ? null : new RawResponsePanelViewModel
     {
         Title = "Resposta do endpoint",
-        Description = "Conteúdo bruto retornado pela invocação técnica realizada pela PoC.",
-        Content = Model.Result.ResponseBody,
+        Description = Model.Result.ResponseBodyIsBase64
+            ? "O conteúdo binário não é exibido neste painel."
+            : "Conteúdo bruto retornado pela invocação técnica realizada pela PoC.",
+        Content = Model.Result.ResponseBodyIsBase64
+            ? $"Tamanho: {Model.Result.ResponseBodyLength} {(Model.Result.ResponseBodyLength == 1 ? "byte" : "bytes")}"
+            : Model.Result.ResponseBody,
         PanelId = "official-endpoint-response",
         BadgeText = Model.Result.Success ? "Sucesso" : "Erro",
         BadgeTone = Model.Result.Success ? "success" : "danger",
@@ -107,7 +111,7 @@
                 <div class="entity-overview__item"><span>URL</span><strong>@Model.Result.RequestUrl</strong></div>
                 <div class="entity-overview__item"><span>Status</span><strong>@Model.Result.StatusCode</strong></div>
                 <div class="entity-overview__item"><span>Content-Type</span><strong>@Model.Result.ResponseContentType</strong></div>
-                <div class="entity-overview__item"><span>Formato</span><strong>@(Model.Result.ResponseBodyIsBase64 ? "base64" : "texto")</strong></div>
+                <div class="entity-overview__item"><span>Formato</span><strong>@(Model.Result.ResponseBodyIsBase64 ? "binário" : "texto")</strong></div>
             </div>
         </section>
 

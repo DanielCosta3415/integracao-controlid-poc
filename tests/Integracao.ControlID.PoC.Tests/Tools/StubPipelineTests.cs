@@ -1,0 +1,95 @@
+extern alias ControlIdDeviceStub;
+
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Runtime = ControlIdDeviceStub::StubRuntimeState;
+
+namespace Integracao.ControlID.PoC.Tests.Tools;
+
+public sealed class StubPipelineTests
+{
+    private static async Task<JsonElement> ReadAsync(HttpResponseMessage response, HttpStatusCode status = HttpStatusCode.OK)
+    {
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        return await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Management_changes_only_the_selected_endpoint_and_reset_clears_counts(bool strict)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = new WebApplicationFactory<Runtime>();
+        using var app = factory.WithWebHostBuilder(builder => builder.UseSetting("Stub:StrictContract", strict.ToString()));
+        using var client = app.CreateClient();
+        using var catalog = await client.GetAsync("/__stub/catalog", ct);
+        var options = await ReadAsync(catalog);
+        Assert.Contains(options.GetProperty("scenarios").EnumerateArray(), x => x.GetString() == "rate-limited");
+        Assert.Contains(options.GetProperty("dataset_sizes").EnumerateArray(), x => x.GetInt32() == 100);
+
+        const string path = "/load_objects.fcgi";
+        using var configured = await client.PostAsJsonAsync("/__stub/scenario", new { name = "rate-limited", endpoint = path }, ct);
+        var state = await ReadAsync(configured);
+        Assert.Equal(strict ? "strict" : "permissive", state.GetProperty("contract_mode").GetString());
+        Assert.Equal("synthetic", state.GetProperty("evidence").GetString());
+
+        using var badName = await client.PostAsJsonAsync("/__stub/scenario", new { name = "unknown" }, ct);
+        using var badSize = await client.PostAsJsonAsync("/__stub/reset", new { datasetSize = 3 }, ct);
+        foreach (var bad in new[] { badName, badSize })
+            Assert.False(string.IsNullOrWhiteSpace((await ReadAsync(bad, HttpStatusCode.BadRequest)).GetProperty("error").GetString()));
+
+        var query = new { @object = "users", limit = 2 };
+        using var limited = await client.PostAsJsonAsync(path, query, ct);
+        Assert.Equal("simulated_rate_limit", (await ReadAsync(limited, HttpStatusCode.TooManyRequests)).GetProperty("error").GetString());
+        Assert.Equal(TimeSpan.FromSeconds(2), limited.Headers.RetryAfter?.Delta);
+        using var unaffected = await client.PostAsync("/session_is_valid.fcgi", null, ct);
+        Assert.True((await ReadAsync(unaffected)).GetProperty("session_is_valid").GetBoolean());
+        using var status = await client.GetAsync("/__stub/status", ct);
+        var counts = (await ReadAsync(status)).GetProperty("requests");
+        Assert.Equal(1, counts.GetProperty(path).GetProperty("count").GetInt32());
+        Assert.Equal(2, counts.EnumerateObject().Count());
+
+        using var reset = await client.PostAsJsonAsync("/__stub/reset", new { datasetSize = 100, profile = "idface" }, ct);
+        var fresh = await ReadAsync(reset);
+        Assert.Empty(fresh.GetProperty("requests").EnumerateObject());
+        Assert.Equal("normal", fresh.GetProperty("scenario").GetProperty("name").GetString());
+        Assert.Equal(100, fresh.GetProperty("dataset_size").GetInt32());
+        using var loaded = await client.PostAsJsonAsync(path, query, ct);
+        Assert.Equal(2, (await ReadAsync(loaded)).GetProperty("users").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Strict_contract_rejects_invalid_requests_before_scenario_and_records_all_attempts()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = new WebApplicationFactory<Runtime>();
+        using var app = factory.WithWebHostBuilder(builder => builder.UseSetting("Stub:StrictContract", "true"));
+        using var client = app.CreateClient();
+        const string path = "/load_objects.fcgi";
+        using var scenario = await client.PostAsJsonAsync("/__stub/scenario", new { name = "server-error" }, ct);
+        scenario.EnsureSuccessStatusCode();
+        using var unknown = await client.GetAsync("/missing.fcgi", ct);
+        Assert.Equal("unknown_route", (await ReadAsync(unknown, HttpStatusCode.NotFound)).GetProperty("code").GetString());
+        using var wrongMethod = await client.GetAsync(path, ct);
+        Assert.Equal("invalid_method", (await ReadAsync(wrongMethod, HttpStatusCode.MethodNotAllowed)).GetProperty("code").GetString());
+        Assert.Contains("POST", wrongMethod.Content.Headers.Allow);
+        foreach (var body in new[] { "{", "[]", """{"object":"users","limit":0}""" })
+        {
+            using var payload = new StringContent(body, Encoding.UTF8, "application/json");
+            using var invalid = await client.PostAsync(path, payload, ct);
+            Assert.Equal("invalid_body", (await ReadAsync(invalid, HttpStatusCode.BadRequest)).GetProperty("code").GetString());
+        }
+        using var before = await client.GetAsync("/__stub/status", ct);
+        Assert.Equal(4, (await ReadAsync(before)).GetProperty("requests").GetProperty(path).GetProperty("count").GetInt32());
+        using var valid = await client.PostAsJsonAsync(path, new { @object = "users" }, ct);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, valid.StatusCode);
+        using var status = await client.GetAsync("/__stub/status", ct);
+        Assert.Equal(5, (await ReadAsync(status)).GetProperty("requests").GetProperty(path).GetProperty("count").GetInt32());
+    }
+}

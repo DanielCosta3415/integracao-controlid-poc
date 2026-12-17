@@ -50,7 +50,9 @@ public sealed class ConnectedApplicationTests
         foreach (var module in new[] { "Home", "Auth/Status", "Groups", "Users", "Cards", "AccessLogs",
             "AccessRules", "BiometricTemplates", "ChangeLogs", "Devices", "Config", "Catra", "Logo",
             "Media", "OfficialApi", "OfficialEvents", "OfficialObjects", "OperationModes", "Privacy",
-            "ProductSpecific", "PushCenter", "QRCodes", "RemoteActions", "Workspace", "DocumentedFeatures" })
+            "ProductSpecific", "PushCenter", "QRCodes", "RemoteActions", "Workspace", "DocumentedFeatures",
+            "AdvancedOfficial", "System/Info", "Hardware/Status", "Hardware/Gpio", "Hardware/DoorState",
+            "Workspace/Domain/people", "Workspace/Domain/infrastructure", "Workspace/Domain/operations" })
         {
             var html = await Page(client, "/" + module);
             Assert.Contains("id=\"mainContent\"", html);
@@ -58,6 +60,10 @@ public sealed class ConnectedApplicationTests
             Assert.DoesNotContain(runtime.Device.Session, html);
             Assert.DoesNotContain(password, html);
         }
+
+        await CheckProtectedFormsAsync(client, runtime.Device.Session, password);
+        using var missingDomain = await client.GetAsync("/Workspace/Domain/unknown-fixture", _token);
+        Assert.Equal(HttpStatusCode.NotFound, missingDomain.StatusCode);
 
         using var rejected = await client.PostAsync("/Groups/Create", new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -115,6 +121,45 @@ public sealed class ConnectedApplicationTests
             Assert.Contains(message, WebUtility.HtmlDecode(result));
             Assert.Empty(_devicePosts);
             Assert.DoesNotContain("fixture.txt", result);
+        }
+    }
+
+    private async Task CheckProtectedFormsAsync(HttpClient client, string session, string password)
+    {
+        foreach (var (path, field) in new[]
+        {
+            ("/AdvancedOfficial/CameraCapture", "Camera"),
+            ("/AdvancedOfficial/NetworkInterlock", "InterlockEnabled"),
+            ("/AdvancedOfficial/ExportObjects", "ObjectName"),
+            ("/AdvancedOfficial/RemoteLedControl", "Color"),
+            ("/Hardware/ValidateBiometry", "BiometryFile"),
+            ("/Hardware/RelayAction", "DoorNumber"),
+            ("/RemoteActions/Authorization", "PortalId"),
+            ("/RemoteActions/Enroll", "UserId"),
+            ("/System/LoginCredentials", "Password"),
+            ("/System/HashPassword", "Password"),
+            ("/Users/Create", "Registration"),
+            ("/Devices/Create", "SerialNumber"),
+            ("/AccessRules/Create", "Priority")
+        })
+        {
+            var html = await Page(client, path);
+            Assert.DoesNotContain(session, html);
+            Assert.DoesNotContain(password, html);
+            var forms = Regex.Matches(html, @"<form\b[^>]*>.*?</form>", RegexOptions.Singleline,
+                TimeSpan.FromSeconds(2));
+            var target = Assert.Single(forms, form => form.Value.Contains($"action=\"{path}\"", StringComparison.Ordinal));
+            Assert.Contains("method=\"post\"", target.Value, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains($"name=\"{field}\"", target.Value);
+            Assert.NotEmpty(AntiforgeryToken(target.Value));
+            if (field == "BiometryFile")
+                Assert.Contains("multipart/form-data", target.Value);
+            if (field == "Password")
+            {
+                var inputs = Regex.Matches(target.Value, @"<input\b[^>]*>", RegexOptions.None, TimeSpan.FromSeconds(2));
+                var passwordInput = Assert.Single(inputs, input => input.Value.Contains("name=\"Password\"", StringComparison.Ordinal));
+                Assert.Contains("type=\"password\"", passwordInput.Value);
+            }
         }
     }
 
