@@ -75,6 +75,41 @@ public class UploadedFileBase64EncoderTests
         Assert.Equal("PNG invalido.", exception.Message);
     }
 
+    [Theory]
+    [InlineData("-----BEGIN CERTIFICATE-----\nabc\0\n-----END CERTIFICATE-----")]
+    [InlineData("-----BEGIN CERTIFICATE-----\nabc")]
+    public async Task Certificate_RejectsBinaryOrIncompleteEnvelope(string body)
+    {
+        var file = CreateFormFile(Encoding.ASCII.GetBytes(body), "fixture.pem", "application/x-pem-file");
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new UploadedFileBase64Encoder().EncodeValidatedAsync(file, "Missing", 1024,
+                UploadedFileValidation.PemCertificate("Invalid PEM"), TestContext.Current.CancellationToken));
+        Assert.Equal("Invalid PEM", exception.Message);
+    }
+
+    [Theory]
+    [InlineData("fixture.wav", "audio/wav", "RIFF0000WAVE", 0)]
+    [InlineData("fixture.wav", "audio/wav", "RIFF0000WAVE", 1)]
+    [InlineData("fixture.wav", "audio/wav", "RIFF0000WAVE", 2)]
+    [InlineData("fixture.wav", "audio/wav", "RIFF0000WAVE", 3)]
+    [InlineData("fixture.wav", "audio/wav", "RIFF0000WAVE", 8)]
+    [InlineData("fixture.wav", "audio/wav", "RIFF0000WAVE", 9)]
+    [InlineData("fixture.wav", "audio/wav", "RIFF0000WAVE", 10)]
+    [InlineData("fixture.wav", "audio/wav", "RIFF0000WAVE", 11)]
+    [InlineData("fixture.mp4", "video/mp4", "0000ftypisom", 4)]
+    [InlineData("fixture.mp4", "video/mp4", "0000ftypisom", 5)]
+    [InlineData("fixture.mp4", "video/mp4", "0000ftypisom", 6)]
+    [InlineData("fixture.mp4", "video/mp4", "0000ftypisom", 7)]
+    public void Media_RejectsSingleByteSignatureMismatch(string name, string mime, string header, int offset)
+    {
+        var validation = mime == "audio/wav" ? UploadedFileValidation.Wav("Invalid WAV") : UploadedFileValidation.Mp4("Invalid MP4");
+        var bytes = Encoding.ASCII.GetBytes(header);
+        var file = CreateFormFile(bytes, name, mime);
+        validation.Validate(file, bytes);
+        bytes[offset] = 0;
+        Assert.Throws<InvalidOperationException>(() => validation.Validate(file, bytes));
+    }
+
     [Fact]
     public async Task EncodeValidatedAsync_Rejects_PublicKey_AsCertificate()
     {
