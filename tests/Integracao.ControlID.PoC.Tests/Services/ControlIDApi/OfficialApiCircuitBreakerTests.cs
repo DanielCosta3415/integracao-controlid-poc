@@ -133,6 +133,34 @@ public class OfficialApiCircuitBreakerTests
         Assert.Equal(expected, OfficialApiCircuitBreaker.IsTransientStatusCode(statusCode));
     }
 
+    [Theory]
+    [InlineData(60, false)]
+    [InlineData(61, true)]
+    public void LateFailure_OnlyOpensCircuitWhileOriginalStateIsRetained(int seconds, bool allowed)
+    {
+        var clock = new ManualTimeProvider();
+        var breaker = new OfficialApiCircuitBreaker(Microsoft.Extensions.Options.Options.Create(
+            new ControlIdCircuitBreakerOptions
+            {
+                Enabled = true,
+                FailureThreshold = 1,
+                BreakDurationSeconds = 10,
+                StateRetentionSeconds = 60
+            }), clock);
+
+        using var delayed = Acquire(breaker);
+        clock.Advance(TimeSpan.FromSeconds(seconds));
+        // A new device triggers eviction before the original key is reused.
+        Acquire(breaker, "http://other").RecordSuccess();
+        Acquire(breaker).RecordSuccess();
+        delayed.RecordFailure();
+
+        var acquired = breaker.TryAcquire("login", "http://device", out var retry, out var receipt);
+        receipt?.Dispose();
+        Assert.Equal(allowed, acquired);
+        Assert.Equal(allowed ? TimeSpan.Zero : TimeSpan.FromSeconds(10), retry);
+    }
+
     private static OfficialApiCircuitBreaker CreateBreaker(ControlIdCircuitBreakerOptions options)
     {
         return new OfficialApiCircuitBreaker(Microsoft.Extensions.Options.Options.Create(options));

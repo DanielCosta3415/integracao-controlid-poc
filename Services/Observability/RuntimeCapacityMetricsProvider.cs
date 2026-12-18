@@ -62,38 +62,37 @@ public static class RuntimeCapacityMetricsProvider
         OperationalMetrics.RecordGauge(StorageScanTruncatedMetric, result.Truncated ? 1 : 0, ("scope", scope));
     }
 
-    private static void RecordDiskCapacity(string scope, string path)
+    private static (long Total, long Free)? ReadDisk(string path)
+    {
+        var directory = Path.GetFullPath(path);
+        while (!Directory.Exists(directory) && Path.GetDirectoryName(directory) is { } parent)
+            directory = parent;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var drive = DriveInfo.GetDrives()
+            .Where(candidate => IsWithinMount(directory, candidate.Name, comparison))
+            .MaxBy(candidate => candidate.Name.Length);
+        return drive is null || !drive.IsReady ? null : (drive.TotalSize, drive.AvailableFreeSpace);
+    }
+
+    internal static void RecordDiskCapacity(string scope, string path,
+        Func<string, (long Total, long Free)?>? readDisk = null)
     {
         var available = false;
         try
         {
-            var directory = Path.GetFullPath(path);
-            while (!Directory.Exists(directory) && Path.GetDirectoryName(directory) is { } parent)
-                directory = parent;
-            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            var drive = DriveInfo.GetDrives()
-                .Where(candidate => IsWithinMount(directory, candidate.Name, comparison))
-                .MaxBy(candidate => candidate.Name.Length);
-            if (drive is null || !drive.IsReady || drive.TotalSize <= 0)
+            var measurement = (readDisk ?? ReadDisk)(path);
+            if (measurement is not { Total: > 0 } disk)
                 return;
 
-            OperationalMetrics.RecordGauge(DiskTotalMetric, drive.TotalSize, ("scope", scope));
-            OperationalMetrics.RecordGauge(DiskFreeMetric, drive.AvailableFreeSpace, ("scope", scope));
+            OperationalMetrics.RecordGauge(DiskTotalMetric, disk.Total, ("scope", scope));
+            OperationalMetrics.RecordGauge(DiskFreeMetric, disk.Free, ("scope", scope));
             OperationalMetrics.RecordGauge(
                 DiskFreePercentMetric,
-                Math.Round((double)drive.AvailableFreeSpace / drive.TotalSize * 100, 3),
+                Math.Round((double)disk.Free / disk.Total * 100, 3),
                 ("scope", scope));
             available = true;
         }
-        catch (IOException)
-        {
-            return;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return;
-        }
-        catch (ArgumentException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
             return;
         }
@@ -164,37 +163,53 @@ public static class RuntimeCapacityMetricsProvider
         return Path.GetDirectoryName(path) ?? AppContext.BaseDirectory;
     }
 
-    private static PathSizeResult GetPathSize(string path, int maxFiles)
+    private static IEnumerable<string> EnumeratePaths(string path)
     {
+        FileAttributes attributes;
         try
         {
-            if (File.Exists(path))
-                return new PathSizeResult(new FileInfo(path).Length, false);
+            attributes = File.GetAttributes(path);
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // Optional paths, including SQLite sidecars, need not exist yet.
+            yield break;
+        }
 
-            if (!Directory.Exists(path))
-                return new PathSizeResult(0, false);
+        if ((attributes & FileAttributes.Directory) == 0)
+        {
+            yield return path;
+            yield break;
+        }
 
-            long bytes = 0;
+        foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+            yield return file;
+    }
+
+    private static PathSizeResult GetPathSize(string path, int maxFiles) =>
+        MeasureStorage(EnumeratePaths(path), maxFiles, file => new FileInfo(file).Length);
+
+    internal static PathSizeResult MeasureStorage(IEnumerable<string> paths, int maxFiles, Func<string, long> readLength)
+    {
+        long bytes = 0;
+        try
+        {
             var count = 0;
-            foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+            foreach (var path in paths)
             {
                 if (count++ >= maxFiles)
                     return new PathSizeResult(bytes, true);
 
-                bytes += new FileInfo(file).Length;
+                bytes += readLength(path);
             }
 
             return new PathSizeResult(bytes, false);
         }
-        catch (IOException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return new PathSizeResult(0, false);
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return new PathSizeResult(0, false);
+            return new PathSizeResult(bytes, true);
         }
     }
 
-    private readonly record struct PathSizeResult(long Bytes, bool Truncated);
+    internal readonly record struct PathSizeResult(long Bytes, bool Truncated);
 }

@@ -28,9 +28,16 @@ As métricas que consultam memória, disco e diretórios locais são atualizadas
 `RuntimeCapacityMetricsBackgroundService`. O intervalo padrão é 300 segundos e
 pode ser configurado por `Observability:CapacitySnapshotIntervalSeconds` entre
 60 e 3.600 segundos. A enumeração também é limitada por
-`Observability:CapacityMaxFilesPerScope` (10.000 por padrão) e publica
-`controlid.runtime.storage.scan.truncated` quando o teto é atingido. Assim, cada
-leitura de `/metrics` não repete varreduras do sistema de arquivos.
+`Observability:CapacityMaxFilesPerScope` (10.000 por padrão). A leitura de
+`/metrics` não repete a varredura do sistema de arquivos.
+
+- Se `controlid.runtime.storage.scan.truncated` for 1, o total em bytes é
+  parcial: há mais arquivos que o limite ou a leitura foi interrompida por
+  erro de E/S ou de permissão. Verifique o acesso ao diretório antes de
+  considerar o aumento do limite. Arquivos opcionais ausentes não são falhas.
+- Se `controlid.runtime.disk.measurement.available` for 0, desconsidere os
+  valores de capacidade e espaço livre desse volume: podem ser da medição
+  anterior. Verifique a montagem e as permissões e aguarde nova coleta.
 
 ## Correlação e rastreamento
 
