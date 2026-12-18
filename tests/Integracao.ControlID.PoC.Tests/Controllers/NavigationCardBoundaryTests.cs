@@ -161,6 +161,47 @@ public class NavigationCardBoundaryTests
         Assert.Equal("Payload: " + preview, Assert.Single(dashboard.RecentActivities).Description);
     }
 
+    [Fact]
+    public async Task Dashboard_OrdersMixedSourcesAndDistinguishesPendingFromMissingStatus()
+    {
+        using var database = new SqliteTestDatabase();
+        var start = DateTime.UnixEpoch;
+        database.Context.MonitorEvents.Add(new MonitorEventLocal
+        {
+            EventId = Guid.NewGuid(),
+            ReceivedAt = start.AddMinutes(1),
+            EventType = "",
+            Payload = ""
+        });
+        database.Context.PushCommands.AddRange(
+            new PushCommandLocal { CommandId = Guid.NewGuid(), ReceivedAt = start, CommandType = "", Status = "" },
+            new PushCommandLocal { CommandId = Guid.NewGuid(), ReceivedAt = start.AddMinutes(2), CommandType = "fixture", Status = "pending" });
+        await database.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var device = new DeviceScenario(false);
+        using var controller = Home(device, device.Api, database);
+        var dashboard = Model<HomeDashboardViewModel>(await controller.Index());
+        Assert.Collection(dashboard.RecentActivities,
+            pending =>
+            {
+                Assert.Equal("fixture", pending.Title);
+                Assert.Equal("warning", pending.Tone);
+                Assert.Equal("Status atual: pending", pending.Description);
+            },
+            monitor =>
+            {
+                Assert.Equal("Evento oficial recebido", monitor.Title);
+                Assert.Equal("Evento persistido pela trilha oficial de monitor.", monitor.Description);
+                Assert.Equal("/OfficialEvents", monitor.Href);
+            },
+            unknown =>
+            {
+                Assert.Equal("Comando push enfileirado", unknown.Title);
+                Assert.Equal("Comando aguardando processamento.", unknown.Description);
+                Assert.Equal("neutral", unknown.Tone);
+                Assert.Equal("/PushCenter", unknown.Href);
+            });
+    }
+
     private static HomeController Home(DeviceScenario device, OfficialControlIdApiService api,
         SqliteTestDatabase? database = null)
     {

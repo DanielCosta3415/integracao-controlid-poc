@@ -79,6 +79,20 @@ public sealed class CardAndQrFlowTests
     }
 
     [Theory]
+    [InlineData("")]
+    [InlineData("{}")]
+    [InlineData("""{"qrcodes":null}""")]
+    public async Task QrIndexSuccessfulResponseWithoutRecordsDoesNotInventEntries(string response)
+    {
+        var device = new DeviceScenario();
+        device.Handler.EnqueueJson(response);
+        var list = Model<QRCodeListViewModel>(await Qrs(device).Index());
+        AssertRequest(Assert.Single(device.Handler.Requests), "load", "qrcodes");
+        Assert.Empty(list.ErrorMessage);
+        Assert.Empty(list.QRCodes);
+    }
+
+    [Theory]
     [InlineData("""{"qrcodes":[{"id":41,"user_id":9,"value":"QR-071"}]}""")]
     [InlineData("""{"qrcodes":[{"id":41,"user_id":9,"userId":7,"value":"QR-071"}]}""")]
     public async Task QrIndexPreservesOwnerFromDeviceSnakeCaseResponse(string response)

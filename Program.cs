@@ -348,6 +348,7 @@ RuntimeSecurityValidator.Validate(app);
 
 if (args.Contains("--Auth:ProvisionAdministrator=true", StringComparer.OrdinalIgnoreCase))
 {
+    await using var provisioningHost = app;
     await using var scope = app.Services.CreateAsyncScope();
     await LocalAdministratorProvisioning.RunAsync(scope.ServiceProvider.GetRequiredService<UserRepository>());
     return;
@@ -406,6 +407,8 @@ app.UseMiddleware<ApiSessionMiddleware>();
 var applyMigrationsOnStartup = app.Configuration.GetValue<bool?>("Database:ApplyMigrationsOnStartup") ??
                                app.Environment.IsDevelopment();
 var exitAfterMigrations = app.Configuration.GetValue<bool>("Database:ExitAfterMigrations");
+// No modo de manutenção, Run() não assume o descarte do host.
+await using var migrationHost = exitAfterMigrations ? app : null;
 if (exitAfterMigrations && !applyMigrationsOnStartup)
 {
     throw new InvalidOperationException(
