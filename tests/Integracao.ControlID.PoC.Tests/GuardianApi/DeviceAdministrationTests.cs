@@ -20,6 +20,8 @@ public class DeviceAdministrationTests
     [InlineData("""{"ids":[]}""")]
     [InlineData("""{"ids":false}""")]
     [InlineData("""{"ids":["unknown"]}""")]
+    [InlineData("""{"ids":[null]}""")]
+    [InlineData("""{"ids":[false]}""")]
     public async Task Missing_server_id_stops_before_online_configuration(string invalid)
     {
         var scenario = new DeviceScenario();
@@ -85,6 +87,71 @@ public class DeviceAdministrationTests
             else
                 Assert.Equal("/set_configuration.fcgi", new Uri(scenario.Handler.Requests.First().Url).AbsolutePath);
         }
+    }
+
+    [Theory]
+    [InlineData("""{"active":1,"cause":"12"}""", true, 12)]
+    [InlineData("""{"active":0,"cause":"invalid"}""", false, 0)]
+    [InlineData("""{"active":2147483648,"cause":false}""", false, 0)]
+    [InlineData("""{"active":"1","cause":7}""", true, 7)]
+    [InlineData("""{"active":"TrUe","cause":8}""", true, 8)]
+    [InlineData("""{"active":"0","cause":null}""", false, 0)]
+    [InlineData("""{"active":true,"cause":4}""", true, 4)]
+    [InlineData("""{"active":false}""", false, 0)]
+    public async Task AlarmRefresh_InterpretsDeviceTypesAndDefaultsInvalidFields(string status, bool active, int cause)
+    {
+        var scenario = new DeviceScenario();
+        scenario.Handler.EnqueueJson("{}");
+        scenario.Handler.EnqueueJson(status);
+        scenario.Handler.EnqueueJson("{}");
+        var model = Model<DocumentedFeaturesViewModel>(await Features(scenario).Alarm(new()));
+        Assert.Equal("success", model.ResultStatusType);
+        Assert.Equal(active, model.AlarmActive);
+        Assert.Equal(cause, model.AlarmCause);
+    }
+
+    [Theory]
+    [InlineData("""{"users":{}}""")]
+    [InlineData("""{"users":null}""")]
+    [InlineData("""{"users":[{"id":"invalid"},{"id":16},{"name":"no-id"}]}""")]
+    public async Task EditRefusesMissingOrUnrelatedUsers(string response)
+    {
+        var scenario = new DeviceScenario();
+        scenario.Handler.EnqueueJson(response);
+        Assert.IsType<NotFoundResult>(await Users(scenario).Edit(17));
+        Assert.Equal("/load_objects.fcgi", new Uri(Assert.Single(scenario.Handler.Requests).Url).AbsolutePath);
+    }
+
+    [Fact]
+    public async Task EditPreservesContactFieldsAndFallsBackToValidAlternateNumericKeys()
+    {
+        var scenario = new DeviceScenario();
+        scenario.Handler.EnqueueJson("""
+            {"users":[{"id":17,"email":"fixture@example.invalid","phone":"fixture","status":"active",
+                       "begin_time":"invalid","beginTime":"172800","user_type_id":"invalid","userTypeId":5}]}
+            """);
+        var edit = Model<UserEditViewModel>(await Users(scenario).Edit(17));
+        Assert.Equal("fixture@example.invalid", edit.Email);
+        Assert.Equal("fixture", edit.Phone);
+        Assert.Equal("active", edit.Status);
+        Assert.Equal(5, edit.UserTypeId);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(172800).LocalDateTime, edit.BeginTime);
+    }
+
+    [Fact]
+    public async Task SuccessfulDeleteTargetsOnlyRequestedUserAndConfirmsSuccess()
+    {
+        var scenario = new DeviceScenario();
+        scenario.Handler.EnqueueJson("""{"changes":1}""");
+        var controller = Users(scenario);
+        var result = Assert.IsType<RedirectToActionResult>(await controller.DeleteConfirmed(17));
+        Assert.Equal("Index", result.ActionName);
+        Assert.Equal("success", controller.TempData["StatusType"]);
+        var request = Assert.Single(scenario.Handler.Requests);
+        Assert.Equal("/destroy_objects.fcgi", new Uri(request.Url).AbsolutePath);
+        using var json = JsonDocument.Parse(request.Body);
+        Assert.Equal("users", json.RootElement.GetProperty("object").GetString());
+        Assert.Equal(17, json.RootElement.GetProperty("where").GetProperty("users").GetProperty("id").GetInt32());
     }
 
     private static UsersController Users(DeviceScenario scenario) =>

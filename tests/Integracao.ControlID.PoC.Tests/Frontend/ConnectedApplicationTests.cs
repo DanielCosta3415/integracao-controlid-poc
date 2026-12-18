@@ -16,20 +16,19 @@ using Router = ControlIdDeviceStub::StubEndpointRouter;
 
 namespace Integracao.ControlID.PoC.Tests.Frontend;
 
-public sealed class ConnectedApplicationTests
+public sealed partial class ConnectedApplicationTests
 {
     private readonly CancellationToken _token = TestContext.Current.CancellationToken;
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> _devicePosts = new();
 
-    [Fact]
-    public async Task Administrator_ConnectsToSyntheticDevice_AndNavigatesProtectedModules()
-    {
-        using var factory = new PocWebApplicationFactory();
-        var runtime = new Stub();
-        using var app = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+    private WebApplicationFactory<Program> WithDevice(PocWebApplicationFactory factory, Stub runtime,
+        Action<HttpRequest, byte[]>? observe = null) =>
+        factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
             services.AddHttpClient(OfficialApiInvokerService.HttpClientName)
-                .ConfigurePrimaryHttpMessageHandler(sp => new DeviceHandler(runtime, sp, _devicePosts))));
-        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+                .ConfigurePrimaryHttpMessageHandler(sp => new DeviceHandler(runtime, sp, _devicePosts, observe))));
+
+    private async Task<string> ConnectAdministratorAsync(HttpClient client)
+    {
         using var anonymous = await client.GetAsync("/Groups", _token);
         using var denied = await client.GetAsync("/health/details", _token);
         Assert.Equal(HttpStatusCode.Redirect, denied.StatusCode);
@@ -60,6 +59,17 @@ public sealed class ConnectedApplicationTests
             ["Port"] = "6600"
         });
         await Post(client, "/Auth/Login", "/Auth/Login", login);
+        return password;
+    }
+
+    [Fact]
+    public async Task Administrator_ConnectsToSyntheticDevice_AndNavigatesProtectedModules()
+    {
+        using var factory = new PocWebApplicationFactory();
+        var runtime = new Stub();
+        using var app = WithDevice(factory, runtime);
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var password = await ConnectAdministratorAsync(client);
         foreach (var module in new[] { "Home", "Auth/Status", "Groups", "Users", "Cards", "AccessLogs",
             "AccessRules", "BiometricTemplates", "ChangeLogs", "Devices", "Config", "Catra", "Logo",
             "Media", "OfficialApi", "OfficialEvents", "OfficialObjects", "OperationModes", "Privacy",
@@ -292,7 +302,7 @@ public sealed class ConnectedApplicationTests
     }
 
     private sealed class DeviceHandler(Stub runtime, IServiceProvider services,
-        System.Collections.Concurrent.ConcurrentQueue<string> posts) : HttpMessageHandler
+        System.Collections.Concurrent.ConcurrentQueue<string> posts, Action<HttpRequest, byte[]>? observe) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -304,11 +314,19 @@ public sealed class ConnectedApplicationTests
             context.Request.Path = uri.AbsolutePath;
             context.Request.Method = request.Method.Method;
             context.Request.QueryString = new QueryString(uri.Query);
-            var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
-            var json = string.IsNullOrEmpty(body) ? null : JsonNode.Parse(body);
+            context.Request.ContentType = request.Content?.Headers.ContentType?.ToString();
+            var body = request.Content is null ? Array.Empty<byte>() : await request.Content.ReadAsByteArrayAsync(cancellationToken);
+            using var input = new MemoryStream(body, writable: false);
+            context.Request.Body = input;
+            context.Request.ContentLength = body.Length;
+            observe?.Invoke(context.Request, body);
+            var json = body.Length > 0 && context.Request.HasJsonContentType() ? JsonNode.Parse(body) : null;
             using var output = new MemoryStream();
             context.Response.Body = output;
-            await Router.Route(context.Request, uri.AbsolutePath, json, runtime, runtime.Device).ExecuteAsync(context);
+            context.RequestAborted = cancellationToken;
+            var scenario = await ControlIdDeviceStub::StubScenarioResponder.TryCreateAsync(context, runtime, uri.AbsolutePath);
+            var result = scenario ?? Router.Route(context.Request, uri.AbsolutePath, json, runtime, runtime.Device);
+            await result.ExecuteAsync(context);
             var content = new ByteArrayContent(output.ToArray());
             content.Headers.TryAddWithoutValidation("Content-Type", context.Response.ContentType);
             return new HttpResponseMessage((HttpStatusCode)context.Response.StatusCode) { Content = content };
