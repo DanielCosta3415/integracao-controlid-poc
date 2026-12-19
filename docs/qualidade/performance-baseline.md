@@ -17,7 +17,12 @@ equipamento Control iD.
 - respostas JSON paginadas sem cópia adicional de `JsonDocument`;
 - até quatro chamadas simultâneas por equipamento e fila máxima de 16;
 - galeria de logos paralela sob o limitador por equipamento;
-- SQLite com `WAL`, espera ocupada de 5 s, chaves estrangeiras e `synchronous=NORMAL`;
+- SQLite com solicitação de `WAL`, espera ocupada de 5 s, chaves estrangeiras e
+  `synchronous=NORMAL`. Confira o campo `JournalMode` no log de inicialização:
+  `wal` confirma o modo, `memory` indica o diário em memória, `disabled` indica
+  que a política não solicitou a mudança e `unknown` indica ausência de resposta
+  útil. Nesse último caso, consulte `PRAGMA journal_mode;` na conexão antes de
+  assumir que o banco opera em WAL;
 - simulador sem serialização intermediária na resposta de objetos;
 - cancelamento propagado nos downloads e no upload de vídeo;
 - proteção retroativa linear por `rowid` e readiness sem contagens completas recorrentes;

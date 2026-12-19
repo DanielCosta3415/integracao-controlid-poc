@@ -39,6 +39,7 @@ public sealed class SqliteRuntimePolicy
                 await connection.CloseAsync();
         }
 
-        return Convert.ToString(result, System.Globalization.CultureInfo.InvariantCulture) ?? "unknown";
+        var journalMode = Convert.ToString(result, System.Globalization.CultureInfo.InvariantCulture);
+        return string.IsNullOrWhiteSpace(journalMode) ? "unknown" : journalMode;
     }
 }

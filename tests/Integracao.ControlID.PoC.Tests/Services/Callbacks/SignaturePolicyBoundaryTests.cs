@@ -111,6 +111,26 @@ public class SignaturePolicyBoundaryTests
     }
 
     [Fact]
+    public void Expiry_preserves_newer_reservations_and_replacements()
+    {
+        var validator = CreateValidator();
+        var original = validator.Validate(SignedRequest(validator), "");
+        Assert.True(original.IsAllowed);
+        _clock.Now = DateTimeOffset.UnixEpoch.AddSeconds(30);
+        Assert.True(validator.Validate(SignedRequest(validator, "30", "other"), "").IsAllowed);
+
+        _clock.Now = DateTimeOffset.UnixEpoch.AddSeconds(60);
+        var replacement = validator.Validate(SignedRequest(validator, "60"), "");
+        Assert.True(replacement.IsAllowed);
+        Assert.Equal(original.ReceiptId, replacement.ReceiptId);
+        Assert.Equal(StatusCodes.Status409Conflict, validator.Validate(SignedRequest(validator, "60", "other"), "").StatusCode);
+
+        _clock.Now = DateTimeOffset.UnixEpoch.AddSeconds(90);
+        Assert.True(validator.Validate(SignedRequest(validator, "90", "other"), "").IsAllowed);
+        Assert.Equal(StatusCodes.Status409Conflict, validator.Validate(SignedRequest(validator, "90"), "").StatusCode);
+    }
+
+    [Fact]
     public void Late_failure_after_expiry_does_not_affect_other_reservations()
     {
         var validator = CreateValidator();

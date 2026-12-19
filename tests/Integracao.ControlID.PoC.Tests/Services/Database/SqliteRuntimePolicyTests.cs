@@ -11,6 +11,23 @@ namespace Integracao.ControlID.PoC.Tests.Services.Database;
 public sealed class SqliteRuntimePolicyTests
 {
     [Fact]
+    public async Task IgnoredJournalPragma_ReportsUnknownWithoutClosingCallerConnection()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var context = CreateContext(":memory:");
+        await context.Database.OpenConnectionAsync(token);
+        var connection = Assert.IsType<Microsoft.Data.Sqlite.SqliteConnection>(context.Database.GetDbConnection());
+        var policy = new SqliteRuntimePolicy(Microsoft.Extensions.Options.Options.Create(new SqliteRuntimeOptions()));
+        SQLitePCL.strdelegate_authorizer ignoreJournal = (_, action, name, _, _, _) =>
+            action == SQLitePCL.raw.SQLITE_PRAGMA && string.Equals(name, "journal_mode", StringComparison.OrdinalIgnoreCase)
+                ? SQLitePCL.raw.SQLITE_IGNORE : SQLitePCL.raw.SQLITE_OK;
+        Assert.Equal(SQLitePCL.raw.SQLITE_OK, SQLitePCL.raw.sqlite3_set_authorizer(connection.Handle!, ignoreJournal, null));
+
+        Assert.Equal("unknown", await policy.ApplyAsync(context, token));
+        Assert.Equal(System.Data.ConnectionState.Open, connection.State);
+    }
+
+    [Fact]
     public async Task ApplyAsync_EnablesWalForFileDatabase()
     {
         var databasePath = BuildTemporaryDatabasePath();
