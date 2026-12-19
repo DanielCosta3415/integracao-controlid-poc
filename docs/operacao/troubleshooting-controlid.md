@@ -79,7 +79,7 @@ Correlacione o horário e o tipo da falha sem registrar credenciais.
 
 1. Confirme que a sessão ASP.NET ainda contém um equipamento.
 2. Abra a validação de sessão, que consulta `session_is_valid.fcgi`.
-3. Se inválida, faça novo login oficial em `/Auth/Login`.
+3. Se a resposta confirmar que a sessão é inválida, faça novo login oficial em `/Auth/Login`. A PoC descarta o token e seu vínculo, mas mantém o endereço e a conta local. Se a consulta falhar ou for inconclusiva, confira a comunicação e o formato de resposta antes de repetir a validação.
 4. Se o login falhar, valide credenciais no equipamento e versão do firmware.
 5. Não reutilize uma `session` copiada de outro navegador ou ambiente.
 

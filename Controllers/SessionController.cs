@@ -42,6 +42,7 @@ namespace Integracao.ControlID.PoC.Controllers
         }
 
         // POST: /Session/Validate
+        [Middlewares.DeviceSessionWrite]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Validate()
@@ -68,15 +69,19 @@ namespace Integracao.ControlID.PoC.Controllers
                     return RedirectToAction(nameof(Status));
                 }
 
-                var sessionIsValid = document != null && TryGetBoolean(document.RootElement, out var isValid, "session_is_valid", "sessionIsValid", "valid") && isValid;
-
-                if (sessionIsValid)
+                if (document == null || !TryGetBoolean(document.RootElement, out var isValid, "session_is_valid", "sessionIsValid", "valid"))
+                {
+                    TempData["StatusMessage"] = "Não foi possível confirmar a validade da sessão. Verifique a resposta do equipamento e tente novamente.";
+                    TempData["StatusType"] = "danger";
+                }
+                else if (isValid)
                 {
                     TempData["StatusMessage"] = "Sessão válida!";
                     TempData["StatusType"] = "success";
                 }
                 else
                 {
+                    _officialApi.ClearDeviceSession();
                     TempData["StatusMessage"] = "Sessão inválida ou expirada.";
                     TempData["StatusType"] = "danger";
                 }
@@ -92,6 +97,7 @@ namespace Integracao.ControlID.PoC.Controllers
         }
 
         // POST: /Session/Clear
+        [Middlewares.DeviceSessionWrite]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public IActionResult Clear()
@@ -121,7 +127,19 @@ namespace Integracao.ControlID.PoC.Controllers
         {
             foreach (var propertyName in propertyNames)
             {
-                if (!element.TryGetProperty(propertyName, out var property))
+                JsonElement property = default;
+                foreach (var field in element.EnumerateObject())
+                {
+                    if (!field.NameEquals(propertyName))
+                        continue;
+                    if (property.ValueKind != JsonValueKind.Undefined)
+                    {
+                        value = false;
+                        return false;
+                    }
+                    property = field.Value;
+                }
+                if (property.ValueKind == JsonValueKind.Undefined)
                     continue;
 
                 switch (property.ValueKind)
@@ -147,7 +165,7 @@ namespace Integracao.ControlID.PoC.Controllers
                         }
                         break;
                     case JsonValueKind.Number:
-                        if (property.TryGetInt32(out var numericValue))
+                        if (property.TryGetInt32(out var numericValue) && numericValue is 0 or 1)
                         {
                             value = numericValue == 1;
                             return true;

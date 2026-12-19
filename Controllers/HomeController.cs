@@ -169,6 +169,7 @@ namespace Integracao.ControlID.PoC.Controllers
         // POST: /Home/ConnectToDevice
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Middlewares.DeviceSessionWrite]
         public async Task<IActionResult> ConnectToDevice(ConnectionPanelViewModel connection)
         {
             if (!ModelState.IsValid)

@@ -342,6 +342,11 @@ Não há loader `.env` configurado. Use `appsettings.json`, User Secrets ou vari
 - Na tela de validação, a PoC lê o primeiro campo presente na ordem `session_is_valid`, `sessionIsValid`, `valid`. Aceita como confirmação o booleano verdadeiro, o inteiro 1 e as respectivas formas textuais. Um campo prioritário malformado impede a confirmação. Os nomes alternativos são tolerâncias locais, não garantias do fabricante. O ensaio de bancada exige o campo oficial.
 - Restrição: não roda na CI porque depende de equipamento físico e credenciais reais.
 
+A tela considera inconclusiva uma resposta que repita o campo de validade
+selecionado, mesmo que os valores coincidam. Apenas uma negativa explícita
+(`false`, `0` ou as formas textuais correspondentes) descarta o token local.
+Consulte os [limites de concorrência da sessão](../qualidade/performance-baseline.md).
+
 ## Recuperação de alterações de modo
 
 Em Pro e Enterprise, a PoC consulta os servidores antes de criar um registro.

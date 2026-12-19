@@ -22,10 +22,10 @@ public sealed partial class ConnectedApplicationTests
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> _devicePosts = new();
 
     private WebApplicationFactory<Program> WithDevice(PocWebApplicationFactory factory, Stub runtime,
-        Action<HttpRequest, byte[]>? observe = null) =>
+        Action<HttpRequest, byte[]>? observe = null, Func<Task>? delayValidation = null) =>
         factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
             services.AddHttpClient(OfficialApiInvokerService.HttpClientName)
-                .ConfigurePrimaryHttpMessageHandler(sp => new DeviceHandler(runtime, sp, _devicePosts, observe))));
+                .ConfigurePrimaryHttpMessageHandler(sp => new DeviceHandler(runtime, sp, _devicePosts, observe, delayValidation))));
 
     private async Task<string> ConnectAdministratorAsync(HttpClient client)
     {
@@ -60,6 +60,82 @@ public sealed partial class ConnectedApplicationTests
         });
         await Post(client, "/Auth/Login", "/Auth/Login", login);
         return password;
+    }
+
+    [Fact]
+    public async Task DelayedExpiry_CannotOverwriteNewLogin_WhenAnotherWriteIsQueued()
+    {
+        using var factory = new PocWebApplicationFactory();
+        var runtime = new Stub();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var app = WithDevice(factory, runtime, delayValidation: () =>
+        {
+            entered.SetResult();
+            return release.Task;
+        });
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var password = await ConnectAdministratorAsync(client);
+        var token = AntiforgeryToken(PostForm(await Page(client, "/Auth/Login"), "/Auth/Login"));
+        Task<HttpResponseMessage> Login() => client.PostAsync("/Auth/Login", new FormUrlEncodedContent(
+            new Dictionary<string, string> { ["Username"] = "fixture", ["Password"] = password, ["__RequestVerificationToken"] = token }), _token);
+        runtime.ConfigureScenario("session-expired", endpoint: "/session_is_valid.fcgi");
+        _devicePosts.Clear();
+        var validation = Post(client, "/Session/Status", "/Session/Validate", new());
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), _token);
+        var first = Login();
+        var second = Login();
+        try
+        {
+            var rejected = await Task.WhenAny(first, second).WaitAsync(TimeSpan.FromSeconds(5), _token);
+            Assert.Equal(HttpStatusCode.TooManyRequests, (await rejected).StatusCode);
+            Assert.DoesNotContain("/login.fcgi", _devicePosts);
+        }
+        finally
+        {
+            release.SetResult();
+        }
+        await validation;
+        using var a = await first;
+        using var b = await second;
+        Assert.Single(new[] { a, b }, response => response.StatusCode == HttpStatusCode.Redirect);
+        Assert.Single(_devicePosts, path => path == "/login.fcgi");
+        Assert.Contains("Sessão em contexto", WebUtility.HtmlDecode(await Page(client, "/Session/Status")));
+    }
+
+    [Theory]
+    [InlineData("session-expired", true)]
+    [InlineData("unexpected-json", false)]
+    [InlineData("server-error", false)]
+    public async Task DeviceValidation_DiscardsOnlyConfirmedExpiredSessions(string scenario, bool expired)
+    {
+        using var factory = new PocWebApplicationFactory();
+        var runtime = new Stub();
+        using var app = WithDevice(factory, runtime);
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        const string status = "/Session/Status";
+        const string endpoint = "/session_is_valid.fcgi";
+        runtime.ConfigureScenario(scenario, endpoint: endpoint);
+        _devicePosts.Clear();
+        await Post(client, status, "/Session/Validate", new());
+        var result = WebUtility.HtmlDecode(await Page(client, status));
+        Assert.Contains("alert-danger", result);
+        Assert.Contains(expired ? "Sessão ausente" : "Sessão em contexto", result);
+        Assert.DoesNotContain(runtime.Device.Session, result);
+        Assert.Contains("127.0.0.1", result);
+        Assert.Contains(endpoint, _devicePosts);
+        Assert.DoesNotContain("/logout.fcgi", _devicePosts);
+        if (scenario == "unexpected-json")
+            Assert.Contains("Não foi possível confirmar a validade da sessão.", result);
+
+        runtime.ConfigureScenario("normal");
+        _devicePosts.Clear();
+        await Post(client, status, "/Session/Validate", new());
+        var retry = WebUtility.HtmlDecode(await Page(client, status));
+        Assert.Contains(expired ? "Não há uma sessão ativa para validar." : "Sessão válida!", retry);
+        Assert.Equal(expired ? 0 : 1, _devicePosts.Count(path => path == endpoint));
+        Assert.Contains("Healthy", await Page(client, "/health/details"));
     }
 
     [Fact]
@@ -353,7 +429,8 @@ public sealed partial class ConnectedApplicationTests
     }
 
     private sealed class DeviceHandler(Stub runtime, IServiceProvider services,
-        System.Collections.Concurrent.ConcurrentQueue<string> posts, Action<HttpRequest, byte[]>? observe) : HttpMessageHandler
+        System.Collections.Concurrent.ConcurrentQueue<string> posts, Action<HttpRequest, byte[]>? observe,
+        Func<Task>? delayValidation) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -376,6 +453,8 @@ public sealed partial class ConnectedApplicationTests
             context.Response.Body = output;
             context.RequestAborted = cancellationToken;
             var scenario = await ControlIdDeviceStub::StubScenarioResponder.TryCreateAsync(context, runtime, uri.AbsolutePath);
+            if (delayValidation != null && uri.AbsolutePath == "/session_is_valid.fcgi")
+                await delayValidation().WaitAsync(cancellationToken);
             var result = scenario ?? Router.Route(context.Request, uri.AbsolutePath, json, runtime, runtime.Device);
             await result.ExecuteAsync(context);
             var content = new ByteArrayContent(output.ToArray());

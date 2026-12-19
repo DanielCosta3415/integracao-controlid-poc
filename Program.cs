@@ -398,7 +398,8 @@ if (app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("OpenApi
     });
 }
 
-// Sessão ASP.NET Core (deve vir antes de endpoints)
+// A exclusão mútua deve abranger a leitura e o commit feitos por UseSession.
+app.UseMiddleware<DeviceSessionWriteMiddleware>();
 app.UseSession();
 app.UseAuthentication();
 app.UseMiddleware<DynamicResponseCachePolicyMiddleware>();

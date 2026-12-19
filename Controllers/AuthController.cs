@@ -107,6 +107,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Middlewares.DeviceSessionWrite]
         public async Task<IActionResult> LocalLogout()
         {
             await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
@@ -132,6 +133,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Middlewares.DeviceSessionWrite]
         public async Task<IActionResult> Login(LoginViewModel model)
         {
             if (!ModelState.IsValid)
@@ -202,6 +204,7 @@ namespace Integracao.ControlID.PoC.Controllers
         }
 
         [HttpGet]
+        [Middlewares.DeviceSessionWrite]
         public async Task<IActionResult> Logout()
         {
             // SECURITY: mantém compatibilidade com o endpoint GET existente, mas
@@ -219,6 +222,7 @@ namespace Integracao.ControlID.PoC.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         [ActionName("Logout")]
+        [Middlewares.DeviceSessionWrite]
         public async Task<IActionResult> LogoutPost()
         {
             return await LogoutCoreAsync();

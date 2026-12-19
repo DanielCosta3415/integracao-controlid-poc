@@ -35,6 +35,23 @@ equipamento Control iD.
 - lote facial limitado a 20 arquivos e 20 MiB agregados;
 - métricas, circuit breaker e varreduras de capacidade com cardinalidade e frequência limitadas.
 
+## Concorrência na sessão do equipamento
+
+Na mesma instância, as ações marcadas com `DeviceSessionWriteAttribute`
+(conectar, autenticar no equipamento, validar, limpar e encerrar a sessão
+local ou remota) compartilham uma fila por faixa de cookies de sessão.
+A proteção começa antes de `UseSession` e termina após a persistência, para
+que uma validação atrasada não sobrescreva um login posterior. Novas ações
+que escrevam nesse estado também devem receber o atributo.
+
+São 1.024 faixas, cada uma com uma operação em execução e uma em espera.
+O excesso recebe HTTP 429 sem efetuar a ação. A espera respeita o cancelamento
+da requisição e depende da duração da operação anterior. Cookies distintos
+podem disputar a mesma faixa sem compartilhar dados. Leituras, requisições
+sem cookie de sessão e processos distintos não são coordenados. Não extrapole
+essa garantia para várias réplicas. Teste de integração:
+`DelayedExpiry_CannotOverwriteNewLogin_WhenAnotherWriteIsQueued`.
+
 ## Método
 
 `tools/performance-baseline.ps1` inicia um stub isolado, recria massas de 100,

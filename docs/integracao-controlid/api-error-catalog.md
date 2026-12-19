@@ -70,7 +70,7 @@ não a quantidade de caracteres do texto. O aviso não reproduz o corpo.
 | 408 | Tempo limite representado pelo equipamento/proxy | Diagnosticar rede e disponibilidade. |
 | 409 | Repetição de nonce, conflito de resultado/evento Push ou titular ambíguo na exportação | Identificar a rota: usar nonce novo quando aplicável, conciliar o Push ou refinar pelo ID da conta. Não reenviar escrita às cegas. |
 | 413 | Corpo ou resposta acima do limite | Reduzir lote/mídia ou revisar limite com justificativa. |
-| 429 | Limitação de taxa | Aguardar janela e investigar volume/origem. |
+| 429 | Limitação de taxa ou fila de alterações de sessão cheia | Se houver uma operação de sessão em andamento, aguarde sua conclusão e confira o estado antes de tentar novamente. Caso contrário, investigue o volume e a origem das chamadas. |
 | 500 | Erro interno não tratado | Usar correlação, registros seguros e procedimento de incidente. |
 | 502 | Resposta externa inválida ou acima do contrato do gateway/invocador | Preservar metadados e comparar firmware. |
 | 503 | Dependência, SQLite ou circuito indisponível | Restabelecer dependência e validar prontidão. |
@@ -83,6 +83,8 @@ não a quantidade de caracteres do texto. O aviso não reproduz o corpo.
 | “É necessário conectar-se e autenticar...” | A operação exige equipamento e `session` oficial | Conectar, fazer login e validar sessão. |
 | “A resposta do dispositivo não continha uma sessão válida” | `login.fcgi` não retornou `session` utilizável | Conferir credenciais, firmware e corpo sanitizado. |
 | “Esta operação exige uma sessão ativa” | Endpoint catalogado exige `session` | Fazer novo login oficial. |
+| “Sessão inválida ou expirada.” | A validação recebeu uma resposta negativa explícita e descartou o token local do equipamento | Autenticar novamente no equipamento. |
+| “Não foi possível confirmar a validade da sessão.” | A resposta não permite decidir se a sessão é válida | Verificar o contrato e repetir a validação. O token mantido não comprova validade. |
 | “Tempo limite excedido...” | A chamada ultrapassou `ConnectionTimeoutSeconds` | Diagnosticar rede/dispositivo; não repetir escrita automaticamente. |
 | “Circuito temporariamente aberto” ou equivalente | Limite de falhas transitórias atingido | Corrigir causa e aguardar `BreakDurationSeconds`. |
 | “Este endpoint é um callback...” | Rota é servida pela PoC e não deve ser invocada contra o equipamento | Configurar o equipamento para chamá-la. |
