@@ -152,7 +152,7 @@ public sealed partial class RazorComponentTests
         var form = Assert.Single(html.Split("<form ").Skip(1)).Split("</form>")[0];
         Assert.Contains($"action=\"{action}\"", form);
         Assert.Contains("method=\"post\"", form);
-        Assert.Contains("name=\"__RequestVerificationToken\"", form);
+        Assert.Equal(2, form.Split("name=\"__RequestVerificationToken\"").Length);
     }
 
     private static void AssertCredentialInputs(string html, params string[] fields)

@@ -15,7 +15,7 @@
 }
 
 <div class="container mt-5">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     <section class="app-surface-card">
         <form asp-action="Create" method="post" autocomplete="off" class="form-section">

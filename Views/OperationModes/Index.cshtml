@@ -43,7 +43,7 @@
 }
 
 <div class="container mt-5 app-stack operation-modes-shell">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     @if (!string.IsNullOrWhiteSpace(Model.ReconciliationMessage))
     {
@@ -109,27 +109,27 @@
 
                 <div class="product-specific-form-grid product-specific-form-grid--wide">
                     <div>
-                        <label asp-for="ServerName" class="form-label"></label>
+                        @Html.LabelFor(model => model.ServerName, new { @class = "form-label" })
                         <input asp-for="ServerName" class="form-control" />
                     </div>
                     <div>
-                        <label asp-for="ServerUrl" class="form-label"></label>
+                        @Html.LabelFor(model => model.ServerUrl, new { @class = "form-label" })
                         <input asp-for="ServerUrl" class="form-control" />
                     </div>
                     <div>
-                        <label asp-for="PublicKey" class="form-label"></label>
+                        @Html.LabelFor(model => model.PublicKey, new { @class = "form-label" })
                         <input asp-for="PublicKey" class="form-control" />
                     </div>
                     <div>
-                        <label asp-for="ExistingDeviceId" class="form-label"></label>
+                        @Html.LabelFor(model => model.ExistingDeviceId, new { @class = "form-label" })
                         <input asp-for="ExistingDeviceId" class="form-control" />
                     </div>
                     <div>
-                        <label asp-for="CurrentServerId" class="form-label"></label>
+                        @Html.LabelFor(model => model.CurrentServerId, new { @class = "form-label" })
                         <input asp-for="CurrentServerId" class="form-control" readonly />
                     </div>
                     <div>
-                        <label asp-for="MaxRequestAttempts" class="form-label"></label>
+                        @Html.LabelFor(model => model.MaxRequestAttempts, new { @class = "form-label" })
                         <input asp-for="MaxRequestAttempts" class="form-control" />
                     </div>
                 </div>
@@ -194,7 +194,7 @@
                         <p class="app-upload-field__hint mb-0">Use a senha/licença fornecida pela Control iD para liberar o modo Pro nas linhas compatíveis.</p>
                     </div>
                     <div>
-                        <label asp-for="ProLicensePassword" class="form-label"></label>
+                        @Html.LabelFor(model => model.ProLicensePassword, new { @class = "form-label" })
                         <input asp-for="ProLicensePassword" class="form-control" type="password" autocomplete="off" />
                     </div>
                     <button type="submit" class="btn btn-outline-primary btn-sm">Solicitar upgrade Pro</button>
@@ -206,7 +206,7 @@
                         <p class="app-upload-field__hint mb-0">Fluxo oficial para linhas como iDFlex e iDAccess Nano quando o modo Enterprise estiver licenciado.</p>
                     </div>
                     <div>
-                        <label asp-for="EnterpriseLicensePassword" class="form-label"></label>
+                        @Html.LabelFor(model => model.EnterpriseLicensePassword, new { @class = "form-label" })
                         <input asp-for="EnterpriseLicensePassword" class="form-control" type="password" autocomplete="off" />
                     </div>
                     <button type="submit" class="btn btn-outline-primary btn-sm">Solicitar upgrade Enterprise</button>
@@ -271,7 +271,7 @@
 
     @if (responsePanel != null)
     {
-        <partial name="_RawResponsePanel" model="responsePanel" />
+        await Html.RenderPartialAsync("_RawResponsePanel", responsePanel);
     }
 </div>
 

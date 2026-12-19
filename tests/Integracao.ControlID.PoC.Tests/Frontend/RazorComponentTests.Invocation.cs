@@ -44,7 +44,7 @@ public sealed partial class RazorComponentTests
             Endpoint = new() { Id = "fixture", Direction = "device-request", Invokable = true },
             RequestBody = "original-fixture"
         };
-        const string posted = "<edited-fixture>";
+        const string posted = "</textarea><edited-fixture>";
         var html = await RenderAsync("OfficialApi/Invoke", model, (data, _) =>
         {
             data.ModelState.SetModelValue(nameof(model.RequestBody), posted, posted);
@@ -57,7 +57,7 @@ public sealed partial class RazorComponentTests
 
         Assert.Contains("for=\"RequestBody\"", html);
         Assert.Contains("id=\"RequestBody\"", html);
-        Assert.Contains("&lt;edited-fixture&gt;", html);
+        Assert.Contains("&lt;/textarea&gt;&lt;edited-fixture&gt;", html);
         Assert.DoesNotContain(posted, html);
         Assert.DoesNotContain("original-fixture", html);
         Assert.Equal(invalid, html.Contains("Invalid &lt;request&gt;"));

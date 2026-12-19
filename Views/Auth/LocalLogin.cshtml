@@ -27,7 +27,7 @@
                 <p class="mt-2 text-muted">Use o usuário local ou e-mail cadastrado na base SQLite da PoC.</p>
             </div>
 
-            <form asp-action="LocalLogin" asp-route-returnUrl="@returnUrl" method="post" autocomplete="off" class="form-section">
+            <form action="@Url.Action("LocalLogin", new { returnUrl })" asp-antiforgery="true" method="post" autocomplete="off" class="form-section">
                 <div asp-validation-summary="ModelOnly" class="text-danger"></div>
                 <div>
                     <label asp-for="Username" class="form-label"></label>

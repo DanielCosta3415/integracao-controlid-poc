@@ -13,7 +13,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     @if (Model.TotalTurns.HasValue || Model.LeftTurns.HasValue || Model.RightTurns.HasValue || Model.EntranceTurns.HasValue || Model.ExitTurns.HasValue)
     {
@@ -114,8 +114,8 @@
                             <td>@(string.IsNullOrWhiteSpace(evt.Info) ? "-" : evt.Info)</td>
                             <td>@(evt.CreatedAt?.ToString("dd/MM/yyyy HH:mm") ?? "-")</td>
                             <td>
-                                <a asp-action="Details" asp-route-id="@evt.Id" class="btn btn-sm btn-info">Detalhes</a>
-                                <a asp-action="Delete" asp-route-id="@evt.Id" class="btn btn-sm btn-danger">Excluir</a>
+                                <a href="@Url.Action("Details", new { id = evt.Id })" class="btn btn-sm btn-info">Detalhes</a>
+                                <a href="@Url.Action("Delete", new { id = evt.Id })" class="btn btn-sm btn-danger">Excluir</a>
                             </td>
                         </tr>
                     }

@@ -16,7 +16,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
     {
@@ -45,7 +45,7 @@
 
             @if (!string.IsNullOrWhiteSpace(Model.GetResponseJson))
             {
-                <partial name="_RawResponsePanel" model='new RawResponsePanelViewModel { Title = "Resposta de leitura", Description = "JSON bruto retornado por `get_configuration`.", Content = Model.GetResponseJson, PanelId = "config-official-get", BadgeText = "get_configuration", BadgeTone = "neutral" }' />
+                await Html.RenderPartialAsync("_RawResponsePanel", new RawResponsePanelViewModel { Title = "Resposta de leitura", Description = "JSON bruto retornado por `get_configuration`.", Content = Model.GetResponseJson, PanelId = "config-official-get", BadgeText = "get_configuration", BadgeTone = "neutral" });
             }
         </section>
 
@@ -70,7 +70,7 @@
 
             @if (!string.IsNullOrWhiteSpace(Model.SetResponseJson))
             {
-                <partial name="_RawResponsePanel" model='new RawResponsePanelViewModel { Title = "Resposta de alteração", Description = "JSON bruto retornado por `set_configuration`.", Content = Model.SetResponseJson, PanelId = "config-official-set", BadgeText = "set_configuration", BadgeTone = "warning" }' />
+                await Html.RenderPartialAsync("_RawResponsePanel", new RawResponsePanelViewModel { Title = "Resposta de alteração", Description = "JSON bruto retornado por `set_configuration`.", Content = Model.SetResponseJson, PanelId = "config-official-set", BadgeText = "set_configuration", BadgeTone = "warning" });
             }
         </section>
     </section>

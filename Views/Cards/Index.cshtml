@@ -24,7 +24,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     @if (!string.IsNullOrEmpty(errorMessage))
     {
@@ -82,20 +82,20 @@
                             </td>
                             <td>@(card.CreatedAt?.ToString("dd/MM/yyyy HH:mm") ?? "-")</td>
                             <td>
-                                <a asp-action="Details"
-                                   asp-route-id="@card.Id"
+                                <a
+                                   href="@Url.Action("Details", new { id = card.Id })"
                                    class="btn btn-sm btn-info"
                                    aria-label="Ver detalhes do cartão RFID @card.Value">
                                     Detalhes
                                 </a>
-                                <a asp-action="Edit"
-                                   asp-route-id="@card.Id"
+                                <a
+                                   href="@Url.Action("Edit", new { id = card.Id })"
                                    class="btn btn-sm btn-primary"
                                    aria-label="Editar o cartão RFID @card.Value">
                                     Editar
                                 </a>
-                                <a asp-action="Delete"
-                                   asp-route-id="@card.Id"
+                                <a
+                                   href="@Url.Action("Delete", new { id = card.Id })"
                                    class="btn btn-sm btn-danger"
                                    aria-label="Excluir o cartão RFID @card.Value"
                                    data-confirm="Deseja excluir este cartão?">

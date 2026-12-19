@@ -62,7 +62,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     @if (TempData["StatusMessage"] is string statusMessage)
     {
@@ -185,22 +185,22 @@
 
     @if (responsePanel != null)
     {
-        <partial name="_RawResponsePanel" model="responsePanel" />
+        await Html.RenderPartialAsync("_RawResponsePanel", responsePanel);
     }
 
     @if (informationPanel != null)
     {
-        <partial name="_RawResponsePanel" model="informationPanel" />
+        await Html.RenderPartialAsync("_RawResponsePanel", informationPanel);
     }
 
     @if (statusPanel != null)
     {
-        <partial name="_RawResponsePanel" model="statusPanel" />
+        await Html.RenderPartialAsync("_RawResponsePanel", statusPanel);
     }
 
     @if (filePanel != null)
     {
-        <partial name="_RawResponsePanel" model="filePanel" />
+        await Html.RenderPartialAsync("_RawResponsePanel", filePanel);
     }
 </div>
 

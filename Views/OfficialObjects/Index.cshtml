@@ -19,7 +19,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
     @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
     {
         <div class="alert alert-danger">@Model.ErrorMessage</div>
@@ -33,7 +33,7 @@
         <div class="card-body">
             <form asp-action="SelectObject" method="post" class="row g-3 align-items-end">
                 <div class="col-lg-4">
-                    <label asp-for="SelectedObjectName" class="form-label"></label>
+                    @Html.LabelFor(model => model.SelectedObjectName, new { @class = "form-label" })
                     <select asp-for="SelectedObjectName" class="form-select">
                         @foreach (var definition in Model.Definitions)
                         {
@@ -69,7 +69,7 @@
                     <h4 class="mb-3">Load Objects</h4>
                     <form asp-action="Load" method="post">
                         <input type="hidden" name="SelectedObjectName" value="@Model.SelectedObjectName" />
-                        <label asp-for="LoadWhereJson" class="form-label"></label>
+                        @Html.LabelFor(model => model.LoadWhereJson, new { @class = "form-label" })
                         <textarea asp-for="LoadWhereJson" class="form-control" rows="5"></textarea>
                         <div class="form-text">Sem filtro, a consulta usa o exemplo do objeto selecionado.</div>
                         <button type="submit" class="btn btn-primary mt-3">Consultar objeto</button>
@@ -84,7 +84,7 @@
                     <h4 class="mb-3">Create Objects</h4>
                     <form asp-action="Create" method="post">
                         <input type="hidden" name="SelectedObjectName" value="@Model.SelectedObjectName" />
-                        <label asp-for="CreateValuesJson" class="form-label"></label>
+                        @Html.LabelFor(model => model.CreateValuesJson, new { @class = "form-label" })
                         <textarea asp-for="CreateValuesJson" class="form-control" rows="8"></textarea>
                         <button type="submit" class="btn btn-primary mt-3">Criar registros</button>
                     </form>
@@ -98,7 +98,7 @@
                     <h4 class="mb-3">Create or Modify Objects</h4>
                     <form asp-action="CreateOrModify" method="post">
                         <input type="hidden" name="SelectedObjectName" value="@Model.SelectedObjectName" />
-                        <label asp-for="UpsertValuesJson" class="form-label"></label>
+                        @Html.LabelFor(model => model.UpsertValuesJson, new { @class = "form-label" })
                         <textarea asp-for="UpsertValuesJson" class="form-control" rows="8"></textarea>
                         <div class="form-text">Use este fluxo para inserir novos registros ou atualizar os existentes em uma só chamada.</div>
                         <button type="submit" class="btn btn-primary mt-3">Executar create-or-modify</button>
@@ -113,9 +113,9 @@
                     <h4 class="mb-3">Modify Objects</h4>
                     <form asp-action="Modify" method="post">
                         <input type="hidden" name="SelectedObjectName" value="@Model.SelectedObjectName" />
-                        <label asp-for="ModifyWhereJson" class="form-label"></label>
+                        @Html.LabelFor(model => model.ModifyWhereJson, new { @class = "form-label" })
                         <textarea asp-for="ModifyWhereJson" class="form-control" rows="4"></textarea>
-                        <label asp-for="ModifyValuesJson" class="form-label mt-3"></label>
+                        @Html.LabelFor(model => model.ModifyValuesJson, new { @class = "form-label mt-3" })
                         <textarea asp-for="ModifyValuesJson" class="form-control" rows="5"></textarea>
                         <button type="submit" class="btn btn-primary mt-3">Alterar registros</button>
                     </form>
@@ -129,9 +129,9 @@
                     <h4 class="mb-3">Destroy Objects</h4>
                     <form asp-action="Destroy" method="post">
                         <input type="hidden" name="SelectedObjectName" value="@Model.SelectedObjectName" />
-                        <label asp-for="DestroyWhereJson" class="form-label"></label>
+                        @Html.LabelFor(model => model.DestroyWhereJson, new { @class = "form-label" })
                         <textarea asp-for="DestroyWhereJson" class="form-control" rows="4"></textarea>
-                        <label asp-for="DestroyConfirmationPhrase" class="form-label mt-3"></label>
+                        @Html.LabelFor(model => model.DestroyConfirmationPhrase, new { @class = "form-label mt-3" })
                         <input asp-for="DestroyConfirmationPhrase" class="form-control" placeholder="Digite @destroyConfirmation" />
                         <div class="form-text">Este comando remove registros no equipamento conectado. A frase esperada é <code>@destroyConfirmation</code>.</div>
                         <button type="submit" class="btn btn-outline-danger mt-3">Remover registros</button>

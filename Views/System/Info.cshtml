@@ -29,7 +29,7 @@
 }
 
 <div class="container mt-5">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     @if (TempData["StatusMessage"] is string statusMessage)
     {
@@ -98,7 +98,7 @@
 
         @if (rawPanel != null)
         {
-            <partial name="_RawResponsePanel" model="rawPanel" />
+            await Html.RenderPartialAsync("_RawResponsePanel", rawPanel);
         }
     }
     else

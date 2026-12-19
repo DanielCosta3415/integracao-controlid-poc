@@ -17,7 +17,7 @@
 }
 
 <div class="container mt-5">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     @if (TempData["StatusMessage"] is string statusMessage)
     {
@@ -59,9 +59,9 @@
                             <td>@cfg.Key</td>
                             <td>@cfg.Value</td>
                             <td>
-                                <a asp-action="Details" asp-route-id="@cfg.Id" class="btn btn-sm btn-info">Detalhes</a>
-                                <a asp-action="Edit" asp-route-id="@cfg.Id" class="btn btn-sm btn-primary">Editar</a>
-                                <a asp-action="Delete" asp-route-id="@cfg.Id" class="btn btn-sm btn-danger">Excluir</a>
+                                <a href="@Url.Action("Details", new { id = cfg.Id })" class="btn btn-sm btn-info">Detalhes</a>
+                                <a href="@Url.Action("Edit", new { id = cfg.Id })" class="btn btn-sm btn-primary">Editar</a>
+                                <a href="@Url.Action("Delete", new { id = cfg.Id })" class="btn btn-sm btn-danger">Excluir</a>
                             </td>
                         </tr>
                     }

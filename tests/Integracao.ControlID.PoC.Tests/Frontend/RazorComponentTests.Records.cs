@@ -19,6 +19,22 @@ namespace Integracao.ControlID.PoC.Tests.Frontend;
 
 public sealed partial class RazorComponentTests
 {
+    [Fact]
+    public async Task DirectoryLayout_RendersPaginationOnceWithEncodedFilter()
+    {
+        var html = await RenderAsync("Users/Index", new UserListViewModel(),
+            session: new TestSupport.TestSession(), includeLayout: true, configureRequest: http =>
+            {
+                http.Request.Path = "/Users";
+                http.Request.QueryString = new QueryString("?filter=A%26B&page=2");
+                http.Items[OfficialObjectPaging.CurrentPageItemKey] = 2;
+                http.Items[OfficialObjectPaging.HasNextPageItemKey] = true;
+            });
+        var main = WebUtility.HtmlDecode(html.Split("<main ")[1].Split("</main>")[0]);
+        Assert.Equal(2, main.Split("href=\"/Users?filter=A%26B&page=1\" rel=\"prev\"").Length);
+        Assert.Equal(2, main.Split("href=\"/Users?filter=A%26B&page=3\" rel=\"next\"").Length);
+    }
+
     [Theory]
     [InlineData("Users", "Nenhum usuário encontrado")]
     [InlineData("Cards", "Nenhum cartão encontrado")]

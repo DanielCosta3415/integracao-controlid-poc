@@ -167,6 +167,15 @@ dos auxiliares de marcação. Uma linha da view pode representar vários saltos
 gerados. Investigue-os antes de atribuir uma lacuna a uma regra da aplicação.
 Não publique o JSON bruto: pode conter caminhos absolutos da máquina.
 
+Na comparação entre revisões, registre também o número absoluto de ramos.
+Nas views da PoC, a escrita direta das parciais com `Html.RenderPartialAsync`,
+as rotas parametrizadas com `Url.Action` e os auxiliares tipados de formulário
+mudam o código que o Razor gera. Uma redução no denominador não significa que
+os testes executaram os caminhos antigos. Mantenha as verificações de
+codificação, paginação, associação dos campos e token antifalsificação único
+por formulário POST. Testar o HTML de uma view isolada não comprova que a rota
+exista, nem substitui os testes HTTP e a jornada no navegador.
+
 ### Retenção do SQLite e isolamento de testes
 
 No Windows, execute `pwsh -NoProfile -File tools/test-powershell-coverage.ps1` em uma cópia local sem pontos de nova análise. A CI também executa essa medição. O script usa dados sintéticos e pontos de interrupção em inícios de instruções de `tools/sqlite-retention.ps1`. O percentual mede pontos atingidos, não ramificações, nem todos os scripts. Para testar a recusa da raiz antes da enumeração e de um item interno durante a inspeção, a medição simula o atributo de ponto de nova análise sem criar uma junção NTFS. A execução padrão de `python tests/scripts/test_sqlite_backup.py` testa separadamente uma junção real dentro de uma geração sintética.

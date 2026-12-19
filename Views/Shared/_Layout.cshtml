@@ -143,13 +143,13 @@
             </div>
 
             <div class="app-nav-shell">
-                <partial name="_TopNavigation" model="shellContext" />
+                @{ await Html.RenderPartialAsync("_TopNavigation", shellContext); }
             </div>
         </header>
 
         <div class="app-main">
             <div class="app-context-rail">
-                <partial name="_ConnectionPanel" model="shellContext.ConnectionPanel" />
+                @{ await Html.RenderPartialAsync("_ConnectionPanel", shellContext.ConnectionPanel); }
             </div>
 
             <section class="app-page-context" aria-label="Contexto da página">
@@ -185,7 +185,7 @@
 
             <main id="mainContent" class="app-content" tabindex="-1">
                 @RenderBody()
-                <partial name="_OfficialObjectPagination" />
+                @{ await Html.RenderPartialAsync("_OfficialObjectPagination"); }
             </main>
 
             <footer class="app-footer">

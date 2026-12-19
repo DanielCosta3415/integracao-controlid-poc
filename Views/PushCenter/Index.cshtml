@@ -21,7 +21,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     <div class="home-grid">
         <section class="detail-card app-stack">
@@ -129,7 +129,7 @@
                             <td>@evt.DeviceId</td>
                             <td>@evt.UserId</td>
                             <td>@(evt.Payload?.Length > 52 ? evt.Payload.Substring(0, 52) + "..." : evt.Payload)</td>
-                            <td><a asp-action="Details" asp-route-id="@evt.EventId" class="btn btn-sm btn-info">Detalhes</a></td>
+                            <td><a href="@Url.Action("Details", new { id = evt.EventId })" class="btn btn-sm btn-info">Detalhes</a></td>
                         </tr>
                     }
                 }

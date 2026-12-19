@@ -16,7 +16,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     <section class="detail-card app-stack danger-zone">
         <div class="entity-overview">
@@ -26,7 +26,7 @@
         <div class="app-note">Esta operação remove a regra do contexto da PoC e do fluxo oficial correspondente. Confirme apenas se não houver dependência ativa desse registro.</div>
 
         <div class="detail-actions">
-            <form asp-action="Delete" asp-route-id="@Model.Id" method="post" class="app-inline-form">
+            <form action="@Url.Action("Delete", new { id = Model.Id })" asp-antiforgery="true" method="post" class="app-inline-form">
                 <button type="submit" class="btn btn-danger">Sim, excluir</button>
             </form>
             <a asp-action="Index" class="btn btn-outline-secondary">Cancelar</a>

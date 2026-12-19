@@ -16,7 +16,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
     {
@@ -50,7 +50,7 @@
 
             @if (!string.IsNullOrWhiteSpace(Model.ConnectionResultJson))
             {
-                <partial name="_RawResponsePanel" model='new RawResponsePanelViewModel { Title = "Resposta TCP", Description = "JSON bruto do teste de conexão.", Content = Model.ConnectionResultJson, PanelId = "config-diagnostics-tcp", BadgeText = "TCP", BadgeTone = "neutral" }' />
+                await Html.RenderPartialAsync("_RawResponsePanel", new RawResponsePanelViewModel { Title = "Resposta TCP", Description = "JSON bruto do teste de conexão.", Content = Model.ConnectionResultJson, PanelId = "config-diagnostics-tcp", BadgeText = "TCP", BadgeTone = "neutral" });
             }
         </section>
 
@@ -75,7 +75,7 @@
 
             @if (!string.IsNullOrWhiteSpace(Model.PingResultJson))
             {
-                <partial name="_RawResponsePanel" model='new RawResponsePanelViewModel { Title = "Resposta de ping", Description = "JSON bruto do ping oficial.", Content = Model.PingResultJson, PanelId = "config-diagnostics-ping", BadgeText = "Ping", BadgeTone = "neutral" }' />
+                await Html.RenderPartialAsync("_RawResponsePanel", new RawResponsePanelViewModel { Title = "Resposta de ping", Description = "JSON bruto do ping oficial.", Content = Model.PingResultJson, PanelId = "config-diagnostics-ping", BadgeText = "Ping", BadgeTone = "neutral" });
             }
         </section>
 
@@ -100,7 +100,7 @@
 
             @if (!string.IsNullOrWhiteSpace(Model.NslookupResultJson))
             {
-                <partial name="_RawResponsePanel" model='new RawResponsePanelViewModel { Title = "Resposta DNS", Description = "JSON bruto do teste NSLookup.", Content = Model.NslookupResultJson, PanelId = "config-diagnostics-nslookup", BadgeText = "NSLookup", BadgeTone = "neutral" }' />
+                await Html.RenderPartialAsync("_RawResponsePanel", new RawResponsePanelViewModel { Title = "Resposta DNS", Description = "JSON bruto do teste NSLookup.", Content = Model.NslookupResultJson, PanelId = "config-diagnostics-nslookup", BadgeText = "NSLookup", BadgeTone = "neutral" });
             }
         </section>
     </section>

@@ -13,7 +13,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     <section class="app-surface-card app-page-section">
         <div class="app-page-section__heading">
@@ -97,7 +97,7 @@
                             <td>@log.PortalId</td>
                             <td>@(string.IsNullOrWhiteSpace(log.Info) ? "-" : log.Info)</td>
                             <td>
-                                <a asp-action="Details" asp-route-id="@log.Id" class="btn btn-sm btn-info">Detalhes</a>
+                                <a href="@Url.Action("Details", new { id = log.Id })" class="btn btn-sm btn-info">Detalhes</a>
                             </td>
                         </tr>
                     }

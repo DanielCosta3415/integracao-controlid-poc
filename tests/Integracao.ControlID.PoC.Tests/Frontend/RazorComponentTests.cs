@@ -29,7 +29,7 @@ public sealed partial class RazorComponentTests(PocWebApplicationFactory factory
     private async Task<string> RenderAsync(string path, object model,
         Action<ViewDataDictionary, ITempDataDictionary>? configure = null, ISession? session = null,
         RouteData? routeData = null, IServiceProvider? hostServices = null, bool includeLayout = false,
-        HtmlHelperOptions? htmlOptions = null)
+        HtmlHelperOptions? htmlOptions = null, Action<HttpContext>? configureRequest = null)
     {
         await using var scope = (hostServices ?? factory.Services).CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -46,6 +46,7 @@ public sealed partial class RazorComponentTests(PocWebApplicationFactory factory
             routes.Values["action"] = path.Split('/')[1];
         }
         http.Request.RouteValues = routes.Values;
+        configureRequest?.Invoke(http);
         var action = new ActionContext(http, routes, new ActionDescriptor());
         var engine = services.GetRequiredService<ICompositeViewEngine>();
         var view = engine.GetView(null, $"/Views/{path}.cshtml", isMainPage: includeLayout).View;
@@ -79,6 +80,9 @@ public sealed partial class RazorComponentTests(PocWebApplicationFactory factory
         var list = await RenderAsync("Session/Index", new[] { session });
         var detail = await RenderAsync("Session/Details", session);
         var confirmation = await RenderAsync("Session/Delete", session);
+        AssertProtectedForm(list, "/Session/Delete/7");
+        AssertProtectedForm(detail, "/Session/Delete/7");
+        AssertProtectedForm(confirmation, "/Session/DeleteConfirmed/7");
         foreach (var html in new[] { list, detail, confirmation })
         {
             Assert.DoesNotContain(session.SessionString, html);

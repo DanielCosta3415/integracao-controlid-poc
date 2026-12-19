@@ -14,7 +14,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     <section class="app-surface-card app-page-section">
         <div class="app-page-section__heading">
@@ -60,7 +60,7 @@
                                 <span class="app-chip @(session.IsActive ? "app-chip--success" : "app-chip--warning")">@(session.IsActive ? "Ativa" : "Inativa")</span>
                             </td>
                             <td>
-                                <form asp-action="Delete" asp-route-id="@session.Id" method="post" class="app-inline-form">
+                                <form action="@Url.Action("Delete", new { id = session.Id })" asp-antiforgery="true" method="post" class="app-inline-form">
                                     <button type="submit" class="btn btn-sm btn-danger" data-confirm="Deseja encerrar esta sessão?">Encerrar</button>
                                 </form>
                             </td>

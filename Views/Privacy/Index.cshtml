@@ -16,11 +16,11 @@
     <form asp-action="Index" method="post" class="app-panel mb-4">
         <div class="row g-3 align-items-end">
             <div class="col-md-3">
-                <label asp-for="IdentifierKind" class="form-label"></label>
+                @Html.LabelFor(model => model.IdentifierKind, new { @class = "form-label" })
                 <select asp-for="IdentifierKind" asp-items="Html.GetEnumSelectList<Integracao.ControlID.PoC.ViewModels.Privacy.PrivacyIdentifierKind>()" class="form-select"></select>
             </div>
             <div class="col-md-5">
-                <label asp-for="Identifier" class="form-label"></label>
+                @Html.LabelFor(model => model.Identifier, new { @class = "form-label" })
                 <input asp-for="Identifier" class="form-control" autocomplete="off" placeholder="ID, matricula, usuario, e-mail ou telefone" />
                 <span asp-validation-for="Identifier" class="text-danger"></span>
             </div>

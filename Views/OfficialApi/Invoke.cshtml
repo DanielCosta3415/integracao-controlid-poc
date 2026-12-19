@@ -34,7 +34,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     <div class="home-grid">
         <section class="detail-card app-stack">
@@ -67,7 +67,7 @@
                     <input type="hidden" asp-for="EndpointId" />
                     <div asp-validation-summary="ModelOnly" class="text-danger"></div>
                     <div>
-                        <label asp-for="DeviceAddress" class="form-label">Endereço do equipamento</label>
+                        @Html.LabelFor(model => model.DeviceAddress, "Endereço do equipamento", new { @class = "form-label" })
                         <input asp-for="DeviceAddress" class="form-control" placeholder="https://ip-ou-host" autocomplete="off" />
                         <span asp-validation-for="DeviceAddress" class="text-danger"></span>
                     </div>
@@ -78,13 +78,13 @@
                         </div>
                     }
                     <div>
-                        <label asp-for="AdditionalQuery" class="form-label">Query adicional</label>
+                        @Html.LabelFor(model => model.AdditionalQuery, "Query adicional", new { @class = "form-label" })
                         <input asp-for="AdditionalQuery" class="form-control" placeholder="id=1&user_id=123" autocomplete="off" />
                         <span asp-validation-for="AdditionalQuery" class="text-danger"></span>
                     </div>
                     <div>
-                        <label asp-for="RequestBody" class="form-label">Corpo da requisição</label>
-                        <textarea asp-for="RequestBody" class="form-control" rows="16"></textarea>
+                        @Html.LabelFor(model => model.RequestBody, "Corpo da requisição", new { @class = "form-label" })
+                        @Html.TextAreaFor(model => model.RequestBody, new { @class = "form-control", rows = 16 })
                     </div>
                     <div class="form-actions">
                         <button type="submit" class="btn btn-primary">Invocar endpoint</button>
@@ -101,7 +101,7 @@
 
     @if (contract != null)
     {
-        <partial name="_EndpointContractPanel" model="contract" />
+        await Html.RenderPartialAsync("_EndpointContractPanel", contract);
     }
 
     @if (Model.Result != null)
@@ -117,7 +117,7 @@
 
         @if (responsePanel != null)
         {
-            <partial name="_RawResponsePanel" model="responsePanel" />
+            await Html.RenderPartialAsync("_RawResponsePanel", responsePanel);
         }
     }
 </div>

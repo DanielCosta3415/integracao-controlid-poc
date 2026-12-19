@@ -16,7 +16,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     <section class="detail-card detail-card--danger app-stack">
         <div class="entity-overview">
@@ -31,7 +31,7 @@
             Deseja realmente excluir o grupo <strong>@Model.Name</strong>?
         </div>
 
-        <form asp-action="Delete" asp-route-id="@Model.Id" method="post" class="form-actions">
+        <form action="@Url.Action("Delete", new { id = Model.Id })" asp-antiforgery="true" method="post" class="form-actions">
             <button type="submit" class="btn btn-danger">Sim, excluir grupo</button>
             <a asp-action="Index" class="btn btn-outline-secondary">Cancelar</a>
         </form>

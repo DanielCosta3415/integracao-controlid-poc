@@ -25,7 +25,7 @@ public sealed partial class RazorComponentTests
         var attributes = form.Split('>')[0];
         Assert.Contains("method=\"post\"", attributes);
         Assert.Contains($"action=\"/{controller}/{action}/731\"", attributes);
-        Assert.Contains("name=\"__RequestVerificationToken\"", form);
+        Assert.Equal(2, form.Split("name=\"__RequestVerificationToken\"").Length);
         Assert.Contains("type=\"submit\"", form);
         Assert.Contains("Cancelar", form);
         Assert.DoesNotContain("<fixture>", html);

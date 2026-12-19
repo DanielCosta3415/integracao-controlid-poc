@@ -13,7 +13,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     @if (!string.IsNullOrEmpty(Model.ErrorMessage))
     {
@@ -58,7 +58,7 @@
                                 </div>
                             </td>
                             <td>
-                                <a asp-action="WebhookDetails" asp-route-id="@evt.EventId" class="btn btn-sm btn-info">Detalhes</a>
+                                <a href="@Url.Action("WebhookDetails", new { id = evt.EventId })" class="btn btn-sm btn-info">Detalhes</a>
                             </td>
                         </tr>
                     }

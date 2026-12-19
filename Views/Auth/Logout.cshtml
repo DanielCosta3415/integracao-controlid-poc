@@ -17,7 +17,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     <section class="app-surface-card app-stack text-center">
         <div class="app-empty app-empty--center">

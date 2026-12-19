@@ -28,7 +28,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
     {
@@ -95,7 +95,7 @@
 
     @if (responsePanel != null)
     {
-        <partial name="_RawResponsePanel" model="responsePanel" />
+        await Html.RenderPartialAsync("_RawResponsePanel", responsePanel);
     }
 </div>
 

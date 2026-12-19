@@ -15,7 +15,7 @@
 }
 <div class="container mt-5 app-stack">
     <div id="adModeHeader">
-        <partial name="_AppPageHeader" model="header" />
+        @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
     </div>
     <div id="adModeFeedback"
          data-upload-response
@@ -67,7 +67,7 @@
                         <div class="progress-bar" data-upload-progress-bar></div>
                     </div>
                     <div role="status" aria-atomic="true"><span data-upload-status-text></span></div>
-                    <a asp-controller="Auth" asp-action="LocalLogin" asp-route-returnUrl="@Url.Action("AdMode", "Media")" data-upload-login hidden>Entrar na PoC</a>
+                    <a href="@Url.Action("LocalLogin", "Auth", new { returnUrl = Url.Action("AdMode", "Media") })" data-upload-login hidden>Entrar na PoC</a>
                 </div>
                 <div class="form-actions">
                     <button type="submit" class="btn btn-primary">Enviar vídeo</button>
@@ -98,8 +98,8 @@
     </div>
 
     <div id="adModeTechnical" class="app-stack" hidden="@(lastResponsePanel == null && statusPanel == null)">
-        @if (lastResponsePanel != null) { <partial name="_RawResponsePanel" model="lastResponsePanel" /> }
-        @if (statusPanel != null) { <partial name="_RawResponsePanel" model="statusPanel" /> }
+        @if (lastResponsePanel != null) { await Html.RenderPartialAsync("_RawResponsePanel", lastResponsePanel); }
+        @if (statusPanel != null) { await Html.RenderPartialAsync("_RawResponsePanel", statusPanel); }
     </div>
 </div>
 @section Scripts { <partial name="_ValidationScriptsPartial" /> }

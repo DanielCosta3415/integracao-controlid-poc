@@ -25,7 +25,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     <section class="catalog-stat-grid" aria-label="Resumo do catálogo oficial da API">
         <article class="catalog-stat-card">
@@ -175,8 +175,8 @@
                                 <div class="official-api-entry__actions">
                                     @if (canOpenTechnicalDetails)
                                     {
-                                        <a asp-action="Invoke"
-                                           asp-route-id="@endpoint.Id"
+                                        <a
+                                           href="@Url.Action("Invoke", new { id = endpoint.Id })"
                                            data-endpoint-id="@endpoint.Id"
                                            class="btn @(endpoint.Invokable ? "btn-primary" : "btn-outline-secondary") btn-sm module-directory-card__cta"
                                            aria-label="@($"{actionLabel} {endpoint.Title}")">

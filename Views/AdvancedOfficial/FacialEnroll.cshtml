@@ -49,7 +49,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
     {
@@ -94,7 +94,7 @@
 
             @if (getListPanel != null)
             {
-                <partial name="_RawResponsePanel" model="getListPanel" />
+                await Html.RenderPartialAsync("_RawResponsePanel", getListPanel);
             }
         </section>
 
@@ -126,7 +126,7 @@
 
             @if (testPanel != null)
             {
-                <partial name="_RawResponsePanel" model="testPanel" />
+                await Html.RenderPartialAsync("_RawResponsePanel", testPanel);
             }
         </section>
     </section>
@@ -172,7 +172,7 @@
 
         @if (setListPanel != null)
         {
-            <partial name="_RawResponsePanel" model="setListPanel" />
+            await Html.RenderPartialAsync("_RawResponsePanel", setListPanel);
         }
     </section>
 </div>

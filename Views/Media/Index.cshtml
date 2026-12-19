@@ -18,7 +18,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     @if (TempData["StatusMessage"] is string statusMessage)
     {
@@ -89,9 +89,9 @@
                             <td>
                                 @if (photo.HasImage)
                                 {
-                                    <a asp-action="Details" asp-route-id="@photo.UserId" class="btn btn-sm btn-info">Detalhes</a>
-                                    <a asp-action="Download" asp-route-id="@photo.UserId" class="btn btn-sm btn-outline-primary">Baixar</a>
-                                    <a asp-action="Delete" asp-route-id="@photo.UserId" class="btn btn-sm btn-danger">Excluir</a>
+                                    <a href="@Url.Action("Details", new { id = photo.UserId })" class="btn btn-sm btn-info">Detalhes</a>
+                                    <a href="@Url.Action("Download", new { id = photo.UserId })" class="btn btn-sm btn-outline-primary">Baixar</a>
+                                    <a href="@Url.Action("Delete", new { id = photo.UserId })" class="btn btn-sm btn-danger">Excluir</a>
                                 }
                                 else
                                 {

@@ -13,7 +13,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     @if (!string.IsNullOrEmpty(Model.ErrorMessage))
     {
@@ -52,7 +52,7 @@
                             <td>@log.TableId</td>
                             <td>@(log.Timestamp?.ToString("dd/MM/yyyy HH:mm") ?? "-")</td>
                             <td>
-                                <a asp-action="Details" asp-route-id="@log.Id" class="btn btn-sm btn-info">Detalhes</a>
+                                <a href="@Url.Action("Details", new { id = log.Id })" class="btn btn-sm btn-info">Detalhes</a>
                             </td>
                         </tr>
                     }

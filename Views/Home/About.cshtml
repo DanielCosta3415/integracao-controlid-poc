@@ -12,7 +12,7 @@
 }
 
 <div class="container mt-5 app-stack">
-    <partial name="_AppPageHeader" model="header" />
+    @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
     <section class="hero-panel">
         <div class="hero-panel__content app-hero-copy">
