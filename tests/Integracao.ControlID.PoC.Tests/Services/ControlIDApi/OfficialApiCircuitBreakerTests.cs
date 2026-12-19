@@ -161,6 +161,32 @@ public class OfficialApiCircuitBreakerTests
         Assert.Equal(allowed ? TimeSpan.Zero : TimeSpan.FromSeconds(10), retry);
     }
 
+    [Fact]
+    public void Failure_after_eviction_does_not_recreate_state_or_displace_an_open_circuit()
+    {
+        var clock = new ManualTimeProvider();
+        var breaker = new OfficialApiCircuitBreaker(Microsoft.Extensions.Options.Options.Create(
+            new ControlIdCircuitBreakerOptions
+            {
+                Enabled = true,
+                FailureThreshold = 1,
+                MaxTrackedStates = 16,
+                BreakDurationSeconds = 60
+            }), clock);
+        using var delayed = Acquire(breaker);
+        for (var i = 0; i < 16; i++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Acquire(breaker, $"http://device-{i}").RecordFailure();
+        }
+
+        delayed.RecordFailure();
+        Assert.False(breaker.TryAcquire("login", "http://device-0", out var retry, out var receipt));
+        Assert.Null(receipt);
+        Assert.Equal(TimeSpan.FromSeconds(45), retry);
+        Acquire(breaker).RecordSuccess();
+    }
+
     private static OfficialApiCircuitBreaker CreateBreaker(ControlIdCircuitBreakerOptions options)
     {
         return new OfficialApiCircuitBreaker(Microsoft.Extensions.Options.Options.Create(options));

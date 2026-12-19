@@ -2,7 +2,14 @@ namespace Integracao.ControlID.PoC.Services.Observability;
 
 public sealed class SensitiveDataProtectionVerificationState
 {
+    private readonly TimeProvider _clock;
     private long _verifiedAtUtcTicks;
+
+    public SensitiveDataProtectionVerificationState() : this(TimeProvider.System)
+    {
+    }
+
+    internal SensitiveDataProtectionVerificationState(TimeProvider clock) => _clock = clock;
 
     public bool IsFresh(TimeSpan maximumAge)
     {
@@ -10,13 +17,13 @@ public sealed class SensitiveDataProtectionVerificationState
         if (verifiedAtUtcTicks == 0)
             return false;
 
-        var elapsed = DateTimeOffset.UtcNow - new DateTimeOffset(verifiedAtUtcTicks, TimeSpan.Zero);
+        var elapsed = _clock.GetUtcNow() - new DateTimeOffset(verifiedAtUtcTicks, TimeSpan.Zero);
         return elapsed >= TimeSpan.Zero && elapsed <= maximumAge;
     }
 
     public void MarkVerified()
     {
-        Interlocked.Exchange(ref _verifiedAtUtcTicks, DateTimeOffset.UtcNow.UtcTicks);
+        Interlocked.Exchange(ref _verifiedAtUtcTicks, _clock.GetUtcNow().UtcTicks);
     }
 
     public void Invalidate()

@@ -7,6 +7,16 @@ namespace Integracao.ControlID.PoC.Tests.Services.ControlIDApi;
 
 public class OfficialObjectPagingTests
 {
+    [Theory]
+    [InlineData("", int.MinValue, 0)]
+    [InlineData("  ", int.MaxValue, 999900)]
+    public void Blank_request_uses_bounded_page_and_one_lookahead_row(string body, int page, int expectedOffset)
+    {
+        using var request = JsonDocument.Parse(OfficialObjectPaging.ApplyRequest(body, page));
+        Assert.Equal(101, request.RootElement.GetProperty("limit").GetInt32());
+        Assert.Equal(expectedOffset, request.RootElement.GetProperty("offset").GetInt32());
+    }
+
     [Fact]
     public void ApplyRequest_AddsBoundedLimitAndOffsetWithoutChangingFilters()
     {

@@ -56,7 +56,9 @@ public class OperationModeBoundaryTests
     [InlineData("null", "fixture", null)]
     [InlineData("\"fixture\"", "fixture", 17L)]
     [InlineData("\"fixture\"", "other", null)]
-    public void Lookup_RequiresMatchingOptionalPublicKey(string remoteKey, string requestedKey, long? expected)
+    [InlineData("null", null, 17L)]
+    [InlineData("\"fixture\"", null, null)]
+    public void Lookup_RequiresMatchingOptionalPublicKey(string remoteKey, string? requestedKey, long? expected)
     {
         var payload = Payload($$"""
             {"devices":[{"id":"17","name":"hub","ip":"app.invalid","public_key":{{remoteKey}} }]}
@@ -66,6 +68,16 @@ public class OperationModeBoundaryTests
 
         Assert.False(lookup.Absent);
         Assert.Equal(expected, lookup.Candidate);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    [InlineData("""{"session_is_valid":"unknown"}""")]
+    public void Absent_or_unrecognized_session_state_is_not_a_confirmed_expiration(string? json)
+    {
+        Assert.Null(OperationModeResponseReader.ReadSessionValidity(json is null ? null : Payload(json)));
     }
 
     [Theory]

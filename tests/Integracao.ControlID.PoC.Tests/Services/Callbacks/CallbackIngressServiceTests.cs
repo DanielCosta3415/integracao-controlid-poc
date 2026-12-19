@@ -12,6 +12,44 @@ namespace Integracao.ControlID.PoC.Tests.Services.Callbacks;
 
 public class CallbackIngressServiceTests
 {
+    [Theory]
+    [InlineData("accepted", 200)]
+    [InlineData("key", 401)]
+    [InlineData("signature", 401)]
+    [InlineData("size", 413)]
+    public async Task Missing_path_does_not_override_ingress_checks_or_persist_rejected_events(
+        string scenario, int expectedStatus)
+    {
+        using var database = new SqliteTestDatabase();
+        var service = CreateService(database, options =>
+        {
+            options.RequireSharedKey = scenario == "key";
+            options.RequireSignedRequests = scenario == "signature";
+            options.SharedKey = Guid.NewGuid().ToString("N");
+            options.MaxBodyBytes = scenario == "size" ? 1 : 1024;
+        });
+        var context = CreateHttpContext("/fixture", "{}");
+        context.Request.Path = default;
+        context.Request.ContentLength = null;
+        Assert.False(context.Request.Path.HasValue);
+        var result = await service.PersistAsync(context, "monitor", TestContext.Current.CancellationToken);
+        Assert.Equal(expectedStatus, result.StatusCode);
+        var events = await CreateRepository(database).GetAllMonitorEventsAsync();
+        if (scenario == "accepted")
+        {
+            Assert.True(result.Accepted);
+            var item = Assert.Single(events);
+            Assert.Equal(result.EventId, item.EventId);
+            Assert.Equal("monitor:", item.EventType);
+        }
+        else
+        {
+            Assert.False(result.Accepted);
+            Assert.Null(result.EventId);
+            Assert.Empty(events);
+        }
+    }
+
     [Fact]
     public async Task PersistAsync_PersistsAcceptedCallbackWithFamilyPathAndQueryMetadata()
     {

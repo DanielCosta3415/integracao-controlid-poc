@@ -146,6 +146,11 @@ public sealed class UserRepositoryRegistrationTests
     [InlineData("status", false)]
     [InlineData("absolute", false)]
     [InlineData("old-cookie", false)]
+    [InlineData("malformed-deadline", false)]
+    [InlineData("missing-version", false)]
+    [InlineData("missing-identity", false)]
+    [InlineData("invalid-id", false)]
+    [InlineData("system-clock-expired", false)]
     public async Task CookieValidation_RequiresCurrentAccountAndOriginalDeadline(string change, bool accepted)
     {
         using var database = new SqliteTestDatabase();
@@ -157,6 +162,15 @@ public sealed class UserRepositoryRegistrationTests
         var properties = new AuthenticationProperties { IssuedUtc = issued };
         if (change != "old-cookie")
             LocalAuthTicket.Bind(properties, user);
+        if (change == "malformed-deadline")
+            properties.Items["local-auth-deadline"] = "9223372036854775808";
+        if (change == "missing-version")
+            Assert.True(properties.Items.Remove("local-auth-version"));
+        if (change == "missing-identity")
+            principal = new ClaimsPrincipal();
+        if (change == "invalid-id")
+            principal = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, "not-an-id"), new Claim(ClaimTypes.Role, user.Role)], "Cookies"));
 
         if (change == "password")
             Assert.True(await repository.TryUpdatePasswordAsync(user, "changed-fixture-hash", TestContext.Current.CancellationToken));
@@ -177,11 +191,13 @@ public sealed class UserRepositoryRegistrationTests
         var context = new DefaultHttpContext { RequestServices = provider };
         var scheme = new AuthenticationScheme("Cookies", null, typeof(CookieAuthenticationHandler));
         var validation = new CookieValidatePrincipalContext(context, scheme,
-            new CookieAuthenticationOptions { TimeProvider = new FixedClock(now) },
+            new CookieAuthenticationOptions { TimeProvider = change == "system-clock-expired" ? null : new FixedClock(now) },
             new AuthenticationTicket(principal, properties, "Cookies"));
 
         await LocalAuthTicket.ValidateAsync(validation);
         Assert.Equal(accepted, validation.Principal is not null);
+        if (!accepted)
+            Assert.Contains(context.Response.Headers.SetCookie, value => value?.StartsWith(".AspNetCore.Cookies=;", StringComparison.Ordinal) == true);
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

@@ -112,6 +112,39 @@ public class MediaFlowTests
         Assert.Empty(scenario.Handler.Requests);
     }
 
+    [Fact]
+    public async Task Missing_photo_is_rejected_before_any_device_request()
+    {
+        var scenario = new DeviceScenario();
+        var controller = CreateController(scenario);
+        var input = new PhotoUploadViewModel { UserId = 37 };
+        Assert.Same(input, Model<PhotoUploadViewModel>(await controller.Upload(input)));
+        var error = Assert.Single(controller.ModelState[string.Empty]!.Errors);
+        Assert.Contains("Selecione um arquivo", error.ErrorMessage);
+        Assert.Empty(scenario.Handler.Requests);
+    }
+
+    [Theory]
+    [InlineData(null, 0, "Selecione")]
+    [InlineData("empty.mp4", 0, "Selecione")]
+    [InlineData("video.txt", 1, "A API oficial de propaganda espera um arquivo MP4.")]
+    public async Task Invalid_video_refreshes_state_without_upload_or_activation(string? name, int length, string message)
+    {
+        var scenario = new DeviceScenario();
+        scenario.Handler.EnqueueJson("""{"video_player":{"custom_video_enabled":"1"}}""");
+        using var stream = new MemoryStream(new byte[length]);
+        var input = new AdVideoManageViewModel
+        {
+            EnableAfterUpload = true,
+            VideoFile = name is null ? null : new FormFile(stream, 0, length, "VideoFile", name)
+        };
+        var result = Model<AdVideoManageViewModel>(await CreateController(scenario).UploadAdVideo(input));
+        Assert.Equal("danger", result.ResultStatusType);
+        Assert.Contains(message, result.ResultMessage);
+        Assert.True(result.CustomVideoEnabled);
+        AssertVideoQuery(Assert.Single(scenario.Handler.Requests));
+    }
+
     private static void AssertVideoQuery(RecordedHttpRequest request)
     {
         Assert.Equal("POST", request.Method);

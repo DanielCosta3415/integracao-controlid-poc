@@ -8,6 +8,28 @@ namespace Integracao.ControlID.PoC.Tests.Services.Callbacks;
 
 public class CallbackRequestBodyReaderTests
 {
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task Nonpositive_limit_still_caps_unknown_length_streams_at_one_mebibyte(int limit)
+    {
+        const int maximum = 1024 * 1024;
+        var reader = CreateReader(options => options.MaxBodyBytes = limit);
+        var request = CreateRequest(new string('a', maximum), "text/plain");
+        request.ContentLength = null;
+        var accepted = await reader.ReadAsync(request, TestContext.Current.CancellationToken);
+        Assert.True(accepted.IsSuccessful);
+        Assert.Equal(maximum, accepted.RawBody.Length);
+        Assert.Equal(0, request.Body.Position);
+
+        var oversized = CreateRequest(new string('a', maximum + 1), "text/plain");
+        oversized.ContentLength = null;
+        var rejected = await reader.ReadAsync(oversized, TestContext.Current.CancellationToken);
+        Assert.Equal(StatusCodes.Status413PayloadTooLarge, rejected.StatusCode);
+        Assert.Empty(rejected.RawBody);
+        Assert.Empty(rejected.Body);
+    }
+
     [Fact]
     public async Task ReadAsync_ReturnsUtf8Payload_ForJsonRequests()
     {

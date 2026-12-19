@@ -13,6 +13,41 @@ namespace Integracao.ControlID.PoC.Tests.Services.Observability;
 
 public sealed class ProtectionReadinessTests
 {
+    private sealed class VerificationClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Theory]
+    [InlineData(0, -1, false)]
+    [InlineData(0, 0, true)]
+    [InlineData(30, 0, true)]
+    [InlineData(30, 1, false)]
+    [InlineData(3600, 0, true)]
+    [InlineData(3600, 1, false)]
+    public async Task Readiness_requires_a_new_check_after_clock_rollback_or_cache_expiry(
+        int seconds, int ticks, bool cached)
+    {
+        var clock = new VerificationClock();
+        var state = new SensitiveDataProtectionVerificationState(clock);
+        state.MarkVerified();
+        clock.Now = clock.Now.AddSeconds(seconds).AddTicks(ticks);
+        using var provider = new ServiceCollection().BuildServiceProvider();
+        // Without a store, only a valid cached check can report healthy.
+        var options = new SensitiveDataProtectionOptions
+        {
+            RequireProtectedSensitiveColumns = true,
+            VerificationCacheSeconds = seconds == 3600 ? int.MaxValue : 1
+        };
+        var check = new SensitiveDataProtectionHealthCheck(provider.GetRequiredService<IServiceScopeFactory>(),
+            state, Microsoft.Extensions.Options.Options.Create(options));
+        var result = await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
+        Assert.Equal(cached ? HealthStatus.Healthy : HealthStatus.Unhealthy, result.Status);
+        Assert.Equal(cached, result.Description?.Contains("cached", StringComparison.Ordinal));
+        Assert.Equal(!cached, result.Exception is InvalidOperationException);
+    }
+
     [Fact]
     public async Task Readiness_RechecksAfterInvalidationAndRecoversOnlyAfterProtection()
     {
