@@ -89,9 +89,10 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                TempData["StatusMessage"] = SecurityTextHelper.BuildSafeUserMessage("Erro ao validar sessão", ex);
+                TempData["StatusMessage"] = "Erro ao validar sessão. Confira o estado da conexão antes de tentar novamente.";
                 TempData["StatusType"] = "danger";
-                _logger.LogError(ex, "Erro ao validar sessão no dispositivo {DeviceRef}", PrivacyLogHelper.PseudonymizeEndpoint(deviceAddress));
+                _logger.LogError("Erro ao validar sessão no dispositivo {DeviceRef}: {FailureType}",
+                    PrivacyLogHelper.PseudonymizeEndpoint(deviceAddress), ex.GetType().Name);
             }
 
             return RedirectToAction(nameof(Status));

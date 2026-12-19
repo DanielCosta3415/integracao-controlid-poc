@@ -90,7 +90,8 @@ não a quantidade de caracteres do texto. O aviso não reproduz o corpo.
 | “Sessão inválida ou expirada.” | A validação recebeu uma resposta negativa explícita e descartou o token local do equipamento | Autenticar novamente no equipamento. |
 | “Inválida” após validar no painel de modos | A PoC interrompeu as leituras com a sessão rejeitada e manteve o endereço | Selecionar “Entrar no equipamento” sem encerrar a conta local. |
 | “Encerramento remoto não confirmado.” | O logout falhou ou retornou uma resposta inesperada. A PoC removeu o token do equipamento. | Verificar o estado na bancada. A conta local permanece conectada. |
-| “Não foi possível confirmar a validade da sessão.” | Resposta inconclusiva, inclusive se houver `error` na raiz junto com um indicador de validade | Verificar o contrato e repetir a validação. O token mantido não comprova validade. |
+| “Não foi possível confirmar a validade da sessão.” | Resposta inconclusiva: raiz que não é um objeto JSON, indicador ambíguo ou presença de `error` na raiz | Verificar o contrato e repetir a validação. O token mantido não comprova validade. |
+| “Erro ao validar sessão.” | Falha interna durante a validação ou ao preparar o resultado | Conferir o estado da conexão antes de repetir. A mensagem não confirma expiração. Correlacionar a ocorrência pelo tipo da falha, sem registrar a exceção completa. |
 | “Tempo limite excedido...” | A chamada ultrapassou `ConnectionTimeoutSeconds` | Diagnosticar rede/dispositivo; não repetir escrita automaticamente. |
 | “Circuito temporariamente aberto” ou equivalente | Limite de falhas transitórias atingido | Corrigir causa e aguardar `BreakDurationSeconds`. |
 | “Este endpoint é um callback...” | Rota é servida pela PoC e não deve ser invocada contra o equipamento | Configurar o equipamento para chamá-la. |

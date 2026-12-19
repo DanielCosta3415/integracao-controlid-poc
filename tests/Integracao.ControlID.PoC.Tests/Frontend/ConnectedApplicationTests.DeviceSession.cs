@@ -116,6 +116,8 @@ public sealed partial class ConnectedApplicationTests
     [InlineData("validity-error", false)]
     [InlineData("duplicate-validity", false)]
     [InlineData("binary-validity", false)]
+    [InlineData("array-validity", false)]
+    [InlineData("scalar-validity", false)]
     [InlineData("normal", false)]
     public async Task ModeValidation_OnlyExplicitExpiryStopsFurtherDeviceRequests(string scenario, bool expired)
     {
@@ -238,6 +240,7 @@ public sealed partial class ConnectedApplicationTests
 
     [Theory]
     [InlineData("duplicate-session")]
+    [InlineData("array-login")]
     [InlineData("binary-login")]
     public async Task InvalidLoginResponse_RejectsNewTokensAndReusesOnlyThePreviousBinding(string scenario)
     {
@@ -273,6 +276,8 @@ public sealed partial class ConnectedApplicationTests
     [InlineData("duplicate-validity", false)]
     [InlineData("validity-error", false)]
     [InlineData("binary-validity", false)]
+    [InlineData("array-validity", false)]
+    [InlineData("scalar-validity", false)]
     [InlineData("server-error", false)]
     public async Task DeviceValidation_DiscardsOnlyConfirmedExpiredSessions(string scenario, bool expired)
     {
@@ -294,7 +299,8 @@ public sealed partial class ConnectedApplicationTests
         Assert.Contains(endpoint, _devicePosts);
         Assert.DoesNotContain("/logout.fcgi", _devicePosts);
         Assert.DoesNotContain("synthetic_failure", result);
-        if (scenario is "unexpected-json" or "duplicate-validity" or "validity-error" or "binary-validity")
+        if (scenario is "unexpected-json" or "duplicate-validity" or "validity-error" or "binary-validity"
+            or "array-validity" or "scalar-validity")
             Assert.Contains("Não foi possível confirmar a validade da sessão.", result);
 
         runtime.ConfigureScenario("normal");

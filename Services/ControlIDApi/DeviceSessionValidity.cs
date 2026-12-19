@@ -7,7 +7,7 @@ internal static class DeviceSessionValidity
     internal static bool TryRead(JsonElement element, out bool value, params string[] propertyNames)
     {
         // Uma resposta de erro não confirma nem invalida a sessão já vinculada.
-        if (element.TryGetProperty("error", out _))
+        if (element.ValueKind != JsonValueKind.Object || element.TryGetProperty("error", out _))
         {
             value = false;
             return false;

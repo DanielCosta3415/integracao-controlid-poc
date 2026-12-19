@@ -18,10 +18,10 @@ public sealed class StubResponseContractTests : IDisposable
     [Fact]
     public void Published_scenarios_are_unique_sorted_and_selectable_without_changing_the_device()
     {
-        string[] names = ["accepted-pending", "bad-request", "binary-empty-object", "binary-information", "binary-login", "binary-validity",
+        string[] names = ["accepted-pending", "array-login", "array-validity", "bad-request", "binary-empty-object", "binary-information", "binary-login", "binary-validity",
             "conflict", "duplicate-serial", "duplicate-session", "duplicate-validity", "empty-success", "error-envelope",
             "feature-unavailable", "forbidden", "information-error", "invalid-json",
-            "nested-information", "network-drop", "normal", "not-found", "oversized-response", "rate-limited", "server-error",
+            "nested-information", "network-drop", "normal", "not-found", "oversized-response", "rate-limited", "scalar-validity", "server-error",
             "session-expired", "slow", "timeout", "truncated-json", "unauthorized", "unexpected-json", "validity-error", "wrong-content-type"];
         Assert.Equal(names, Scenario.Names);
         var device = _runtime.Device;

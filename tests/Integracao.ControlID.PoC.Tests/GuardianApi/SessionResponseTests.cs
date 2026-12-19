@@ -1,5 +1,6 @@
 using System.Net;
 using Integracao.ControlID.PoC.Controllers;
+using Integracao.ControlID.PoC.Tests.TestSupport;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -31,6 +32,9 @@ public class SessionResponseTests
     [InlineData("""{"valid":"unknown"}""", null)]
     [InlineData("""{"valid":null}""", null)]
     [InlineData("{}", null)]
+    [InlineData("null", null)]
+    [InlineData("true", null)]
+    [InlineData("1", null)]
     [InlineData("", null)]
     public async Task Validation_requires_an_affirmative_value_and_respects_alias_priority(string body, bool? valid)
     {
@@ -67,7 +71,7 @@ public class SessionResponseTests
 
     [Theory]
     [InlineData(HttpStatusCode.BadRequest, "Falha ao validar")]
-    [InlineData(HttpStatusCode.OK, "Erro ao validar")]
+    [InlineData(HttpStatusCode.OK, "Não foi possível confirmar")]
     public async Task Rejected_or_non_object_reply_never_confirms_session(HttpStatusCode status, string prefix)
     {
         var device = new DeviceScenario();
@@ -80,5 +84,31 @@ public class SessionResponseTests
         Assert.DoesNotContain("response-marker", message);
         Assert.DoesNotContain("test-session", message);
         Assert.True(device.Api.TryGetConnection(out _, out _));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Validation_feedback_failure_does_not_repeat_the_request_or_discard_a_valid_session(bool invalidState)
+    {
+        var device = new DeviceScenario();
+        Exception failure = invalidState ? new InvalidOperationException("fixture-private-detail") : new IOException("fixture-private-detail");
+        device.Handler.EnqueueJson("""{"session_is_valid":true}""");
+        var log = new RecordingLog<SessionController>(Microsoft.Extensions.Logging.LogLevel.Error);
+        using var controller = device.Attach(new SessionController(device.Api, log));
+        controller.TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(
+            device.Context, new Controllers.FeatureJourneyTests.FailFirstLoadProvider(failure));
+        Assert.IsType<RedirectToActionResult>(await controller.Validate());
+        Assert.Equal("danger", controller.TempData["StatusType"]);
+        var message = Assert.IsType<string>(controller.TempData["StatusMessage"]);
+        Assert.StartsWith("Erro ao validar sessão", message);
+        Assert.DoesNotContain("fixture-private-detail", message);
+        var diagnostic = Assert.Single(log.Messages);
+        Assert.Empty(log.Exceptions);
+        Assert.Contains(failure.GetType().Name, diagnostic);
+        Assert.DoesNotContain("fixture-private-detail", diagnostic);
+        Assert.DoesNotContain("test-session", diagnostic);
+        Assert.Equal("test-session", device.Api.GetSessionString());
+        Assert.Single(device.Handler.Requests);
     }
 }

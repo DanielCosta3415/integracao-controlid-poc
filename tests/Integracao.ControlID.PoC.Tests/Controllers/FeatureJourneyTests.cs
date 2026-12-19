@@ -164,7 +164,7 @@ public class FeatureJourneyTests
     private static BiometricTemplatesController Templates(DeviceScenario scenario) =>
         scenario.Attach(new BiometricTemplatesController(scenario.Api, NullLogger<BiometricTemplatesController>.Instance));
 
-    internal sealed class FailFirstLoadProvider : ITempDataProvider
+    internal sealed class FailFirstLoadProvider(Exception? failure = null) : ITempDataProvider
     {
         private bool _failed;
 
@@ -174,7 +174,7 @@ public class FeatureJourneyTests
                 return new Dictionary<string, object?>();
 
             _failed = true;
-            throw new IOException("fixture-private-detail");
+            throw failure ?? new IOException("fixture-private-detail");
         }
 
         public void SaveTempData(HttpContext context, IDictionary<string, object?> values) =>

@@ -88,6 +88,16 @@ Correlacione o horário e o tipo da falha sem registrar credenciais.
 4. Se o login falhar, valide credenciais no equipamento e versão do firmware.
 5. Não reutilize uma `session` copiada de outro navegador ou ambiente.
 
+Se a validação for inconclusiva mesmo com HTTP 200, verifique se a raiz
+da resposta é um objeto JSON. Uma lista com um único item ou um booleano
+isolado não atende ao contrato. Registre apenas o tipo da raiz e o status,
+sem copiar o conteúdo. Se o login falhar antes de qualquer chamada remota,
+confira também se a aplicação conseguiu carregar as mensagens temporárias.
+O carregamento prévio não garante a gravação posterior nem a entrega da
+mensagem ao navegador. Se faltar a confirmação após o envio, consulte o
+estado da sessão antes de repetir o login. A falta de mensagem não prova
+que o equipamento recusou o pedido.
+
 No painel de modos, **Aguardando autenticação** indica que o endereço já
 está disponível. Use **Entrar no equipamento**. Se aparecer **Aguardando
 equipamento**, use **Conectar equipamento** antes de entrar.

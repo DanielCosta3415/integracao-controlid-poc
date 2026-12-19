@@ -218,13 +218,17 @@ public sealed partial class CriticalJourneysTests
         }
 
         var validate = page.GetByRole(AriaRole.Button, new() { Name = "Validar sessão", Exact = true });
-        await SetScenarioAsync("validity-error");
         try
         {
-            await validate.ClickAsync();
-            await Assertions.Expect(page.Locator("main .alert-danger[role=status]"))
-                .ToContainTextAsync("Não foi possível confirmar a validade da sessão.");
-            await Assertions.Expect(page.Locator("main")).Not.ToContainTextAsync("synthetic_failure");
+            foreach (var scenario in new[] { "validity-error", "array-validity", "scalar-validity" })
+            {
+                await SetScenarioAsync(scenario);
+                await validate.ClickAsync();
+                await Assertions.Expect(page.Locator("main .alert-danger[role=status]"))
+                    .ToContainTextAsync("Não foi possível confirmar a validade da sessão.");
+                await Assertions.Expect(page.Locator("main")).Not.ToContainTextAsync("synthetic_failure");
+                await Assertions.Expect(active).ToHaveTextAsync(original, new() { UseInnerText = true });
+            }
             await AssertAccessibilityAsync(page, "/Session/Status");
         }
         finally

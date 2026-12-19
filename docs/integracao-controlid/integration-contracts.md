@@ -382,6 +382,10 @@ não prova a revogação no equipamento. Se houver divergência, registre modelo
 firmware e status, sem copiar o conteúdo da resposta. Os campos obrigatórios
 de login, validade e identificação devem aparecer uma única vez na raiz do
 objeto JSON. A sonda não escolhe entre tokens duplicados para fazer logout.
+O painel não extrai tokens nem indicadores de validade de listas. Um booleano,
+um número ou `null` na raiz tampouco confirma ou invalida uma sessão. A sonda
+encerra o ensaio nesses casos e só tenta logout se obteve um token válido
+na etapa anterior.
 
 Como regra local, a sonda rejeita respostas declaradas como binárias
 (`application/octet-stream`, por exemplo) mesmo quando os bytes formam JSON

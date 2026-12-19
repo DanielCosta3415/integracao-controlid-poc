@@ -148,6 +148,8 @@ namespace Integracao.ControlID.PoC.Controllers
 
             try
             {
+                // Carregue o provedor antes de abrir uma sessão que não poderemos anunciar.
+                TempData.Load();
                 var (result, document) = await _officialApi.InvokeJsonDirectAsync(
                     "login",
                     deviceAddress,
@@ -488,6 +490,9 @@ namespace Integracao.ControlID.PoC.Controllers
         private static bool TryGetSessionToken(JsonElement element, out string value)
         {
             value = string.Empty;
+            if (element.ValueKind != JsonValueKind.Object)
+                return false;
+
             foreach (var property in element.EnumerateObject())
             {
                 if (property.NameEquals("error"))

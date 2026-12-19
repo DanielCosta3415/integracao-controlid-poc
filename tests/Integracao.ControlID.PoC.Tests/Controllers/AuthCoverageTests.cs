@@ -223,7 +223,9 @@ public sealed class AuthCoverageTests : IDisposable
     [InlineData(HttpStatusCode.OK, "{\"session\":\"fixture\",\"error\":\"internal-marker\"}", "A resposta do dispositivo")]
     [InlineData(HttpStatusCode.OK, "{\"other\":42}", "A resposta do dispositivo")]
     [InlineData(HttpStatusCode.OK, "{\"session\":\"  \"}", "A resposta do dispositivo")]
-    [InlineData(HttpStatusCode.OK, "[]", "Erro ao autenticar")]
+    [InlineData(HttpStatusCode.OK, "[]", "A resposta do dispositivo")]
+    [InlineData(HttpStatusCode.OK, "null", "A resposta do dispositivo")]
+    [InlineData(HttpStatusCode.OK, "true", "A resposta do dispositivo")]
     public async Task Login_BadResponseKeepsBoundSession(HttpStatusCode code, string body, string prefix)
     {
         _device.Handler.EnqueueJson(body, code);
@@ -234,6 +236,36 @@ public sealed class AuthCoverageTests : IDisposable
         Assert.Equal("http://device.local/login.fcgi", Assert.Single(_device.Handler.Requests).Url);
         Assert.Equal("test-session", _device.Api.GetSessionString());
         Assert.Null(_auth.Ticket);
+    }
+
+    [Fact]
+    public async Task Login_unavailable_feedback_does_not_open_a_session_or_replace_the_binding()
+    {
+        _controller.TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(
+            _device.Context, new FeatureJourneyTests.FailFirstLoadProvider());
+        _device.Handler.EnqueueJson("""{"session":"fixture-new"}""");
+        var model = new LoginViewModel { Username = "fixture", Password = Password };
+        Assert.Same(model, DeviceScenario.Model<LoginViewModel>(await _controller.Login(model)));
+        Assert.StartsWith("Erro ao autenticar", Error());
+        Assert.DoesNotContain("fixture-private-detail", Error());
+        Assert.Equal("test-session", _device.Api.GetSessionString());
+        Assert.Empty(_device.Handler.Requests);
+    }
+
+    [Fact]
+    public async Task Login_rejects_a_response_if_the_destination_changed_during_the_request()
+    {
+        _device.Handler.Respond = _ =>
+        {
+            _device.Context.Session.SetString("ControlID_DeviceAddress", "http://other.invalid");
+            return (HttpStatusCode.OK, """{"session":"fixture-new"}""");
+        };
+        var model = new LoginViewModel { Username = "fixture", Password = Password };
+        Assert.Same(model, DeviceScenario.Model<LoginViewModel>(await _controller.Login(model)));
+        Assert.Contains("verifique a conexão", Error());
+        Assert.DoesNotContain("fixture-new", Error());
+        Assert.False(_device.Api.TryGetConnection(out _, out _));
+        Assert.Single(_device.Handler.Requests);
     }
 
     [Fact]
