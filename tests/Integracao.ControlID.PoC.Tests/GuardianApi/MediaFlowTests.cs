@@ -426,27 +426,32 @@ public class MediaFlowTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Video_activates_only_after_last_chunk_succeeds_and_refreshes_state(bool accepted)
+    [InlineData(true, 1, true)]
+    [InlineData(false, 1, true)]
+    [InlineData(true, 128 * 1024, true)]
+    [InlineData(true, 128 * 1024, false)]
+    public async Task Video_activates_only_after_last_chunk_succeeds_and_refreshes_state(bool accepted, int lastChunkSize, bool enable)
     {
         var scenario = new DeviceScenario();
-        scenario.Handler.EnqueueJson("{}");
-        scenario.Handler.EnqueueJson("{}", accepted ? HttpStatusCode.OK : HttpStatusCode.BadRequest);
-        if (accepted)
-            scenario.Handler.EnqueueJson("{}");
-        scenario.Handler.EnqueueJson(accepted
+        const string finalBlock = """{"block":2}""";
+        const string activation = """{"enabled":true}""";
+        var activated = accepted && enable;
+        scenario.Handler.EnqueueJson("""{"block":1}""");
+        scenario.Handler.EnqueueJson(accepted ? finalBlock : "{}", accepted ? HttpStatusCode.OK : HttpStatusCode.BadRequest);
+        if (activated)
+            scenario.Handler.EnqueueJson(activation);
+        scenario.Handler.EnqueueJson(activated
             ? """{"video_player":{"custom_video_enabled":"1"}}"""
             : """{"video_player":{"custom_video_enabled":false}}""");
 
         const int chunk = 128 * 1024;
-        var bytes = new byte[chunk + 1];
+        var bytes = new byte[chunk + lastChunkSize];
         "ftyp"u8.CopyTo(bytes.AsSpan(4));
         bytes[^1] = 123;
         using var stream = new MemoryStream(bytes);
         var input = new AdVideoManageViewModel
         {
-            EnableAfterUpload = true,
+            EnableAfterUpload = enable,
             ChunkSizeKb = 128,
             VideoFile = new FormFile(stream, 0, bytes.Length, "VideoFile", "sample.mp4")
             {
@@ -459,9 +464,11 @@ public class MediaFlowTests
         Assert.Equal("AdMode", view.ViewName);
         Assert.Same(input, view.Model);
         Assert.Equal(accepted ? "success" : "danger", input.ResultStatusType);
-        Assert.Equal(accepted, input.CustomVideoEnabled);
+        Assert.Equal(activated, input.CustomVideoEnabled);
+        if (accepted)
+            Assert.Equal(enable ? activation : finalBlock, input.LastResponseJson);
         var requests = scenario.Handler.Requests;
-        Assert.Equal(accepted ? 4 : 3, requests.Count);
+        Assert.Equal(activated ? 4 : 3, requests.Count);
         for (var i = 0; i < 2; i++)
         {
             var uri = new Uri(requests[i].Url);
@@ -472,11 +479,11 @@ public class MediaFlowTests
         }
         Assert.Equal(bytes[..chunk], requests[0].BodyBytes);
         Assert.Equal(bytes[chunk..], requests[1].BodyBytes);
-        if (accepted)
+        if (activated)
         {
             Assert.Equal("/set_custom_video.fcgi", new Uri(requests[2].Url).AbsolutePath);
-            using var enable = JsonDocument.Parse(requests[2].Body);
-            Assert.Equal("1", enable.RootElement.GetProperty("custom_video_enabled").GetString());
+            using var activationRequest = JsonDocument.Parse(requests[2].Body);
+            Assert.Equal("1", activationRequest.RootElement.GetProperty("custom_video_enabled").GetString());
         }
         Assert.Equal("/get_configuration.fcgi", new Uri(requests[^1].Url).AbsolutePath);
     }

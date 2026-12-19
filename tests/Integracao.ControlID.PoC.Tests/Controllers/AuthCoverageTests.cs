@@ -25,6 +25,7 @@ public sealed class AuthCoverageTests : IDisposable
     private readonly SqliteTestDatabase _db = new();
     private readonly DeviceScenario _device = new();
     private readonly RecordingAuth _auth = new();
+    private readonly RecordingLog<AuthController> _log = new(Microsoft.Extensions.Logging.LogLevel.Information);
     private readonly ServiceProvider _services;
     private readonly AuthController _controller;
     private static readonly string Password = new('x', 16);
@@ -35,7 +36,7 @@ public sealed class AuthCoverageTests : IDisposable
         _device.Context.RequestServices = _services;
         _controller = _device.Attach(new AuthController(_device.Api,
             new UserRepository(_db.Context, NullLogger<UserRepository>.Instance),
-            NullLogger<AuthController>.Instance, new TestEnvironment()));
+            _log, new TestEnvironment()));
         _controller.Url = new StaticUrlHelper(_controller.ControllerContext);
     }
 
@@ -57,11 +58,11 @@ public sealed class AuthCoverageTests : IDisposable
         ], "fixture"));
     }
 
-    private UserLocal Seed(string status = "active")
+    private UserLocal Seed(string status = "active", long id = 1)
     {
         var user = new UserLocal
         {
-            Id = 1,
+            Id = id,
             Username = "fixture",
             NormalizedUsername = "FIXTURE",
             Email = "fixture@example.invalid",
@@ -79,6 +80,19 @@ public sealed class AuthCoverageTests : IDisposable
     }
 
     private string Error(string field = "") => Assert.Single(_controller.ModelState[field]!.Errors).ErrorMessage;
+
+    [Fact]
+    public async Task LegacyNonPositiveId_LogsOnlyPseudonymousUsernameOnLogin()
+    {
+        var user = Seed(id: -1);
+        var result = await _controller.LocalLogin(new LoginViewModel { Username = user.Username, Password = Password }, "/next");
+
+        Assert.Equal("/next", Assert.IsType<LocalRedirectResult>(result).Url);
+        var message = Assert.Single(_log.Messages);
+        Assert.Contains(PrivacyLogHelper.PseudonymizeUser(user.Username), message);
+        Assert.DoesNotContain(user.Username, message);
+        Assert.DoesNotContain(Password, message);
+    }
 
     [Fact]
     public void LocalPages_ReflectIdentityAndRejectExternalReturnAddress()

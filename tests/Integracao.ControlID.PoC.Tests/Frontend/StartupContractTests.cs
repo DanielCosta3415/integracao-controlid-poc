@@ -4,6 +4,7 @@ using Integracao.ControlID.PoC.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +14,23 @@ namespace Integracao.ControlID.PoC.Tests.Frontend;
 
 public sealed class StartupContractTests
 {
+    [Fact]
+    public void MissingProxyList_PreservesFrameworkTrustDefaults()
+    {
+        using var factory = new PocWebApplicationFactory();
+        using var app = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("ForwardedHeaders:Enabled", "true");
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["ForwardedHeaders:KnownProxies"] = null }));
+        });
+        var options = app.Services.GetRequiredService<IOptions<ForwardedHeadersOptions>>().Value;
+        Assert.Equal(new ForwardedHeadersOptions().KnownProxies.ToArray(), options.KnownProxies.ToArray());
+        Assert.Equal(ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost,
+            options.ForwardedHeaders);
+        Assert.Equal(1, options.ForwardLimit);
+    }
+
     private static readonly WebApplicationFactoryClientOptions NoRedirect = new() { AllowAutoRedirect = false };
 
     [Theory]

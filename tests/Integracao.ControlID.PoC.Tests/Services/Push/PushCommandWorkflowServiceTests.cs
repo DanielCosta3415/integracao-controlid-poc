@@ -11,6 +11,7 @@ public class PushCommandWorkflowServiceTests
 {
     [Theory]
     [InlineData(null, PushCommandStatuses.Completed)]
+    [InlineData("", PushCommandStatuses.Completed)]
     [InlineData("  ", PushCommandStatuses.Completed)]
     [InlineData(" Completed ", PushCommandStatuses.Completed)]
     [InlineData("SUCCESS", PushCommandStatuses.Completed)]

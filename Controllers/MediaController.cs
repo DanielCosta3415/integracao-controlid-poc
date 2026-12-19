@@ -216,7 +216,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 return View("AdMode", model);
             }
 
-            if (model.VideoFile == null || model.VideoFile.Length <= 0)
+            if (model.VideoFile is not { Length: > 0 and var videoLength })
             {
                 model.ResultMessage = "Selecione um arquivo MP4 válido para envio.";
                 model.ResultStatusType = "danger";
@@ -235,21 +235,21 @@ namespace Integracao.ControlID.PoC.Controllers
 
             try
             {
-                if (model.VideoFile.Length > MaxAdVideoBytes)
+                if (videoLength > MaxAdVideoBytes)
                     throw new InvalidOperationException("Envie um arquivo MP4 válido de até 256 MB.");
 
                 var chunkSize = model.ChunkSizeKb * 1024;
-                var totalChunks = checked((int)((model.VideoFile.Length + chunkSize - 1) / chunkSize));
+                var totalChunks = checked((int)((videoLength + chunkSize - 1) / chunkSize));
                 var validation = UploadedFileValidation.Mp4("Envie um arquivo MP4 válido de até 256 MB.");
                 var buffer = ArrayPool<byte>.Shared.Rent(chunkSize);
 
-                OfficialApiInvocationResult? lastResult = null;
+                string? lastResponseBody = null;
                 try
                 {
                     await using var stream = model.VideoFile.OpenReadStream();
                     for (var chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++)
                     {
-                        var expected = (int)Math.Min(chunkSize, model.VideoFile.Length - (long)chunkIndex * chunkSize);
+                        var expected = (int)Math.Min(chunkSize, videoLength - (long)chunkIndex * chunkSize);
                         var length = await ReadChunkAsync(
                             stream,
                             buffer.AsMemory(0, expected),
@@ -260,14 +260,15 @@ namespace Integracao.ControlID.PoC.Controllers
                         if (chunkIndex == 0)
                             validation.Validate(model.VideoFile, buffer.AsSpan(0, length));
 
-                        lastResult = await _officialApi.InvokeBinaryAsync(
+                        var result = await _officialApi.InvokeBinaryAsync(
                             "send-video",
                             buffer.AsMemory(0, length),
                             $"current={chunkIndex + 1}&total={totalChunks}",
                             HttpContext.RequestAborted);
 
-                        if (!lastResult.Success)
-                            throw new InvalidOperationException(BuildErrorMessage("Erro ao enviar bloco do vídeo", lastResult));
+                        if (!result.Success)
+                            throw new InvalidOperationException(BuildErrorMessage("Erro ao enviar bloco do vídeo", result));
+                        lastResponseBody = result.ResponseBody;
                     }
                 }
                 finally
@@ -285,16 +286,16 @@ namespace Integracao.ControlID.PoC.Controllers
                     if (!enableResult.Success)
                         throw new InvalidOperationException(BuildErrorMessage("Vídeo enviado, mas falhou ao ativar o modo propaganda", enableResult));
 
-                    lastResult = enableResult;
+                    lastResponseBody = enableResult.ResponseBody;
                 }
 
                 model.ResultMessage = model.EnableAfterUpload
                     ? "Vídeo enviado e modo propaganda ativado com sucesso."
                     : "Vídeo enviado com sucesso.";
                 model.ResultStatusType = "success";
-                model.LastResponseJson = string.IsNullOrWhiteSpace(lastResult?.ResponseBody)
+                model.LastResponseJson = string.IsNullOrWhiteSpace(lastResponseBody)
                     ? "Operação concluída sem corpo de resposta."
-                    : lastResult.ResponseBody;
+                    : lastResponseBody;
             }
             catch (Exception ex)
             {

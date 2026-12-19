@@ -378,6 +378,7 @@ public sealed class RemoteAndDevelopmentFlowTests
     [InlineData("relative")]
     [InlineData("https://localhost:6600")]
     [InlineData("http://stub.invalid:6600")]
+    [InlineData("http://192.0.2.42:6600")]
     public async Task SimulatorRoutes_RejectInvalidBaseAddressBeforeSending(string url)
     {
         var device = new DeviceScenario();

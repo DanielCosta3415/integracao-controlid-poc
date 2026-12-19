@@ -174,12 +174,18 @@ public sealed class PushCommandWorkflowService
         return _pushCommandRepository.InsertIngressOnceAsync(command);
     }
 
-    public static string? NormalizeResultStatus(string? status) => (status ?? string.Empty).Trim().ToLowerInvariant() switch
+    public static string? NormalizeResultStatus(string? status)
     {
-        "" or "completed" or "success" => PushCommandStatuses.Completed,
-        "failed" or "error" or "fail" => PushCommandStatuses.Failed,
-        _ => null
-    };
+        if (string.IsNullOrWhiteSpace(status))
+            return PushCommandStatuses.Completed;
+
+        return status.Trim().ToLowerInvariant() switch
+        {
+            "completed" or "success" => PushCommandStatuses.Completed,
+            "failed" or "error" or "fail" => PushCommandStatuses.Failed,
+            _ => null
+        };
+    }
 
     public static bool IsValidJsonPayload(string payload)
     {
