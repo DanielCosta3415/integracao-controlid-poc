@@ -3,7 +3,6 @@ extern alias ControlIdDeviceStub;
 using System.Net;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using Integracao.ControlID.PoC.Controllers;
 using Integracao.ControlID.PoC.Data;
 using Integracao.ControlID.PoC.Models.Database;
 using Integracao.ControlID.PoC.Services.ControlIDApi;
@@ -12,7 +11,6 @@ using Integracao.ControlID.PoC.Tests.TestSupport;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.Hosting;
 using Stub = ControlIdDeviceStub::StubRuntimeState;
 using Router = ControlIdDeviceStub::StubEndpointRouter;
@@ -124,146 +122,6 @@ public sealed partial class ConnectedApplicationTests
         using var loggedOut = await client.GetAsync("/Groups", _token);
         Assert.Equal(HttpStatusCode.Redirect, loggedOut.StatusCode);
         Assert.Contains("/Auth/LocalLogin", loggedOut.Headers.Location!.AbsolutePath);
-    }
-
-    [Theory]
-    [InlineData("/Groups/Create", "/create_objects.fcgi")]
-    [InlineData("/Groups/Edit/1", "/modify_objects.fcgi")]
-    [InlineData("/Groups/Delete/1", "/destroy_objects.fcgi")]
-    public async Task Lost_group_acknowledgement_requires_reconciliation_without_replay(string path, string endpoint)
-        => await VerifyWriteAsync(path, endpoint, true);
-
-    [Theory]
-    [InlineData("/AccessRules/Create", "/create_objects.fcgi", true)]
-    [InlineData("/AccessRules/Edit/1", "/modify_objects.fcgi", true)]
-    [InlineData("/AccessRules/Delete/1", "/destroy_objects.fcgi", true)]
-    [InlineData("/AccessRules/Create", "/create_objects.fcgi", false)]
-    [InlineData("/AccessRules/Edit/1", "/modify_objects.fcgi", false)]
-    [InlineData("/AccessRules/Delete/1", "/destroy_objects.fcgi", false)]
-    public async Task Rule_write_reports_confirmation_once_and_preserves_other_rules(string path, string endpoint, bool lost)
-        => await VerifyWriteAsync(path, endpoint, lost);
-
-    [Theory]
-    [InlineData("/Cards/Create", "/create_objects.fcgi", true)]
-    [InlineData("/Cards/Edit/1", "/modify_objects.fcgi", true)]
-    [InlineData("/Cards/Delete/1", "/destroy_objects.fcgi", true)]
-    [InlineData("/Cards/Create", "/create_objects.fcgi", false)]
-    [InlineData("/Cards/Edit/1", "/modify_objects.fcgi", false)]
-    [InlineData("/Cards/Delete/1", "/destroy_objects.fcgi", false)]
-    public async Task Card_write_reports_confirmation_once_and_preserves_other_cards(string path, string endpoint, bool lost)
-        => await VerifyWriteAsync(path, endpoint, lost);
-
-    [Theory]
-    [InlineData("/QRCodes/Create", "/create_objects.fcgi", true)]
-    [InlineData("/QRCodes/Edit/1", "/modify_objects.fcgi", true)]
-    [InlineData("/QRCodes/Delete/1", "/destroy_objects.fcgi", true)]
-    [InlineData("/QRCodes/Create", "/create_objects.fcgi", false)]
-    [InlineData("/QRCodes/Edit/1", "/modify_objects.fcgi", false)]
-    [InlineData("/QRCodes/Delete/1", "/destroy_objects.fcgi", false)]
-    public Task Qr_write_reports_confirmation_once_and_preserves_other_codes(string path, string endpoint, bool lost)
-        => VerifyWriteAsync(path, endpoint, lost);
-
-    private async Task VerifyWriteAsync(string path, string endpoint, bool lost)
-    {
-        using var factory = new PocWebApplicationFactory();
-        var runtime = new Stub();
-        var index = "/" + path.Split('/')[1];
-        var (original, warning, sentinel) = index switch
-        {
-            "/AccessRules" => ("Office Hours", "Confira a lista de regras de acesso antes de repetir",
-                """{"object":"access_rules","values":[{"name":"SyntheticSentinel","type":0,"priority":1}]}"""),
-            "/QRCodes" => ("QR-CODE-1", "Confira a lista de QR Codes antes de repetir",
-                """{"object":"qrcodes","values":[{"value":"SyntheticSentinel","user_id":1}]}"""),
-            "/Cards" => ("1234567890", "verifique antes de repetir",
-                """{"object":"cards","values":[{"value":"SyntheticSentinel","user_id":1,"type":1}]}"""),
-            _ => ("Administrators", "Confira a lista de grupos antes de repetir",
-                """{"object":"groups","values":[{"name":"SyntheticSentinel"}]}""")
-        };
-        runtime.Device.CreateObjects(JsonNode.Parse(sentinel));
-        var log = new RecordingLog<OfficialApiInvokerService>(LogLevel.Error);
-        var cards = new RecordingLog<CardsController>(LogLevel.Error);
-        var qr = new RecordingLog<QRCodesController>(LogLevel.Error);
-        var rules = new RecordingLog<AccessRulesController>(LogLevel.Error);
-        var groups = new RecordingLog<GroupsController>(LogLevel.Error);
-        using var device = WithDevice(factory, runtime, loseResponseAt: lost ? endpoint : null);
-        using var app = device.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
-            services.AddSingleton<ILogger<OfficialApiInvokerService>>(log)
-                .AddSingleton<ILogger<CardsController>>(cards)
-                .AddSingleton<ILogger<QRCodesController>>(qr)
-                .AddSingleton<ILogger<AccessRulesController>>(rules)
-                .AddSingleton<ILogger<GroupsController>>(groups)));
-        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        await ConnectAdministratorAsync(client);
-        var form = PostForm(await Page(client, path), path);
-        var fields = new Dictionary<string, string>
-        {
-            ["__RequestVerificationToken"] = AntiforgeryToken(form)
-        };
-        if (endpoint != "/destroy_objects.fcgi")
-            fields[index is "/Cards" or "/QRCodes" ? "Value" : "Name"] = "SyntheticChange";
-        if (index == "/QRCodes" && endpoint != "/destroy_objects.fcgi")
-            fields["UserId"] = "1";
-        if (index == "/Cards" && endpoint != "/destroy_objects.fcgi")
-        {
-            if (endpoint == "/modify_objects.fcgi")
-                Assert.Matches("name=\"Type\"[^>]*value=\"1\"", form);
-            fields["UserId"] = "1";
-            fields["Type"] = "1";
-            fields["Status"] = "active";
-        }
-        if (index == "/AccessRules" && endpoint != "/destroy_objects.fcgi")
-        {
-            fields["Type"] = "1";
-            fields["Priority"] = "37";
-        }
-        if (endpoint != "/create_objects.fcgi")
-            fields["Id"] = "1";
-        using var response = await client.PostAsync(FormAction(form), new FormUrlEncodedContent(fields), _token);
-        var deleted = endpoint == "/destroy_objects.fcgi";
-        Assert.Equal(deleted || !lost ? HttpStatusCode.Redirect : HttpStatusCode.OK, response.StatusCode);
-        var listing = await Page(client, index);
-        var feedback = WebUtility.HtmlDecode(deleted || !lost ? listing : await response.Content.ReadAsStringAsync(_token));
-        Assert.Single(_devicePosts, post => post == endpoint);
-        Assert.Contains("SyntheticSentinel", listing);
-        Assert.Equal(!deleted, listing.Contains("SyntheticChange", StringComparison.Ordinal));
-        Assert.Equal(endpoint == "/create_objects.fcgi", listing.Contains(original, StringComparison.Ordinal));
-        if (index == "/AccessRules" && !deleted)
-        {
-            var row = Assert.Single(listing.Split("</tr>"), part => part.Contains("SyntheticChange"));
-            Assert.Contains(">1</span>", row);
-            Assert.Contains("<td>37</td>", row);
-        }
-        var refreshed = await Page(client, index);
-        Assert.DoesNotContain(warning, refreshed);
-        Assert.DoesNotContain("com sucesso", refreshed);
-        Assert.Empty(log.Exceptions);
-        Assert.Empty(cards.Exceptions);
-        Assert.Empty(rules.Exceptions);
-        Assert.Empty(groups.Exceptions);
-        Assert.Empty(qr.Exceptions);
-        Assert.All(cards.Messages.Concat(rules.Messages).Concat(groups.Messages).Concat(qr.Messages), message =>
-        {
-            Assert.DoesNotContain("SyntheticChange", message);
-            Assert.DoesNotContain("private-transport-marker", message);
-            Assert.DoesNotContain(runtime.Device.Session, message);
-        });
-        if (!lost)
-        {
-            Assert.Empty(log.Messages);
-            Assert.Contains("alert-success", feedback);
-            Assert.Contains("com sucesso", feedback);
-            Assert.DoesNotContain(warning, feedback);
-            return;
-        }
-        Assert.Contains(warning, feedback);
-        Assert.Contains("role=\"alert\"", feedback);
-        var entry = Assert.Single(log.Messages);
-        Assert.Contains(deleted ? "InvalidOperationException" : "HttpRequestException", entry);
-        Assert.DoesNotContain("private-transport-marker", entry);
-        Assert.DoesNotContain(runtime.Device.Session, entry);
-        Assert.DoesNotContain("private-transport-marker", feedback);
-        Assert.DoesNotContain(runtime.Device.Session, feedback);
-        Assert.DoesNotContain("com sucesso", feedback);
     }
 
     private async Task CheckDeviceRecordsAsync(HttpClient client)

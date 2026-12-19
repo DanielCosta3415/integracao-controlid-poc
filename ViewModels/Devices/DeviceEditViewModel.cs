@@ -19,15 +19,15 @@ namespace Integracao.ControlID.PoC.ViewModels.Devices
         public string Ip { get; set; } = string.Empty;
 
         [Display(Name = "Número de Série")]
-        public string SerialNumber { get; set; } = string.Empty;
+        public string? SerialNumber { get; set; }
 
         [Display(Name = "Versão do Firmware")]
-        public string Firmware { get; set; } = string.Empty;
+        public string? Firmware { get; set; }
 
         [Display(Name = "Status")]
-        public string Status { get; set; } = string.Empty;
+        public string? Status { get; set; }
 
         [Display(Name = "Descrição")]
-        public string Description { get; set; } = string.Empty;
+        public string? Description { get; set; }
     }
 }

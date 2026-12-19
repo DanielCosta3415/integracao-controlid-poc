@@ -12,6 +12,7 @@ namespace Integracao.ControlID.PoC.Controllers
     [Authorize(Roles = AppSecurityRoles.Administrator)]
     public class UsersController : Controller
     {
+        private const string UnconfirmedWrite = "Não foi possível confirmar a operação. Confira a lista de usuários antes de repetir.";
         private readonly OfficialControlIdApiService _officialApi;
         private readonly ILogger<UsersController> _logger;
 
@@ -90,9 +91,12 @@ namespace Integracao.ControlID.PoC.Controllers
                 return View(model);
             }
 
+            var values = await PrepareUserWriteAsync(model);
+            if (values == null)
+                return View(model);
+
             try
             {
-                var values = await BuildUserValuesAsync(model);
                 var result = await _officialApi.InvokeAsync("create-objects", new
                 {
                     @object = "users",
@@ -101,7 +105,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
                 if (!result.Success)
                 {
-                    ModelState.AddModelError(string.Empty, BuildErrorMessage("Erro ao criar usuário", result));
+                    ModelState.AddModelError(string.Empty, UnconfirmedWrite);
                     return View(model);
                 }
 
@@ -111,8 +115,8 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError(string.Empty, SecurityTextHelper.BuildSafeUserMessage("Erro ao criar usuário", ex));
-                _logger.LogError(ex, "Erro ao criar usuário.");
+                ModelState.AddModelError(string.Empty, UnconfirmedWrite);
+                _logger.LogError("Erro ao criar usuário ({ExceptionType}).", ex.GetType().Name);
                 return View(model);
             }
         }
@@ -155,9 +159,12 @@ namespace Integracao.ControlID.PoC.Controllers
                 return View(model);
             }
 
+            var values = await PrepareUserWriteAsync(model);
+            if (values == null)
+                return View(model);
+
             try
             {
-                var values = await BuildUserValuesAsync(model);
                 var result = await _officialApi.InvokeAsync("modify-objects", new
                 {
                     @object = "users",
@@ -167,7 +174,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
                 if (!result.Success)
                 {
-                    ModelState.AddModelError(string.Empty, BuildErrorMessage("Erro ao atualizar usuário", result));
+                    ModelState.AddModelError(string.Empty, UnconfirmedWrite);
                     return View(model);
                 }
 
@@ -177,8 +184,8 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError(string.Empty, SecurityTextHelper.BuildSafeUserMessage("Erro ao atualizar usuário", ex));
-                _logger.LogError(ex, "Erro ao atualizar usuário {UserRef}.", PrivacyLogHelper.PseudonymizeIdentifier(id));
+                ModelState.AddModelError(string.Empty, UnconfirmedWrite);
+                _logger.LogError("Erro ao atualizar usuário ({ExceptionType}).", ex.GetType().Name);
                 return View(model);
             }
         }
@@ -233,14 +240,14 @@ namespace Integracao.ControlID.PoC.Controllers
 
                 TempData["StatusMessage"] = result.Success
                     ? "Usuário excluído com sucesso!"
-                    : BuildErrorMessage("Erro ao excluir usuário", result);
+                    : UnconfirmedWrite;
                 TempData["StatusType"] = result.Success ? "success" : "danger";
             }
             catch (Exception ex)
             {
-                TempData["StatusMessage"] = SecurityTextHelper.BuildSafeUserMessage("Erro ao excluir usuário", ex);
+                TempData["StatusMessage"] = UnconfirmedWrite;
                 TempData["StatusType"] = "danger";
-                _logger.LogError(ex, "Erro ao excluir usuário {UserRef}.", PrivacyLogHelper.PseudonymizeIdentifier(id));
+                _logger.LogError("Erro ao excluir usuário ({ExceptionType}).", ex.GetType().Name);
             }
 
             return RedirectToAction(nameof(Index));
@@ -263,6 +270,20 @@ namespace Integracao.ControlID.PoC.Controllers
                 .Where(row => !id.HasValue || GetNullableInt64(row, "id") == id.Value)
                 .Select(MapUser)
                 .ToList();
+        }
+
+        private async Task<Dictionary<string, object?>?> PrepareUserWriteAsync(UserEditViewModel model)
+        {
+            try
+            {
+                return await BuildUserValuesAsync(model);
+            }
+            catch (Exception ex)
+            {
+                ModelState.AddModelError(string.Empty, "Não foi possível preparar os dados. A gravação do usuário não foi enviada.");
+                _logger.LogError("Erro ao preparar usuário ({ExceptionType}).", ex.GetType().Name);
+                return null;
+            }
         }
 
         private async Task<Dictionary<string, object?>> BuildUserValuesAsync(UserEditViewModel model)

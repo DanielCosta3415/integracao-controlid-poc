@@ -107,6 +107,18 @@ cabeçalhos, a PoC tenta expirar o cookie de avisos anterior uma única vez.
 Se a limpeza também falhar ou a resposta não chegar ao navegador, um aviso
 antigo poderá reaparecer. Confira o estado atual antes de agir.
 
+### Usuário ou dispositivo sem confirmação
+
+Se a preparação da senha falhar, a PoC pode ter consultado o equipamento,
+mas não enviou a criação ou edição do usuário. Confira a sessão e a
+disponibilidade do serviço antes de tentar novamente.
+
+Se o aviso pedir conferência, abra a lista pelo menu sem reenviar o formulário.
+Compare a matrícula ou o IP com o registro esperado no equipamento correto.
+Uma lista indisponível não confirma a exclusão. Não registre senha, matrícula,
+IP ou conteúdo do formulário em chamados. Esses usuários pertencem ao
+equipamento, não à administração de contas locais da PoC.
+
 ### Regras de acesso e cartões sem confirmação
 
 Se houver aviso após salvar ou excluir, volte à lista por meio do menu.

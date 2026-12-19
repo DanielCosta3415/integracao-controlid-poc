@@ -10,6 +10,7 @@ using Integracao.ControlID.PoC.Tests.TestSupport;
 using Integracao.ControlID.PoC.ViewModels.Cards;
 using Integracao.ControlID.PoC.ViewModels.Home;
 using Integracao.ControlID.PoC.ViewModels.Shared;
+using Integracao.ControlID.PoC.ViewModels.Users;
 using Integracao.ControlID.PoC.ViewModels.Workspace;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -97,6 +98,31 @@ public class NavigationCardBoundaryTests
         var message = Assert.Single(controller.ModelState[string.Empty]!.Errors).ErrorMessage;
         Assert.Contains(prefix, message);
         Assert.DoesNotContain("internal-detail", message);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task User_write_client_failure_preserves_form_and_omits_private_details(bool edit)
+    {
+        var device = new DeviceScenario();
+        var log = new RecordingLog<UsersController>(Microsoft.Extensions.Logging.LogLevel.Error);
+        using var controller = device.Attach(new UsersController(FailingApi(device), log));
+        var form = new UserEditViewModel { Id = edit ? 7 : null, Name = "SyntheticName", Registration = "U-99" };
+
+        var result = edit ? await controller.Edit(7, form) : await controller.Create(form);
+
+        Assert.Same(form, Model<UserEditViewModel>(result));
+        var message = Assert.Single(controller.ModelState[string.Empty]!.Errors).ErrorMessage;
+        Assert.Contains("Confira a lista de usuários", message);
+        Assert.DoesNotContain("internal-detail", message);
+        Assert.Empty(log.Exceptions);
+        var entry = Assert.Single(log.Messages);
+        Assert.Contains(nameof(FormatException), entry);
+        Assert.DoesNotContain("internal-detail", entry);
+        Assert.DoesNotContain(form.Name, entry);
+        Assert.DoesNotContain(form.Registration, entry);
+        Assert.Empty(device.Handler.Requests);
     }
 
     private static void AssertSafeCardLog(RecordingLog<CardsController> log)

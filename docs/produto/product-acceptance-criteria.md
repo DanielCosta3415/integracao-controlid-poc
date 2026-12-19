@@ -489,6 +489,18 @@ dispara o segundo clique ao observar o primeiro aviso. A área de transferência
 
 ## Falhas sem confirmação de resultado
 
+- A matriz de `ConnectedApplicationTests.Writes.cs` combina seis cadastros
+  (usuários do equipamento, dispositivos, grupos, regras de acesso, cartões e
+  QR Codes), três operações (criar, editar e excluir) e duas respostas
+  (recebida ou perdida após a gravação). Em cada uma das 36 combinações,
+  exigir uma única escrita, destino correto quando houver redirecionamento,
+  aviso sem repetição ao recarregar a lista e preservação de outro registro.
+  Isso não mede todas as falhas possíveis nem comprova compatibilidade física.
+- Dados nome e matrícula válidos, o formulário de usuário aceita e-mail,
+  telefone, senha e status vazios. Contatos inválidos impedem o envio. Se a
+  preparação da senha falhar, informar que a gravação não foi enviada, sem
+  devolver a senha. Em Dispositivos, nome e IP bastam para enviar o cadastro;
+  número de série, firmware, status e descrição são opcionais na PoC.
 - Em Regras de Acesso, Cartões e QR Codes, dada uma criação, edição ou exclusão no
   simulador, a confirmação deve aparecer uma única vez na lista. Se a resposta
   se perder após a gravação, deve aparecer um aviso, sem sucesso nem reenvio.

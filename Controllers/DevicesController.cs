@@ -13,6 +13,7 @@ namespace Integracao.ControlID.PoC.Controllers
     [Authorize(Roles = AppSecurityRoles.Administrator)]
     public class DevicesController : Controller
     {
+        private const string UnconfirmedWrite = "Não foi possível confirmar a operação. Confira a lista de dispositivos antes de repetir.";
         private readonly OfficialControlIdApiService _officialApi;
         private readonly ILogger<DevicesController> _logger;
 
@@ -108,8 +109,8 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError(string.Empty, SecurityTextHelper.BuildSafeUserMessage("A operação não pôde ser concluída", ex));
-                _logger.LogError(ex, "Erro ao criar dispositivo.");
+                ModelState.AddModelError(string.Empty, UnconfirmedWrite);
+                _logger.LogError("Erro ao criar dispositivo ({ExceptionType}).", ex.GetType().Name);
                 return View(model);
             }
         }
@@ -169,8 +170,8 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError(string.Empty, SecurityTextHelper.BuildSafeUserMessage("A operação não pôde ser concluída", ex));
-                _logger.LogError(ex, "Erro ao atualizar dispositivo {DeviceRef}.", PrivacyLogHelper.PseudonymizeIdentifier(id));
+                ModelState.AddModelError(string.Empty, UnconfirmedWrite);
+                _logger.LogError("Erro ao atualizar dispositivo ({ExceptionType}).", ex.GetType().Name);
                 return View(model);
             }
         }
@@ -229,9 +230,9 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                TempData["StatusMessage"] = SecurityTextHelper.BuildSafeUserMessage("Erro ao excluir dispositivo", ex);
+                TempData["StatusMessage"] = UnconfirmedWrite;
                 TempData["StatusType"] = "danger";
-                _logger.LogError(ex, "Erro ao excluir dispositivo {DeviceRef}.", PrivacyLogHelper.PseudonymizeIdentifier(id));
+                _logger.LogError("Erro ao excluir dispositivo ({ExceptionType}).", ex.GetType().Name);
             }
 
             return RedirectToAction(nameof(Index));

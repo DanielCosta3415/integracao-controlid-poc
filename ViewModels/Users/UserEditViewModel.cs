@@ -20,21 +20,21 @@ namespace Integracao.ControlID.PoC.ViewModels.Users
 
         [EmailAddress(ErrorMessage = "E-mail inválido.")]
         [Display(Name = "E-mail")]
-        public string Email { get; set; } = string.Empty;
+        public string? Email { get; set; }
 
         [Phone(ErrorMessage = "Telefone inválido.")]
         [Display(Name = "Telefone")]
-        public string Phone { get; set; } = string.Empty;
+        public string? Phone { get; set; }
 
         [DataType(DataType.Password)]
         [Display(Name = "Senha")]
-        public string Password { get; set; } = string.Empty;
+        public string? Password { get; set; }
 
         [Display(Name = "Tipo de Usuário")]
         public int UserTypeId { get; set; }
 
         [Display(Name = "Status")]
-        public string Status { get; set; } = string.Empty;
+        public string? Status { get; set; }
 
         [Display(Name = "Início da Validade")]
         public DateTime? BeginTime { get; set; }

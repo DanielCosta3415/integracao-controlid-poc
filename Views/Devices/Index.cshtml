@@ -19,6 +19,7 @@
 
 <div class="container mt-5">
     @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
+    @{ await Html.RenderPartialAsync("_DeviceWriteStatus"); }
 
     @if (!string.IsNullOrEmpty(Model.ErrorMessage))
     {

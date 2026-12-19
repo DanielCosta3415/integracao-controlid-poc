@@ -50,11 +50,13 @@ nem comprova o formato da imagem recebida.
 
 Antes da bancada, execute o [ensaio sintético](../primeiros-passos/validation-without-device.md).
 
-Para grupos, regras e cartões, use somente registros sintéticos em bancada
+Para usuários, dispositivos, grupos, regras, cartões e QR Codes, use somente registros sintéticos em bancada
 autorizada, isolada de portas e usuários reais. Mantenha um segundo registro
 inalterado como controle. Compare a lista e a leitura direta no equipamento
 após cada operação autorizada. Confira tipo e prioridade da regra, vínculo
-e formato do cartão. Se a confirmação faltar, interrompa a sequência e
+e formato da credencial, matrícula de teste e endereço do dispositivo.
+Não altere o dispositivo responsável pela comunicação da bancada.
+Se a confirmação faltar, interrompa a sequência e
 reconcilie o estado sem reenviar. Uma leitura indisponível é inconclusiva.
 Registre modelo, firmware, licença, operação, resultado e divergências,
 sem identificadores pessoais ou credenciais. Os testes de perda de resposta
