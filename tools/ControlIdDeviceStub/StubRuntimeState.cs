@@ -1,10 +1,14 @@
+internal readonly record struct StubArrival(StubState Device, StubDeviceProfile Profile, int DatasetSize,
+    StubScenario Scenario, bool StrictContract, StubRequestStatistics Statistics);
+
 internal sealed class StubRuntimeState(bool strictContract = false)
 {
     private readonly Dictionary<string, StubRequestStatistics> _requests = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _configurationGate = new();
     private readonly List<string> _firstRoutes = new(4);
     private long _arrivals;
-    private StubState _device = new();
+    private long _probeQueryMismatches;
+    private StubState _device = new(strictContract);
     private StubScenario _scenario = StubScenario.Normal;
     private StubDeviceProfile _profile = StubDeviceProfile.Default;
     private int _datasetSize = 1;
@@ -25,7 +29,7 @@ internal sealed class StubRuntimeState(bool strictContract = false)
     {
         StubDatasetFactory.ValidateSize(datasetSize);
         var profile = StubDeviceProfile.Resolve(profileName);
-        var device = new StubState();
+        var device = new StubState(StrictContract);
         StubDatasetFactory.Populate(device, datasetSize);
 
         lock (_configurationGate)
@@ -37,24 +41,40 @@ internal sealed class StubRuntimeState(bool strictContract = false)
             _requests.Clear();
             _firstRoutes.Clear();
             _arrivals = 0;
+            _probeQueryMismatches = 0;
         }
     }
 
-    public StubRequestStatistics RecordArrival(string path)
+    public StubRequestStatistics RecordArrival(string path, IQueryCollection? query = null) =>
+        BeginRequest(path, query).Statistics;
+
+    public StubArrival BeginRequest(string path, IQueryCollection? query = null)
     {
         var label = StubContract.MetricLabel(path);
         // Capture the bounded probe sequence before delays or cancellation can reorder completions.
         lock (_configurationGate)
         {
             _arrivals++;
+            // Observe before injecting faults: an expected error must not mask a malformed request.
+            if (StrictContract && !MatchesProbeQuery(path, query ?? QueryCollection.Empty))
+                _probeQueryMismatches++;
             if (_firstRoutes.Count < 4)
                 _firstRoutes.Add(label);
             // Reset detaches this counter even if the request finishes in the next scenario.
             if (!_requests.TryGetValue(label, out var stats))
                 _requests[label] = stats = new StubRequestStatistics();
-            return stats;
+            return new StubArrival(_device, _profile, _datasetSize, Scenario, StrictContract, stats);
         }
     }
+
+    private bool MatchesProbeQuery(string path, IQueryCollection query) => path switch
+    {
+        "/login.fcgi" or "/system_information.fcgi" => query.Count == 0,
+        "/session_is_valid.fcgi" or "/logout.fcgi" =>
+            query.Count == 1 && query.Keys.Single() == "session" &&
+            query["session"].Count == 1 && query["session"][0] == _device.Session,
+        _ => true
+    };
 
     public object CreateStatus()
     {
@@ -84,6 +104,7 @@ internal sealed class StubRuntimeState(bool strictContract = false)
             supported_dataset_sizes = StubDatasetFactory.SupportedSizes,
             first_routes = _firstRoutes.ToArray(),
             arrivals = _arrivals,
+            probe_query_mismatches = _probeQueryMismatches,
             requests
         };
     }

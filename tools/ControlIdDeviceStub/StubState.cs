@@ -19,8 +19,11 @@ sealed class StubState
     private bool _sipInCall;
     private int _sipStatus = 200;
 
-    public StubState()
+    public StubState(bool strictContract = false)
     {
+        // Reserved characters exercise URL encoding; reset must invalidate the previous fixture.
+        if (strictContract)
+            Session = $"fixture+/{Guid.NewGuid():N}&check=%23#=";
         _objects = new Dictionary<string, JsonArray>(StringComparer.OrdinalIgnoreCase)
         {
             ["users"] =

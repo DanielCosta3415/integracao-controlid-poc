@@ -167,7 +167,7 @@ public sealed class StubEndpointRouterCoverageTests
         var runtime = new StubRuntimeState();
         var context = new DefaultHttpContext();
         context.Request.Method = "POST";
-        var result = StubEndpointRouter.Route(context.Request, path, null, runtime, runtime.Device);
+        var result = StubEndpointRouter.Route(context.Request, path, null, runtime.BeginRequest(path, context.Request.Query));
 
         var bytes = await Execute(context, result);
 
@@ -191,7 +191,7 @@ public sealed class StubEndpointRouterCoverageTests
             Assert.Null(StubContract.CheckBody(context.Request, path, body));
         }
 
-        var result = StubEndpointRouter.Route(context.Request, path, body, runtime, runtime.Device);
+        var result = StubEndpointRouter.Route(context.Request, path, body, runtime.BeginRequest(path, context.Request.Query));
         return ExecuteJson(context, result, status);
     }
 

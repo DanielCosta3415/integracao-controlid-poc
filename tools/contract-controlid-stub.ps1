@@ -63,17 +63,17 @@ function Invoke-Fixture {
         $response = $client.SendAsync($request).GetAwaiter().GetResult()
         try {
             if ([int]$response.StatusCode -ne $Expected) {
-                throw "$Method ${Path}: HTTP $([int]$response.StatusCode), esperado $Expected."
+                throw "$Method $($Path.Split('?')[0]): HTTP $([int]$response.StatusCode), esperado $Expected."
             }
             if ($Expected -eq 405 -and $response.Content.Headers.Allow -notcontains "POST") {
-                throw "$Method ${Path}: resposta 405 sem Allow: POST."
+                throw "$Method $($Path.Split('?')[0]): resposta 405 sem Allow: POST."
             }
             if ($response.Content.Headers.ContentType.MediaType -eq "application/zip") {
                 return ,$response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
             }
             $json = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
             if ($ErrorCode -and $json.code -ne $ErrorCode) {
-                throw "$Method ${Path}: codigo '$($json.code)', esperado '$ErrorCode'."
+                throw "$Method $($Path.Split('?')[0]): codigo inesperado; esperado '$ErrorCode'."
             }
             return $json
         }
@@ -125,6 +125,14 @@ try {
     $checks.Add("Sessao e informacoes do sistema: POST, respostas sinteticas verificadas.")
 
     if ($StrictContract) {
+        $initial = Invoke-Fixture "/__stub/status" -Method GET
+        if ($initial.probe_query_mismatches -ne 0) { throw "Unexpected session query in initial sequence." }
+        Invoke-Fixture "/__stub/reset" -Body @{} | Out-Null
+        Invoke-Fixture "/logout.fcgi$sessionQuery" | Out-Null
+        Invoke-Fixture "/session_is_valid.fcgi" | Out-Null
+        $negative = Invoke-Fixture "/__stub/status" -Method GET
+        if ($negative.probe_query_mismatches -ne 2) { throw "Missing or stale session was not detected." }
+        $checks.Add("Consultas da sonda: sessao ausente e sessao anterior ao reset detectadas.")
         $probe = Join-Path $PSScriptRoot "contract-controlid-device.ps1"
         $syntheticPassword = [Guid]::NewGuid().ToString("N")
         foreach ($invalidDeadline in @(0, -1)) {
@@ -213,6 +221,7 @@ try {
             } while ($true)
             if ($received.Count -ne $routes.Count) { throw "Unexpected probe route count: $probeCase" }
             if ($sample.arrivals -ne $routes.Count) { throw "Unexpected probe arrival count: $probeCase" }
+            if ($sample.probe_query_mismatches -ne 0) { throw "Unexpected probe session query: $probeCase" }
             if (($sample.first_routes -join '|') -cne ($routes -join '|')) { throw "Unexpected probe order: $probeCase" }
             foreach ($route in $received) {
                 if ($route.Name -cnotin $routes -or $route.Value.count -ne 1) {

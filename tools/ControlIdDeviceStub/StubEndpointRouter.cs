@@ -7,9 +7,9 @@ internal static class StubEndpointRouter
         HttpRequest request,
         string path,
         JsonNode? body,
-        StubRuntimeState runtime,
-        StubState state)
+        StubArrival runtime)
     {
+        var state = runtime.Device;
         var profile = runtime.Profile;
         if (runtime.StrictContract && !profile.Supports(path))
             return StubContract.Error(501, "fixture_not_supported", "Funcao nao modelada neste perfil sintetico.");

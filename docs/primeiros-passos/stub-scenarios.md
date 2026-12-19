@@ -20,6 +20,24 @@ O limite corresponde às quatro etapas da sonda. A amostra não inclui chamadas
 administrativas, parâmetros de consulta nem corpos. Rotas desconhecidas recebem
 o rótulo `/other`. O total `arrivals` inclui todas as chegadas desde o último
 reinício, mesmo as que ultrapassam a amostra ou ainda estão em andamento.
+
+No modo estrito, `probe_query_mismatches` conta requisições que divergem
+da consulta esperada pela sonda de bancada. O contador é atualizado na
+entrada, antes de simular atrasos ou erros. O login e a consulta de informações
+não devem levar parâmetros. A validação e o logout devem levar apenas
+`session`, uma vez, com o valor retornado no login. Outras rotas não entram
+nessa contagem. O diagnóstico não armazena os valores da consulta.
+
+Cada reinicialização por `/__stub/reset` zera o contador e troca a sessão
+sintética no modo estrito. O valor permanece o mesmo entre logins até o
+próximo reinício. O contador não bloqueia requisições nem simula revogação.
+No modo permissivo, a sessão continua fixa e o contador fica em zero.
+
+Cada chamada usa o dispositivo, o perfil, a massa de dados e o cenário
+capturados na chegada. Se houver um reinício durante o processamento, uma
+gravação pendente ainda pode terminar no dispositivo anterior, mas não altera
+os dados nem os contadores do novo dispositivo.
+
 Os contadores em `requests` são atualizados ao fim de cada
 processamento, inclusive em caso de cancelamento. Em testes concorrentes,
 a ordem de conclusão pode ser diferente da ordem de entrada. Enquanto a primeira

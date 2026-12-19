@@ -151,6 +151,6 @@ public sealed class StubRouterJourneyTests
     {
         var request = new DefaultHttpContext().Request;
         request.Method = HttpMethods.Post;
-        return StubEndpointRouter.Route(request, path, body is null ? null : JsonNode.Parse(body), _runtime, _runtime.Device);
+        return StubEndpointRouter.Route(request, path, body is null ? null : JsonNode.Parse(body), _runtime.BeginRequest(path, request.Query));
     }
 }

@@ -324,6 +324,7 @@ public sealed partial class ConnectedApplicationTests
             context.Request.Path = uri.AbsolutePath;
             context.Request.Method = request.Method.Method;
             context.Request.QueryString = new QueryString(uri.Query);
+            var arrival = runtime.BeginRequest(uri.AbsolutePath, context.Request.Query);
             context.Request.ContentType = request.Content?.Headers.ContentType?.ToString();
             var body = request.Content is null ? Array.Empty<byte>() : await request.Content.ReadAsByteArrayAsync(cancellationToken);
             using var input = new MemoryStream(body, writable: false);
@@ -334,10 +335,10 @@ public sealed partial class ConnectedApplicationTests
             using var output = new MemoryStream();
             context.Response.Body = output;
             context.RequestAborted = cancellationToken;
-            var scenario = await ControlIdDeviceStub::StubScenarioResponder.TryCreateAsync(context, runtime, uri.AbsolutePath);
+            var scenario = await ControlIdDeviceStub::StubScenarioResponder.TryCreateAsync(context, arrival.Scenario, uri.AbsolutePath);
             if (delayValidation != null && uri.AbsolutePath == "/session_is_valid.fcgi")
                 await delayValidation().WaitAsync(cancellationToken);
-            var result = scenario ?? Router.Route(context.Request, uri.AbsolutePath, json, runtime, runtime.Device);
+            var result = scenario ?? Router.Route(context.Request, uri.AbsolutePath, json, arrival);
             await result.ExecuteAsync(context);
             var content = new ByteArrayContent(output.ToArray());
             content.Headers.TryAddWithoutValidation("Content-Type", context.Response.ContentType);

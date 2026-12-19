@@ -36,6 +36,13 @@ Windows PowerShell por padrão. Para repetir com PowerShell 7, acrescente
 `-ProbeShell pwsh`. Use caminhos diferentes em `-ReportPath` para comparar
 os relatórios, que incluem o nome do executável e o hash da sonda.
 
+Antes dos 47 cenários, o ensaio estrito verifica se o simulador detecta
+uma sessão ausente e outra anterior ao último reinício. Essas duas chamadas
+de controle não fazem parte da matriz. Em seguida, cada cenário deve terminar
+com `probe_query_mismatches` igual a zero, mesmo quando se espera uma falha.
+A sessão sintética inclui caracteres reservados para verificar a codificação
+da URL. Consulte as [regras de consulta do simulador](stub-scenarios.md).
+
 | Condição simulada | Resultado esperado |
 | --- | --- |
 | Sucesso | Login, validação, informações do sistema e logout, nessa ordem |

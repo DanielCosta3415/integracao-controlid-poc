@@ -68,9 +68,11 @@ internal static class StubScenarioResponder
             ["network-drop"] = static (_, _) => new StubNetworkDropResult(),
         };
 
-    public static async Task<IResult?> TryCreateAsync(HttpContext context, StubRuntimeState runtime, string path)
+    public static Task<IResult?> TryCreateAsync(HttpContext context, StubRuntimeState runtime, string path) =>
+        TryCreateAsync(context, runtime.Scenario, path);
+
+    public static async Task<IResult?> TryCreateAsync(HttpContext context, StubScenario scenario, string path)
     {
-        var scenario = runtime.Scenario;
         if (scenario.Name == "normal" || !scenario.AppliesTo(path))
             return null;
 

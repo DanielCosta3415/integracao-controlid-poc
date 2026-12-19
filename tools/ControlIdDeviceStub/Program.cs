@@ -12,7 +12,7 @@ app.MapMethods("/{**path}", runtime.StrictContract ? [] : ["GET", "POST"], async
 {
     var request = context.Request;
     var path = StubHosting.NormalizePath(request.Path);
-    var statistics = runtime.RecordArrival(path);
+    var arrival = runtime.BeginRequest(path, request.Query);
     var startedAt = TimeProvider.System.GetTimestamp();
 
     try
@@ -28,15 +28,14 @@ app.MapMethods("/{**path}", runtime.StrictContract ? [] : ["GET", "POST"], async
                 return bodyError;
         }
 
-        var scenarioResult = await StubScenarioResponder.TryCreateAsync(context, runtime, path);
+        var scenarioResult = await StubScenarioResponder.TryCreateAsync(context, arrival.Scenario, path);
         if (scenarioResult != null)
             return scenarioResult;
 
         if (!runtime.StrictContract)
             bodyJson = await StubRequestBodyReader.ReadJsonAsync(request, context.RequestAborted);
-        var device = runtime.Device;
-        lock (device)
-            return StubEndpointRouter.Route(request, path, bodyJson, runtime, device);
+        lock (arrival.Device)
+            return StubEndpointRouter.Route(request, path, bodyJson, arrival);
     }
     catch (BadHttpRequestException ex) when (runtime.StrictContract)
     {
@@ -44,8 +43,8 @@ app.MapMethods("/{**path}", runtime.StrictContract ? [] : ["GET", "POST"], async
     }
     finally
     {
-        statistics.Record(TimeProvider.System.GetElapsedTime(startedAt));
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] scenario={runtime.Scenario.Name}");
+        arrival.Statistics.Record(TimeProvider.System.GetElapsedTime(startedAt));
+        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] scenario={arrival.Scenario.Name}");
     }
 });
 

@@ -2,6 +2,7 @@ extern alias ControlIdDeviceStub;
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Http;
 using StubRequestStatistics = ControlIdDeviceStub::StubRequestStatistics;
 using StubRuntimeState = ControlIdDeviceStub::StubRuntimeState;
 using StubState = ControlIdDeviceStub::StubState;
@@ -10,6 +11,48 @@ namespace Integracao.ControlID.PoC.Tests.Tools;
 
 public sealed class StubStateCoverageTests
 {
+    [Fact]
+    public void Strict_probe_checks_session_placement_and_encoding_without_retaining_query_values()
+    {
+        var runtime = new StubRuntimeState(true);
+        var session = runtime.Device.Session;
+        var encoded = Uri.EscapeDataString(session);
+        var query = "?session=" + encoded;
+        void Arrive(string path, string search)
+        {
+            var request = new DefaultHttpContext().Request;
+            request.QueryString = new QueryString(search);
+            runtime.RecordArrival(path, request.Query);
+        }
+
+        Arrive("/login.fcgi", "");
+        Arrive("/system_information.fcgi", "");
+        Arrive("/session_is_valid.fcgi", query);
+        Arrive("/logout.fcgi", query);
+        Arrive("/load_objects.fcgi", "?other=fixture");
+        Assert.Equal(0L, Mismatches());
+
+        Arrive("/login.fcgi", query);
+        Arrive("/system_information.fcgi", query);
+        Arrive("/session_is_valid.fcgi", "");
+        Arrive("/logout.fcgi", "?SESSION=" + encoded);
+        Arrive("/logout.fcgi", query + "&session=" + encoded);
+        Arrive("/logout.fcgi", query + "&extra=private-marker");
+        Arrive("/session_is_valid.fcgi", "?session=private-marker");
+        Assert.Equal(7L, Mismatches());
+        var status = JsonSerializer.Serialize(runtime.CreateStatus());
+        Assert.DoesNotContain("private-marker", status);
+        Assert.DoesNotContain(encoded, status);
+        Assert.DoesNotContain(JsonEncodedText.Encode(session).ToString(), status);
+
+        runtime.Reset(1, null);
+        Assert.Equal(0L, Mismatches());
+        Arrive("/logout.fcgi", query);
+        Assert.Equal(1L, Mismatches());
+
+        long Mismatches() => JsonSerializer.SerializeToNode(runtime.CreateStatus())!["probe_query_mismatches"]!.GetValue<long>();
+    }
+
     [Theory]
     [InlineData(2, "idface", "size")]
     [InlineData(100, "missing", "name")]
@@ -43,6 +86,28 @@ public sealed class StubStateCoverageTests
         Assert.Equal(new[] { "/login.fcgi", "/other", "/session_is_valid.fcgi", "/logout.fcgi" },
             sample["first_routes"]!.AsArray().Select(route => route!.GetValue<string>()));
         Assert.Empty(JsonSerializer.SerializeToNode(runtime.CreateStatus())!["first_routes"]!.AsArray());
+    }
+
+    [Fact]
+    public void Reset_between_arrival_and_dispatch_isolates_late_writes_and_statistics()
+    {
+        var runtime = new StubRuntimeState();
+        runtime.ConfigureScenario("slow", 5);
+        const string path = "/change_idcloud_code.fcgi";
+        var arrival = runtime.BeginRequest(path);
+        var originalCode = arrival.Device.IdCloudCode;
+        runtime.Reset(1000, "idbox");
+        ControlIdDeviceStub::StubEndpointRouter.Route(new DefaultHttpContext().Request, path, null, arrival);
+        arrival.Statistics.Record(TimeSpan.FromMilliseconds(5));
+
+        Assert.NotEqual(originalCode, arrival.Device.IdCloudCode);
+        Assert.Equal(originalCode, runtime.Device.IdCloudCode);
+        Assert.Equal(1, arrival.DatasetSize);
+        Assert.Equal(1000, runtime.DatasetSize);
+        Assert.NotEqual(arrival.Profile, runtime.Profile);
+        Assert.Equal("slow", arrival.Scenario.Name);
+        Assert.Equal("normal", runtime.Scenario.Name);
+        Assert.Empty(JsonSerializer.SerializeToNode(runtime.CreateStatus())!["requests"]!.AsObject());
     }
 
     [Fact]
