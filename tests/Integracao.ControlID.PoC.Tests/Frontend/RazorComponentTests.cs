@@ -80,25 +80,23 @@ public sealed partial class RazorComponentTests(PocWebApplicationFactory factory
         var list = await RenderAsync("Session/Index", new[] { session });
         var detail = await RenderAsync("Session/Details", session);
         var confirmation = await RenderAsync("Session/Delete", session);
-        AssertProtectedForm(list, "/Session/Delete/7");
-        AssertProtectedForm(detail, "/Session/Delete/7");
-        AssertProtectedForm(confirmation, "/Session/DeleteConfirmed/7");
         foreach (var html in new[] { list, detail, confirmation })
         {
             Assert.DoesNotContain(session.SessionString, html);
             Assert.Contains(session.Username, html);
-            Assert.Contains("__RequestVerificationToken", html);
+            Assert.DoesNotContain("<form", html);
+            Assert.Contains("href=\"/Session/Status\"", html);
         }
         Assert.Contains(session.ExpiresAt?.ToString("dd/MM/yyyy HH:mm") ?? "Sem expiração", WebUtility.HtmlDecode(list));
         Assert.Contains(active ? "Sessão ativa" : "Sessão inativa", WebUtility.HtmlDecode(detail));
-        Assert.Contains("Zona de risco", confirmation);
+        Assert.Contains("Somente leitura", confirmation);
     }
 
     [Fact]
     public async Task Empty_lists_distinguish_absent_data_from_service_failure()
     {
         var sessions = await RenderAsync("Session/Index", Array.Empty<SessionLocal>());
-        Assert.Contains("Nenhuma sessão ativa encontrada.", WebUtility.HtmlDecode(sessions));
+        Assert.Contains("Nenhuma sessão registrada.", WebUtility.HtmlDecode(sessions));
         var errors = await RenderAsync("Errors/Index", new ErrorListViewModel());
         Assert.Contains("Nenhum erro registrado.", errors);
         var push = await RenderAsync("Monitor/Push", new MonitorPushListViewModel { ErrorMessage = "fixture-push" });

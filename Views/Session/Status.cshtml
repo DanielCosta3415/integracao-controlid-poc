@@ -5,12 +5,11 @@
     {
         Eyebrow = "Operação",
         Title = "Status da sessão",
-        Description = "Valide rapidamente o contexto local persistido pela PoC antes de seguir para endpoints que exigem sessão ativa no equipamento.",
+        Description = "Confira a conexão atual e valide a sessão diretamente no equipamento.",
         BadgeText = string.IsNullOrWhiteSpace(Model.SessionString) ? "Sessão ausente" : "Sessão em contexto",
         BadgeTone = string.IsNullOrWhiteSpace(Model.SessionString) ? "warning" : "success",
         Actions = new[]
         {
-            new PageHeaderActionViewModel { Label = "Ver sessões persistidas", Href = Url.Action("Index")!, ButtonClass = "btn btn-outline-secondary" },
             new PageHeaderActionViewModel { Label = "Tela de autenticação", Href = Url.Action("Login", "Auth")!, ButtonClass = "btn btn-primary" }
         }
     };
@@ -21,7 +20,7 @@
 
     @if (!string.IsNullOrWhiteSpace(Model.StatusMessage))
     {
-        <div class="alert alert-@(Model.StatusType ?? "info")">@Model.StatusMessage</div>
+        <div class="alert alert-@(Model.StatusType ?? "info")" role="status">@Model.StatusMessage</div>
     }
 
     <section class="detail-card app-stack">
@@ -29,7 +28,7 @@
             <div class="entity-overview__item"><span>Dispositivo</span><strong>@(!string.IsNullOrWhiteSpace(Model.DeviceAddress) ? Model.DeviceAddress : "Não definido")</strong></div>
             <div class="entity-overview__item"><span>Sessão</span><strong>@(!string.IsNullOrWhiteSpace(Model.SessionString) ? "Disponível" : "Vazia")</strong></div>
         </div>
-        <div class="app-note">Use esta tela para validar o contexto local antes de chamar autenticação oficial, endpoints protegidos ou limpeza manual da sessão persistida no navegador.</div>
+        <div class="app-note">A presença de uma sessão na PoC não confirma sua validade no equipamento.</div>
     </section>
 
     <section class="app-grid-two app-grid-two--main">
@@ -37,7 +36,7 @@
             <div class="app-page-section__heading">
                 <div>
                     <strong>Contexto atual</strong>
-                    <p>Resumo do endereço do equipamento em uso e do valor local da sessão, exatamente como a PoC irá reutilizar nos fluxos oficiais.</p>
+                    <p>O identificador da sessão aparece mascarado.</p>
                 </div>
             </div>
 
@@ -54,7 +53,7 @@
             <div class="app-page-section__heading">
                 <div>
                     <strong>Ações rápidas</strong>
-                    <p>Valide a sessão junto ao equipamento ou limpe apenas o contexto local armazenado pela PoC.</p>
+                    <p>Limpar a conexão remove o endereço e a sessão do equipamento da PoC. Não encerra a sessão remota nem desconecta sua conta local.</p>
                 </div>
             </div>
 
@@ -65,7 +64,7 @@
                 </form>
                 <form asp-action="Clear" method="post" class="app-inline-form">
                     @Html.AntiForgeryToken()
-                    <button type="submit" class="btn btn-outline-danger">Limpar sessão local</button>
+                    <button type="submit" class="btn btn-outline-danger" data-confirm="Limpar a conexão com o equipamento nesta sessão da PoC?">Limpar conexão</button>
                 </form>
             </div>
         </section>

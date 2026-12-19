@@ -104,12 +104,15 @@ namespace Integracao.ControlID.PoC.Controllers
         [ValidateAntiForgeryToken]
         public IActionResult Clear()
         {
-            HttpContext.Session.Remove(SessionSessionStringKey);
+            var hadSession = TryGetSession(out _, out _);
+            _officialApi.ClearDeviceSession();
             HttpContext.Session.Remove(SessionDeviceAddressKey);
             HttpContext.Session.Remove(SessionConnectionOriginKey);
 
-            TempData["StatusMessage"] = "Sessão local removida com sucesso.";
-            TempData["StatusType"] = "success";
+            TempData["StatusMessage"] = hadSession
+                ? "Conexão com o equipamento removida da PoC. Sua conta local continua conectada."
+                : "Não havia sessão ativa do equipamento. O contexto de conexão foi limpo.";
+            TempData["StatusType"] = hadSession ? "success" : "warning";
 
             return RedirectToAction(nameof(Status));
         }

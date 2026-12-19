@@ -140,6 +140,24 @@ public sealed class ResponseReaderBoundaryTests
     }
 
     [Fact]
+    public void Session_MissingCurrentAddressPreventsTokenReuseAndClearsBinding()
+    {
+        using var handler = new RecordingHttpMessageHandler();
+        var context = new DefaultHttpContext { Session = new TestSession() };
+        context.Session.SetString(AddressKey, Device);
+        var service = OfficialApiTestFactory.Create(context, handler);
+        service.SetDeviceSession(Device, "synthetic");
+        Assert.Equal("synthetic", service.GetSessionStringForDevice(Device));
+
+        context.Session.Remove(AddressKey);
+        Assert.Empty(service.GetSessionStringForDevice(Device));
+        service.InvalidateDeviceSessionOnDestinationChange(Device);
+        Assert.Null(context.Session.GetString("ControlID_SessionDeviceOrigin"));
+        Assert.Null(context.Session.GetString("ControlID_SessionString"));
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
     public void MissingHttpContext_ReportsDisconnectedAndRejectsBinding()
     {
         using var handler = new RecordingHttpMessageHandler();

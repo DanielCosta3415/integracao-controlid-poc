@@ -63,6 +63,48 @@ public sealed partial class ConnectedApplicationTests
     }
 
     [Fact]
+    public async Task DeviceSession_RequiresProtectedPostAndClearsOnlyTheLocalConnection()
+    {
+        using var factory = new PocWebApplicationFactory();
+        var runtime = new Stub();
+        using var app = WithDevice(factory, runtime);
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        const string status = "/Session/Status";
+        using var anonymous = await client.GetAsync(status, _token);
+        Assert.Equal(HttpStatusCode.Redirect, anonymous.StatusCode);
+        Assert.Equal("/Auth/LocalLogin", anonymous.Headers.Location!.AbsolutePath);
+        await ConnectAdministratorAsync(client);
+        var page = await Page(client, status);
+        Assert.DoesNotContain(runtime.Device.Session, page);
+        Assert.DoesNotContain("Ver sessões persistidas", WebUtility.HtmlDecode(page));
+        Assert.Contains("href=\"/Auth/Login\"", page);
+        foreach (var path in new[] { "/Session/Validate", "/Session/Clear" })
+        {
+            var form = PostForm(page, path);
+            Assert.Equal(2, form.Split("name=\"__RequestVerificationToken\"").Length);
+            using var rejected = await client.PostAsync(path, new FormUrlEncodedContent([]), _token);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        }
+        await Post(client, status, "/Session/Validate", new());
+        Assert.Contains("Sessão válida!", WebUtility.HtmlDecode(await Page(client, status)));
+        Assert.Contains("/session_is_valid.fcgi", _devicePosts);
+        _devicePosts.Clear();
+        await Post(client, status, "/Session/Clear", new());
+        var cleared = WebUtility.HtmlDecode(await Page(client, status));
+        Assert.Contains("Sessão ausente", cleared);
+        Assert.Contains("Não definido", cleared);
+        await Post(client, status, "/Session/Validate", new());
+        Assert.Contains("Não há uma sessão ativa para validar.", WebUtility.HtmlDecode(await Page(client, status)));
+        await Post(client, status, "/Session/Clear", new());
+        var repeated = WebUtility.HtmlDecode(await Page(client, status));
+        Assert.Contains("Não havia sessão ativa do equipamento.", repeated);
+        Assert.Contains("alert-warning", repeated);
+        Assert.DoesNotContain("/logout.fcgi", _devicePosts);
+        Assert.DoesNotContain("/session_is_valid.fcgi", _devicePosts);
+        Assert.Contains("Healthy", await Page(client, "/health/details"));
+    }
+
+    [Fact]
     public async Task Administrator_ConnectsToSyntheticDevice_AndNavigatesProtectedModules()
     {
         using var factory = new PocWebApplicationFactory();
@@ -278,11 +320,18 @@ public sealed partial class ConnectedApplicationTests
         }
     }
 
+    private static string FormAction(string form)
+    {
+        var action = Regex.Match(form, """^<form\b[^>]*\saction="([^"]+)"(?=\s|>)""",
+            RegexOptions.None, TimeSpan.FromSeconds(2));
+        return WebUtility.HtmlDecode(action.Groups[1].Value);
+    }
+
     private static string PostForm(string html, string path)
     {
         var forms = Regex.Matches(html, @"<form\b[^>]*>.*?</form>", RegexOptions.Singleline,
             TimeSpan.FromSeconds(2));
-        var target = Assert.Single(forms, form => form.Value.Contains($" action=\"{path}\"", StringComparison.Ordinal));
+        var target = Assert.Single(forms, form => FormAction(form.Value).Split('?', 2)[0] == path);
         Assert.Contains("method=\"post\"", target.Value, StringComparison.OrdinalIgnoreCase);
         return target.Value;
     }
@@ -296,8 +345,10 @@ public sealed partial class ConnectedApplicationTests
 
     private async Task Post(HttpClient client, string form, string path, Dictionary<string, string> fields)
     {
-        fields["__RequestVerificationToken"] = AntiforgeryToken(await Page(client, form));
-        using var response = await client.PostAsync(path, new FormUrlEncodedContent(fields), _token);
+        var html = await Page(client, form);
+        var target = PostForm(html, path);
+        fields["__RequestVerificationToken"] = AntiforgeryToken(target);
+        using var response = await client.PostAsync(FormAction(target), new FormUrlEncodedContent(fields), _token);
         Assert.True(response.StatusCode == HttpStatusCode.Redirect, $"{path}: {response.StatusCode}");
     }
 

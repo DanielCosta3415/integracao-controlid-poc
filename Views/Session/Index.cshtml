@@ -1,13 +1,13 @@
 ﻿@model IEnumerable<Integracao.ControlID.PoC.Models.Database.SessionLocal>
 @{
-    ViewData["Title"] = "Sessões ativas";
-    ViewData["Subtitle"] = "Sessões persistidas localmente para acompanhar ciclo de vida, expiração e limpeza.";
+    ViewData["Title"] = "Sessões registradas";
+    ViewData["Subtitle"] = "Consulta de sessões armazenadas localmente, sem alteração dos registros.";
     var sessions = Model?.ToList() ?? new List<Integracao.ControlID.PoC.Models.Database.SessionLocal>();
     var header = new AppPageHeaderViewModel
     {
         Eyebrow = "Operação",
-        Title = "Sessões ativas",
-        Description = "Gerencie as sessões registradas pela PoC e acompanhe o contexto do equipamento associado a cada conexão.",
+        Title = "Sessões registradas",
+        Description = "Consulte os registros locais de conexão com os equipamentos.",
         BadgeText = $"{sessions.Count} sessões",
         BadgeTone = "neutral"
     };
@@ -20,7 +20,8 @@
         <div class="app-page-section__heading">
             <div>
                 <strong>Conexões persistidas</strong>
-                <p>Use esta visão para revisar expiração, status e contexto operacional antes de encerrar uma sessão.</p>
+                <p>O estado registrado não confirma a validade da sessão no equipamento.</p>
+                <a asp-action="Status">Consultar conexão atual</a>
             </div>
         </div>
 
@@ -35,7 +36,6 @@
                     <th>Criada em</th>
                     <th>Expira em</th>
                     <th>Status</th>
-                    <th>Ações</th>
                 </tr>
             </thead>
             <tbody>
@@ -59,19 +59,14 @@
                             <td>
                                 <span class="app-chip @(session.IsActive ? "app-chip--success" : "app-chip--warning")">@(session.IsActive ? "Ativa" : "Inativa")</span>
                             </td>
-                            <td>
-                                <form action="@Url.Action("Delete", new { id = session.Id })" asp-antiforgery="true" method="post" class="app-inline-form">
-                                    <button type="submit" class="btn btn-sm btn-danger" data-confirm="Deseja encerrar esta sessão?">Encerrar</button>
-                                </form>
-                            </td>
                         </tr>
                     }
                 }
                 else
                 {
                     <tr>
-                        <td colspan="9">
-                            <div class="app-empty app-empty--center">Nenhuma sessão ativa encontrada.</div>
+                        <td colspan="8">
+                            <div class="app-empty app-empty--center">Nenhuma sessão registrada.</div>
                         </td>
                     </tr>
                 }

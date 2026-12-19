@@ -54,13 +54,18 @@ public class SessionControllerTests
         var handler = new RecordingHttpMessageHandler();
         var controller = CreateController(handler);
         controller.HttpContext.Session.SetString(SessionDeviceAddressKey, "http://device.local");
-        controller.HttpContext.Session.SetString(SessionSessionStringKey, "official-session");
+        controller.HttpContext.Session.SetString("ControlID_ConnectionOrigin", "stub");
+        OfficialApiTestFactory.Create(controller.HttpContext, handler)
+            .SetDeviceSession("http://device.local", "official-session");
+        Assert.True(controller.HttpContext.Session.TryGetValue("ControlID_SessionDeviceOrigin", out _));
 
         var result = controller.Clear();
 
         Assert.IsType<RedirectToActionResult>(result);
         Assert.False(controller.HttpContext.Session.TryGetValue(SessionDeviceAddressKey, out _));
         Assert.False(controller.HttpContext.Session.TryGetValue(SessionSessionStringKey, out _));
+        Assert.False(controller.HttpContext.Session.TryGetValue("ControlID_SessionDeviceOrigin", out _));
+        Assert.False(controller.HttpContext.Session.TryGetValue("ControlID_ConnectionOrigin", out _));
         Assert.Empty(handler.Requests);
     }
 

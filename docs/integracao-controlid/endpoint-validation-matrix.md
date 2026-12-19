@@ -48,6 +48,15 @@ nem comprova o formato da imagem recebida.
 
 ## Lacunas físicas atuais
 
+Antes da bancada, execute o [ensaio sintético](../primeiros-passos/validation-without-device.md).
+Em rede autorizada e isolada, repita o percurso de leitura por combinação de
+modelo, firmware e licença, com conta de teste e sem alterar a configuração.
+Compare a sequência relatada com os eventos do equipamento, quando disponíveis.
+Verifique separadamente expiração e encerramento remoto: limpar a conexão na
+interface da PoC não encerra a sessão no equipamento. Se o logout falhar,
+registre o encerramento como não confirmado e solicite ao responsável pela
+bancada que verifique e encerre a sessão antes de repetir o ensaio.
+
 Nenhuma família possui declaração universal de homologação física. O limite está
 registrado em [docs/integracao-controlid/device-compatibility-matrix.md](device-compatibility-matrix.md) e
 [docs/operacao/residual-risk-closure.md](../operacao/residual-risk-closure.md). A PoC está pronta para levar a execução até o

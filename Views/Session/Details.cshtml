@@ -6,12 +6,12 @@
     {
         Eyebrow = "Operação",
         Title = "Detalhes da sessão",
-        Description = "Veja o equipamento, o usuário associado, expiração e status antes de decidir encerrar a sessão.",
+        Description = "Consulte o equipamento, o usuário, a expiração e o estado registrado.",
         BadgeText = Model.IsActive ? "Sessão ativa" : "Sessão inativa",
         BadgeTone = Model.IsActive ? "success" : "warning",
         Actions = new[]
         {
-            new PageHeaderActionViewModel { Label = "Voltar às sessões", Href = Url.Action("Index")!, ButtonClass = "btn btn-outline-secondary" }
+            new PageHeaderActionViewModel { Label = "Consultar conexão atual", Href = Url.Action("Status")!, ButtonClass = "btn btn-outline-secondary" }
         }
     };
 }
@@ -31,9 +31,5 @@
             <div class="app-detail-list__row"><dt>Status</dt><dd><span class="app-chip @(Model.IsActive ? "app-chip--success" : "app-chip--warning")">@(Model.IsActive ? "Ativa" : "Inativa")</span></dd></div>
         </dl>
 
-        <form action="@Url.Action("Delete", new { id = Model.Id })" asp-antiforgery="true" method="post" class="app-action-row">
-            <button type="submit" class="btn btn-danger" data-confirm="Deseja realmente encerrar esta sessão?">Encerrar sessão</button>
-            <a asp-action="Index" class="btn btn-outline-secondary">Voltar</a>
-        </form>
     </section>
 </div>

@@ -73,6 +73,7 @@ Critérios:
 - AC-F01-04: Dado que existe sessão ativa, quando o usuário valida a sessão, então a PoC deve chamar `session-is-valid` e informar se a sessão está válida ou expirada.
 - AC-F01-05: Dado que não há sessão ativa, quando o usuário valida ou limpa sessão, então a PoC deve responder com aviso seguro e não chamar endpoint autenticado indevidamente.
 - AC-F01-06: Dado que o logout é acionado por navegação GET fora da própria origem, quando a requisição chega, então a PoC deve bloquear o logout e pedir confirmação pela interface.
+- AC-F01-07: Dada uma conexão com o equipamento, quando o usuário confirma a limpeza por POST com token antifalsificação válido, então a PoC remove o contexto do equipamento sem chamar o logout remoto nem encerrar a conta local. Uma segunda limpeza deve emitir um aviso. Sem o token antifalsificação, a operação deve retornar HTTP 400 e preservar a conexão.
 
 ### F02 - Catálogo e invocação da API oficial
 
@@ -210,7 +211,7 @@ Critérios:
 - Prioridade: Crítica.
 - Fluxo associado: F01.
 - Regra de negócio associada: endpoints autenticados dependem de dispositivo e sessão ativos.
-- Critérios de aceite: AC-F01-01 a AC-F01-06.
+- Critérios de aceite: AC-F01-01 a AC-F01-07.
 - Dados válidos: endereço de dispositivo em sessão, credenciais informadas, resposta com `session`.
 - Dados inválidos: ausência de dispositivo, resposta sem `session`, sessão expirada.
 - Estados esperados: sem dispositivo, autenticado, sessão válida, sessão expirada, sessão limpa.
@@ -353,7 +354,7 @@ Critérios:
 
 | Requisito | Fluxo | Código | Teste existente | Critérios | Risco | Mitigação |
 | --- | --- | --- | --- | --- | --- | --- |
-| REQ-001 | F01 | `AuthController`, `SessionController` | `tests/Integracao.ControlID.PoC.Tests/Controllers/AuthControllerTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Controllers/SessionControllerTests.cs` | AC-F01-01 a AC-F01-06 | Sessão inválida liberar ação autenticada | Manter testes dos controladores e smoke com stub; homologar expiração no equipamento real |
+| REQ-001 | F01 | `AuthController`, `SessionController` | `tests/Integracao.ControlID.PoC.Tests/Controllers/AuthControllerTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Controllers/SessionControllerTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Frontend/ConnectedApplicationTests.cs` | AC-F01-01 a AC-F01-07 | Sessão inválida liberar ação autenticada | Manter testes dos controladores e smoke com stub; homologar expiração no equipamento real |
 | REQ-002 | F02 | `OfficialApiController`, `LogoController`, `Services/ControlIDApi/*` | `tests/Integracao.ControlID.PoC.Tests/Services/ControlIDApi/OfficialApiContractDocumentationServiceTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Services/ControlIDApi/OfficialApiInvokerServiceTests.cs`; `tests/Integracao.ControlID.PoC.Tests/GuardianApi/LogoFlowTests.cs` | AC-F02-01 a AC-F02-06 | Chamar endpoint errado ou expor resposta insegura | Ampliar contrato por endpoint crítico e cobrir a orquestração do controlador |
 | REQ-003 | F03 | `OfficialObjectsController`, `HighImpactOperationGuard` e controladores de cadastro | `tests/Integracao.ControlID.PoC.Tests/Controllers/OfficialObjectsControllerTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Helpers/HighImpactOperationGuardTests.cs`; `tests/Integracao.ControlID.PoC.Tests/GuardianApi/RecordIdentityTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Frontend/RazorComponentTests.Records.cs`; `tests/Integracao.ControlID.PoC.Tests/GuardianApi/OfficialObjectCoverageTests.cs` | AC-F03-01 a AC-F03-07 | Exibir ou excluir o registro errado | Validar a identidade, o JSON e a confirmação de exclusão |
 | REQ-004 | F04 | `SystemController`, `OfficialEventsController`, `PushCenterController` | `tests/Integracao.ControlID.PoC.Tests/Controllers/SystemControllerTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Controllers/OfficialEventsControllerTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Controllers/PushCenterControllerTests.cs` | AC-F04-01 a AC-F04-04 | Reinicialização, restauração ou rede alterada por erro humano | Exigir frase de confirmação e manter testes por ação |

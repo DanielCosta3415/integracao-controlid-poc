@@ -99,7 +99,7 @@ namespace Integracao.ControlID.PoC.Services.Navigation
                     Modules =
                     [
                         Module("operations", "Autenticação", "AU", "Fluxos oficiais de login e logout do equipamento para liberar chamadas autenticadas.", "Auth", "Login", "autenticacao login logout", "console", "primary", "Essencial", 1),
-                        Module("operations", "Sessão", "SE", "Validação do contexto atual da sessão e visibilidade do token oficial em uso.", "Session", "Status", "sessao token status", "console", "primary", "Essencial", 2),
+                        Module("operations", "Sessão", "SE", "Consulta e validação da conexão com o equipamento sem exibir o token.", "Session", "Status", "sessao token status", "console", "primary", "Essencial", 2),
                         Module("operations", "Modos de operação", "MO", "Centraliza Standalone, Pro e Enterprise com aplicação de perfil, licenças e callbacks oficiais.", "OperationModes", "Index", "standalone pro enterprise online modos licenca", "console", "primary", "Essencial", 3),
                         Module("operations", "Sistema", "SI", "Informações do equipamento, manutenção administrativa e ações críticas do dispositivo.", "System", "Info", "sistema firmware rede tempo manutencao", "console", "primary", "Essencial", 4),
                         Module("operations", "Hardware", "HW", "GPIO, portas, biometria local e estado físico do equipamento.", "Hardware", "Status", "hardware gpio relay biometria portas", "console", "primary", "Operação", 5),

@@ -126,20 +126,46 @@ try {
     if ($StrictContract) {
         $probe = Join-Path $PSScriptRoot "contract-controlid-device.ps1"
         $syntheticPassword = [Guid]::NewGuid().ToString("N")
-        foreach ($probeCase in @("normal", "session-expired")) {
-            if ($probeCase -eq "session-expired") {
-                Invoke-Fixture "/__stub/scenario" -Body @{ name = $probeCase; endpoint = "/session_is_valid.fcgi" } | Out-Null
+        $probeRun = [Guid]::NewGuid().ToString("N")
+        $probeCases = [ordered]@{
+            "normal" = ""
+            "unauthorized" = "login.fcgi"
+            "session-expired" = "session_is_valid.fcgi"
+            "unexpected-json" = "session_is_valid.fcgi"
+            "invalid-json" = "system_information.fcgi"
+            "network-drop" = "system_information.fcgi"
+            "timeout" = "system_information.fcgi"
+            "slow" = "system_information.fcgi"
+            "server-error" = "logout.fcgi"
+        }
+        foreach ($probeCase in $probeCases.Keys) {
+            $failedStep = $probeCases[$probeCase]
+            Invoke-Fixture "/__stub/reset" -Body @{} | Out-Null
+            if ($failedStep) {
+                $delay = if ($probeCase -eq "slow") { 5000 } else { 10 }
+                Invoke-Fixture "/__stub/scenario" -Body @{ name = $probeCase; endpoint = "/$failedStep"; delayMs = $delay } | Out-Null
             }
-            $probeReport = "artifacts/reports/synthetic-device-$probeCase.md"
-            & powershell -NoProfile -ExecutionPolicy Bypass -File $probe -DeviceUrl $StubUrl -Username "fixture" -Password $syntheticPassword -ReportPath $probeReport
-            $expectedExit = if ($probeCase -eq "normal") { 0 } else { 1 }
+            $probeReport = "artifacts/reports/$probeRun/synthetic-device-$probeCase.md"
+            $deadline = if ($probeCase -eq "slow") { 2 } else { 10 }
+            & powershell -NoProfile -ExecutionPolicy Bypass -File $probe -DeviceUrl $StubUrl -Username "fixture" -Password $syntheticPassword -ReportPath $probeReport -TimeoutSec $deadline
+            $expectedExit = if ($failedStep) { 1 } else { 0 }
             if ($LASTEXITCODE -ne $expectedExit) { throw "Unexpected probe status: $probeCase" }
-            if ($expectedExit -eq 1 -and -not (Select-String -LiteralPath $probeReport -SimpleMatch "[FAIL] session_is_valid.fcgi" -Quiet)) {
-                throw "The expired session was not rejected by the validity check."
+            $expected = foreach ($step in @("login.fcgi", "session_is_valid.fcgi", "system_information.fcgi", "logout.fcgi")) {
+                if ($step -eq $failedStep) {
+                    "[FAIL] $step"
+                    if ($step -eq "login.fcgi") { break }
+                    if ($step -eq "session_is_valid.fcgi") { "[PASS] logout.fcgi"; break }
+                } else {
+                    "[PASS] $step"
+                }
             }
+            $actual = Get-Content -LiteralPath $probeReport | Where-Object { $_ -like '- *' } |
+                ForEach-Object { $_.Substring(2).Split(':')[0] }
+            if (($actual -join '|') -cne ($expected -join '|')) { throw "Unexpected probe steps: $probeCase" }
+            $checks.Add("Sonda sintetica $probeCase - $($actual -join ', ')")
         }
         Invoke-Fixture "/__stub/reset" -Body @{} | Out-Null
-        $checks.Add("Consumidor de bancada: sessao valida aceita e expirada recusada em loopback.")
+        $checks.Add("Consumidor de bancada: sequencia e encerramento verificados em loopback.")
         Invoke-Fixture "/not-in-fixture.fcgi" -Method PUT -Expected 404 -ErrorCode "unknown_route" | Out-Null
         Invoke-Fixture "/system_information.fcgi" -Method GET -Expected 405 -ErrorCode "invalid_method" | Out-Null
         Invoke-Fixture "/system_information.fcgi" -Body @{} -Expected 400 -ErrorCode "unexpected_body" | Out-Null
@@ -263,6 +289,6 @@ finally {
     Pop-Location
 }
 
-# A sonda de sessao expirada retorna 1 por contrato. A CI le LASTEXITCODE;
+# Os cenarios negativos retornam 1 por contrato. A CI le LASTEXITCODE;
 # sinalize sucesso apenas depois de todas as assercoes e da limpeza.
 exit 0

@@ -107,6 +107,6 @@ public sealed partial class RazorComponentTests
     public async Task SessionList_MissingModelRendersEmptyState()
     {
         var html = await RenderAsync("Session/Index", null!);
-        Assert.Contains("Nenhuma sessão ativa encontrada.", WebUtility.HtmlDecode(html));
+        Assert.Contains("Nenhuma sessão registrada.", WebUtility.HtmlDecode(html));
     }
 }
