@@ -182,6 +182,42 @@ public sealed partial class ConnectedApplicationTests
         Assert.DoesNotContain("com sucesso", refreshed);
     }
 
+    [Theory]
+    [InlineData("empty-success")]
+    [InlineData("invalid-json")]
+    [InlineData("truncated-json")]
+    [InlineData("unexpected-json")]
+    [InlineData("wrong-content-type")]
+    [InlineData("forbidden")]
+    public async Task Biometric_read_failure_is_inconclusive_until_valid_reload(string scenario)
+    {
+        const string path = "/BiometricTemplates";
+        using var factory = new PocWebApplicationFactory();
+        var runtime = new Stub();
+        var log = new RecordingLog<OfficialControlIdApiService>(LogLevel.Warning);
+        using var device = WithDevice(factory, runtime);
+        using var app = device.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddSingleton<ILogger<OfficialControlIdApiService>>(log)));
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        runtime.ConfigureScenario(scenario, endpoint: "/load_objects.fcgi");
+        var failed = WebUtility.HtmlDecode(await Page(client, path));
+        Assert.Contains("Consulta indisponível", failed);
+        Assert.Contains("Erro ao consultar templates biométricos", failed);
+        Assert.DoesNotContain("0 templates", failed);
+        Assert.DoesNotContain("Nenhum template", failed);
+        Assert.DoesNotContain("/BiometricTemplates/Delete/", failed);
+        Assert.Empty(log.Exceptions);
+        if (scenario is "invalid-json" or "truncated-json")
+            Assert.Contains(log.Messages, message => message.Contains("non-JSON"));
+
+        runtime.ConfigureScenario("normal");
+        var recovered = WebUtility.HtmlDecode(await Page(client, path));
+        Assert.Contains("/BiometricTemplates/Details/1", recovered);
+        Assert.DoesNotContain("Consulta indisponível", recovered);
+        Assert.DoesNotContain("/destroy_objects.fcgi", _devicePosts);
+    }
+
     [Fact]
     public async Task Biometric_edit_is_not_cached_and_validation_does_not_return_submitted_content()
     {

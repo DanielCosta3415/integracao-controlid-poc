@@ -50,6 +50,13 @@ nem comprova o formato da imagem recebida.
 
 Antes da bancada, execute o [ensaio sintético](../primeiros-passos/validation-without-device.md).
 
+Na leitura biométrica, compare uma página válida sem registros com uma
+consulta indisponível. Quando houver mais de 100 registros de teste, confira
+a transição para a página seguinte. A validação de identidade inclui o
+registro extra de cada resposta, mas não garante unicidade entre consultas
+independentes. Registre somente a contagem, o resultado e a versão do
+firmware, sem guardar o conteúdo dos templates.
+
 Na catraca, registre separadamente a aceitação do comando, o efeito
 observado pelo responsável e o evento correspondente. Não deduza movimento
 de uma resposta HTTP. Uma confirmação perdida exige interromper o ensaio,

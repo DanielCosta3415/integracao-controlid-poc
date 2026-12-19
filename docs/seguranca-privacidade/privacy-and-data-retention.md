@@ -151,6 +151,10 @@ Procedimento mínimo recomendado para incidente:
 
 ## Critérios de aceite de privacidade
 
+- A resposta da integração pode conter o template. A PoC não copia seu
+  conteúdo para o modelo da lista nem para a confirmação de exclusão.
+  Falhas de análise do JSON devem registrar o endpoint e o status sem
+  anexar a exceção de leitura ou o corpo recebido.
 - A tela de detalhes de biometria informa se o template está presente, sem
   incluir seu conteúdo no HTML. Esse controle não se estende ao formulário
   de edição, que manipula o valor do template no carregamento inicial

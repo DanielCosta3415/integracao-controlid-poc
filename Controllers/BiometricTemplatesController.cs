@@ -1,9 +1,7 @@
 using System.Text.Json;
-using Integracao.ControlID.PoC.Models.ControlIDApi;
 using Integracao.ControlID.PoC.Services.ControlIDApi;
 using Integracao.ControlID.PoC.Services.Security;
 using Integracao.ControlID.PoC.ViewModels.BiometricTemplates;
-using Integracao.ControlID.PoC.Helpers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -39,9 +37,6 @@ namespace Integracao.ControlID.PoC.Controllers
                     .OrderBy(template => template.UserId)
                     .ThenBy(template => template.Id)
                     .ToList();
-
-                if (model.Templates.Count == 0)
-                    model.ErrorMessage = "Nenhum template biométrico encontrado.";
             }
             catch (Exception ex)
             {
@@ -62,7 +57,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
             try
             {
-                var template = (await LoadTemplatesAsync(id.Value)).FirstOrDefault();
+                var template = (await LoadTemplatesAsync(id.Value, includeContent: true)).FirstOrDefault();
                 if (template != null)
                     return View(ToTemplateViewModel(template));
             }
@@ -129,7 +124,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
             try
             {
-                var template = (await LoadTemplatesAsync(id.Value)).FirstOrDefault();
+                var template = (await LoadTemplatesAsync(id.Value, includeContent: true)).FirstOrDefault();
                 if (template != null)
                     return View(ToEditViewModel(template));
             }
@@ -255,23 +250,44 @@ namespace Integracao.ControlID.PoC.Controllers
             return View(model);
         }
 
-        private async Task<List<BiometricTemplateRecord>> LoadTemplatesAsync(long? id = null)
+        private async Task<List<BiometricTemplateRecord>> LoadTemplatesAsync(long? id = null, bool includeContent = false)
         {
             object payload = id.HasValue
                 ? new { @object = "templates", where = new { templates = new { id = id.Value } } }
                 : new { @object = "templates" };
 
-            var (result, document) = await _officialApi.InvokeJsonAsync("load-objects", payload);
-            if (!result.Success)
-                throw new InvalidOperationException(BuildErrorMessage("Erro ao consultar templates biométricos", result));
+            var (result, document) = await _officialApi.LoadValidatedObjectsAsync(payload, ValidateTemplates);
+            if (result.StatusCode != StatusCodes.Status200OK || document == null)
+                throw new InvalidOperationException("Consulta biométrica não confirmada.");
 
-            if (document == null)
-                return [];
+            var records = new List<BiometricTemplateRecord>();
+            foreach (var row in document.RootElement.GetProperty("templates").EnumerateArray())
+            {
+                var key = GetInt64(row, "id");
+                if (!id.HasValue || id.Value == key)
+                    records.Add(MapTemplate(row, key, includeContent));
+            }
+            return records;
+        }
 
-            return ExtractArray(document.RootElement, "templates")
-                .Select(MapTemplate)
-                .Where(record => !id.HasValue || record.Id == id.Value)
-                .ToList();
+        private static string ValidateTemplates(JsonElement root)
+        {
+            if (root.ValueKind != JsonValueKind.Object ||
+                root.TryGetProperty("error", out _) ||
+                root.EnumerateObject().Count(field => field.NameEquals("templates")) != 1 ||
+                root.GetProperty("templates").ValueKind != JsonValueKind.Array)
+                throw new JsonException("Coleção de templates inválida.");
+
+            // Não publique uma página parcial nem escolha arbitrariamente um ID duplicado.
+            var seen = new HashSet<long>();
+            foreach (var row in root.GetProperty("templates").EnumerateArray())
+            {
+                if (row.ValueKind != JsonValueKind.Object ||
+                    row.EnumerateObject().Count(field => field.NameEquals("id")) != 1 ||
+                    GetNullableInt64(row, "id") is not long key || !seen.Add(key))
+                    throw new JsonException("Identidade de template inválida.");
+            }
+            return "templates";
         }
 
         private static Dictionary<string, object?> BuildTemplateValues(BiometricTemplateEditViewModel model)
@@ -288,13 +304,13 @@ namespace Integracao.ControlID.PoC.Controllers
             };
         }
 
-        private static BiometricTemplateRecord MapTemplate(JsonElement element)
+        private static BiometricTemplateRecord MapTemplate(JsonElement element, long id, bool includeContent)
         {
             return new BiometricTemplateRecord
             {
-                Id = GetInt64(element, "id"),
+                Id = id,
                 UserId = GetInt64(element, "user_id", "userId"),
-                Template = GetString(element, "template") ?? string.Empty,
+                Template = includeContent ? GetString(element, "template") ?? string.Empty : string.Empty,
                 Type = GetInt32(element, "type"),
                 FingerPosition = GetInt32(element, "finger_position", "fingerPosition"),
                 FingerType = GetInt32(element, "finger_type", "fingerType"),
@@ -333,19 +349,6 @@ namespace Integracao.ControlID.PoC.Controllers
                 BeginTime = FromUnixTime(template.BeginTime),
                 EndTime = FromUnixTime(template.EndTime)
             };
-        }
-
-        private static IEnumerable<JsonElement> ExtractArray(JsonElement root, string propertyName)
-        {
-            if (root.TryGetProperty(propertyName, out var array) && array.ValueKind == JsonValueKind.Array)
-                return array.EnumerateArray();
-
-            return [];
-        }
-
-        private static string BuildErrorMessage(string prefix, OfficialApiInvocationResult result)
-        {
-            return SecurityTextHelper.BuildApiFailureMessage(result, prefix);
         }
 
         private static string? GetString(JsonElement element, params string[] propertyNames)

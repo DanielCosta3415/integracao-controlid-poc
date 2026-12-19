@@ -28,15 +28,20 @@ public static class OfficialObjectPaging
     public static OfficialApiJsonPayload ApplyResponse(
         OfficialApiJsonPayload payload,
         int page,
-        HttpContext httpContext)
+        HttpContext httpContext) => ApplyResponse(payload, page, httpContext, null);
+
+    internal static OfficialApiJsonPayload ApplyResponse(
+        OfficialApiJsonPayload payload, int page, HttpContext httpContext, string? validatedCollection)
     {
         var root = JsonSerializer.SerializeToNode(payload.RootElement) as JsonObject;
-        var firstArray = root?.FirstOrDefault(static property => property.Value is JsonArray).Value as JsonArray;
+        var rows = validatedCollection == null
+            ? root?.FirstOrDefault(static property => property.Value is JsonArray).Value as JsonArray
+            : root![validatedCollection]!.AsArray();
         var currentPage = NormalizePage(page);
-        var hasNextPage = currentPage < MaxPage && firstArray?.Count > PageSize;
+        var hasNextPage = currentPage < MaxPage && rows?.Count > PageSize;
 
-        while (firstArray?.Count > PageSize)
-            firstArray.RemoveAt(firstArray.Count - 1);
+        while (rows?.Count > PageSize)
+            rows.RemoveAt(rows.Count - 1);
 
         httpContext.Items[CurrentPageItemKey] = currentPage;
         httpContext.Items[HasNextPageItemKey] = hasNextPage;

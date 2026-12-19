@@ -489,6 +489,12 @@ dispara o segundo clique ao observar o primeiro aviso. A área de transferência
 
 ## Falhas sem confirmação de resultado
 
+- Em Templates biométricos, somente uma consulta concluída com uma coleção
+  válida e vazia deve apresentar o estado vazio da página. Se a resposta for
+  inconclusiva, exibir “Consulta indisponível”, sem contagem, registros parciais
+  nem ações por registro. Uma nova consulta válida deve restaurar a lista.
+  Testes: `Biometric_read_failure_is_inconclusive_until_valid_reload` e
+  `Lookahead_is_validated_before_trimming`.
 - Em Templates biométricos, testar também as seis combinações de criação,
   edição e exclusão com e sem confirmação. Conferir o registro por metadados
   e preservar outro registro de controle. Não devolver o template em erro.

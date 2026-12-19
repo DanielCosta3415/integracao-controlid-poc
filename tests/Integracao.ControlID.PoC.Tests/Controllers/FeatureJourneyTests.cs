@@ -95,7 +95,17 @@ public class FeatureJourneyTests
     [Theory]
     [InlineData("")]
     [InlineData("""{"templates":{}}""")]
-    public async Task Index_WithoutTemplateArray_ReturnsEmptyList(string response)
+    [InlineData("""{"templates":null}""")]
+    [InlineData("""{"error":"private-marker","templates":[]}""")]
+    [InlineData("""{"templates":[{"id":1},null]}""")]
+    [InlineData("""{"templates":[{"id":1},{"id":"1"}]}""")]
+    [InlineData("""{"templates":[{"id":true}]}""")]
+    [InlineData("""{"templates":[{"id":1},{"template":"private-marker"}]}""")]
+    [InlineData("""{"templates":[{"id":1,"id":2}]}""")]
+    [InlineData("""{"templates":[],"templates":[]}""")]
+    [InlineData("[]")]
+    [InlineData("{")]
+    public async Task Index_InvalidTemplateCollection_NeverConfirmsAbsence(string response)
     {
         var scenario = new DeviceScenario();
         scenario.Handler.EnqueueJson(response);
@@ -103,7 +113,9 @@ public class FeatureJourneyTests
         var model = DeviceScenario.Model<BiometricTemplateListViewModel>(await Templates(scenario).Index());
 
         Assert.Empty(model.Templates);
-        Assert.StartsWith("Nenhum template", model.ErrorMessage);
+        Assert.StartsWith("Erro ao consultar", model.ErrorMessage);
+        Assert.DoesNotContain("private-marker", model.ErrorMessage);
+        Assert.Single(scenario.Handler.Requests);
     }
 
     [Fact]

@@ -20,12 +20,51 @@ public class BiometricTemplatesControllerTests
     private const string Rejection = """{"error":"fixture-private-detail"}""";
     private readonly RecordingHttpMessageHandler _handler = new();
 
+    [Theory]
+    [InlineData(HttpStatusCode.Accepted, "application/json")]
+    [InlineData(HttpStatusCode.OK, "application/octet-stream")]
+    public async Task Valid_array_requires_completed_nonbinary_response(HttpStatusCode status, string mime)
+    {
+        _handler.EnqueueResponse(new HttpResponseMessage(status)
+        {
+            Content = new StringContent(SingleTemplate, System.Text.Encoding.UTF8, mime)
+        });
+        var model = ViewModel<BiometricTemplateListViewModel>(await CreateController().Index());
+        Assert.Empty(model.Templates);
+        Assert.StartsWith("Erro ao consultar", model.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Lookahead_is_validated_before_trimming(bool duplicate, bool metadataFirst)
+    {
+        var controller = CreateController();
+        controller.Request.Method = "GET";
+        var ids = Enumerable.Range(1, 100).Append(duplicate ? 1 : 101);
+        var templates = ids.Select(id => new { id });
+        var metadata = Array.Empty<string>();
+        _handler.EnqueueJson(metadataFirst
+            ? JsonSerializer.Serialize(new { metadata, templates })
+            : JsonSerializer.Serialize(new { templates, metadata }));
+        var model = ViewModel<BiometricTemplateListViewModel>(await controller.Index());
+        Assert.Equal(duplicate ? 0 : 100, model.Templates.Count);
+        Assert.Equal(duplicate, model.ErrorMessage.StartsWith("Erro ao consultar", StringComparison.Ordinal));
+        var next = controller.HttpContext.Items[Integracao.ControlID.PoC.Services.ControlIDApi.OfficialObjectPaging.HasNextPageItemKey];
+        if (duplicate)
+            Assert.Null(next);
+        else
+            Assert.True(Assert.IsType<bool>(next));
+    }
+
     [Fact]
     public async Task Index_OrdersByUserThenIdAndMapsAlternateFieldNames()
     {
         _handler.EnqueueJson("""
             {"templates":[
-                {"id":1,"user_id":9},
+                {"id":1,"user_id":9,"template":"private-marker"},
                 {"id":43,"user_id":7},
                 {"id":"42","userId":"7","fingerPosition":"3","fingerType":"1","endTime":"7200"}
             ]}
@@ -35,6 +74,7 @@ public class BiometricTemplatesControllerTests
 
         Assert.Empty(model.ErrorMessage);
         Assert.Equal(new long[] { 42, 43, 1 }, model.Templates.Select(item => item.Id));
+        Assert.All(model.Templates, item => Assert.True(string.IsNullOrEmpty(item.Template)));
         var first = model.Templates[0];
         Assert.Equal(7, first.UserId);
         Assert.Equal(3, first.FingerPosition);
@@ -54,7 +94,7 @@ public class BiometricTemplatesControllerTests
         var failed = ViewModel<BiometricTemplateListViewModel>(await controller.Index());
 
         Assert.Empty(empty.Templates);
-        Assert.StartsWith("Nenhum template", empty.ErrorMessage);
+        Assert.Empty(empty.ErrorMessage);
         Assert.Empty(failed.Templates);
         Assert.StartsWith("Erro ao consultar", failed.ErrorMessage);
         Assert.DoesNotContain("fixture-private-detail", failed.ErrorMessage);
@@ -104,6 +144,8 @@ public class BiometricTemplatesControllerTests
 
     [Theory]
     [InlineData(HttpStatusCode.OK, """{"templates":[]}""")]
+    [InlineData(HttpStatusCode.OK, """{"templates":[{"id":42},{"id":"42"}]}""")]
+    [InlineData(HttpStatusCode.OK, """{"templates":[{"id":42},false]}""")]
     [InlineData(HttpStatusCode.OK, """{"templates":[{"id":43,"user_id":7}]}""")]
     [InlineData(HttpStatusCode.Forbidden, Rejection)]
     public async Task MissingOrRejectedTemplate_ReturnsNotFoundWithoutMutation(HttpStatusCode status, string response)

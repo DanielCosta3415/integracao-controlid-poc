@@ -109,6 +109,11 @@ antigo poderá reaparecer. Confira o estado atual antes de agir.
 
 ### Catraca, logotipo ou biometria sem confirmação
 
+Em Templates biométricos, “Consulta indisponível” não significa que não há
+registros. Confira a sessão e a comunicação e repita apenas a leitura.
+Uma página vazia também não comprova a exclusão de um registro específico:
+confira o ID no equipamento correto antes de decidir sobre uma nova escrita.
+
 Se o comando não foi enviado, revise a ação e os campos correspondentes.
 Se o resultado for incerto, não repita a ação. Peça ao responsável pela
 bancada que confirme a movimentação e confira os eventos. Para logotipos,

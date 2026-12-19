@@ -64,6 +64,14 @@ não a quantidade de caracteres do texto. O aviso não reproduz o corpo.
 
 ## Respostas HTTP locais
 
+Na leitura de templates, a PoC exige uma resposta do equipamento com HTTP
+200, JSON não binário, sem a propriedade `error` na raiz e com uma única
+coleção `templates`. Cada item deve ter um único `id` inteiro, inclusive
+quando representado como texto. IDs repetidos invalidam a resposta, mesmo
+no item extra da paginação. Trata-se de um critério da PoC, não de uma
+garantia do fabricante. A tela MVC pode retornar HTTP 200 com aviso quando
+a leitura do equipamento falhar.
+
 Na catraca, o redirecionamento pode ocorrer inclusive após uma entrada
 inválida, sem envio. Em caso de confirmação incerta, consulte o
 [procedimento para catraca, logotipo e biometria](../operacao/troubleshooting-controlid.md#catraca-logotipo-ou-biometria-sem-confirmação).

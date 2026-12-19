@@ -40,7 +40,7 @@ public class DeviceResponseBoundaryTests
         Assert.Equal(66, Assert.Single(Model<BiometricTemplateListViewModel>(await templates.Index()).Templates).Id);
         var emptyTemplates = Model<BiometricTemplateListViewModel>(await templates.Index());
         Assert.Empty(emptyTemplates.Templates);
-        Assert.Contains("Nenhum template", emptyTemplates.ErrorMessage);
+        Assert.StartsWith("Erro ao consultar", emptyTemplates.ErrorMessage);
     }
 
     [Fact]

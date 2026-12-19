@@ -73,12 +73,14 @@ public sealed partial class RazorComponentTests
     {
         var html = await RenderAsync("BiometricTemplates/Index", new BiometricTemplateListViewModel { ErrorMessage = error });
 
-        Assert.Contains("Nenhum template biométrico encontrado.", WebUtility.HtmlDecode(html));
+        var text = WebUtility.HtmlDecode(html);
+        Assert.Equal(error.Length == 0, text.Contains("Nenhum template biométrico encontrado.", StringComparison.Ordinal));
+        Assert.Equal(error.Length == 0, text.Contains("0 templates", StringComparison.Ordinal));
         Assert.DoesNotContain("/BiometricTemplates/Delete/", html);
         if (error.Length == 0)
             Assert.DoesNotContain("alert-danger", html);
         else
-            Assert.Contains("alert-danger\">&lt;fixture-error&gt;", html);
+            Assert.Contains("role=\"alert\">&lt;fixture-error&gt;", html);
     }
 
     [Fact]

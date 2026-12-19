@@ -7,7 +7,7 @@
         Eyebrow = "Pessoas e credenciais",
         Title = "Templates biométricos",
         Description = "Consulte o inventário oficial de biometrias cadastradas e abra rapidamente os fluxos de detalhe, edição e exclusão.",
-        BadgeText = $"{(Model.Templates?.Count() ?? 0)} templates",
+        BadgeText = string.IsNullOrEmpty(Model.ErrorMessage) ? $"{(Model.Templates?.Count() ?? 0)} templates" : "Consulta indisponível",
         BadgeTone = "neutral",
         Actions = new[]
         {
@@ -22,7 +22,7 @@
 
     @if (!string.IsNullOrEmpty(Model.ErrorMessage))
     {
-        <div class="alert alert-danger">@Model.ErrorMessage</div>
+        <div class="alert alert-danger" role="alert">@Model.ErrorMessage</div>
     }
 
     <section class="app-surface-card app-page-section">
@@ -73,7 +73,7 @@
                         </tr>
                     }
                 }
-                else
+                else if (string.IsNullOrEmpty(Model.ErrorMessage))
                 {
                     <tr>
                         <td colspan="8">

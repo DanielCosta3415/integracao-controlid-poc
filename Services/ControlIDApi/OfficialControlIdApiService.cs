@@ -256,6 +256,15 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
             object? payload = null,
             string additionalQuery = "",
             CancellationToken cancellationToken = default)
+            => await ReadJsonAsync(endpointId, deviceAddress, sessionString, payload, additionalQuery, cancellationToken);
+
+        internal Task<(OfficialApiInvocationResult Result, OfficialApiJsonPayload? Document)> LoadValidatedObjectsAsync(
+            object payload, Func<JsonElement, string> validate)
+            => ReadJsonAsync("load-objects", GetDeviceAddress(), GetSessionString(), payload, "", default, validate);
+
+        private async Task<(OfficialApiInvocationResult Result, OfficialApiJsonPayload? Document)> ReadJsonAsync(
+            string endpointId, string deviceAddress, string sessionString, object? payload, string additionalQuery,
+            CancellationToken cancellationToken, Func<JsonElement, string>? validate = null)
         {
             var paging = GetPaging(endpointId);
             var result = await InvokeCoreAsync(endpointId, deviceAddress, sessionString, payload, additionalQuery,
@@ -269,17 +278,18 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
             try
             {
                 using var document = JsonDocument.Parse(result.ResponseBody);
+                // Valide também o registro extra antes de descartá-lo na paginação.
+                var collection = validate?.Invoke(document.RootElement);
                 var payloadDocument = new OfficialApiJsonPayload(document.RootElement.Clone());
                 if (paging is { } window)
-                    payloadDocument = OfficialObjectPaging.ApplyResponse(payloadDocument, window.Page, window.Context);
+                    payloadDocument = OfficialObjectPaging.ApplyResponse(payloadDocument, window.Page, window.Context, collection);
 
                 return (result, payloadDocument);
             }
-            catch (JsonException ex)
+            catch (JsonException)
             {
                 _logger.LogWarning(
-                    ex,
-                    "Official endpoint {EndpointId} returned a non-JSON payload while JSON parsing was expected. Status {StatusCode}.",
+                    "Official endpoint {EndpointId} returned a non-JSON or invalid payload. Status {StatusCode}.",
                     endpointId,
                     result.StatusCode);
                 return (result, null);
