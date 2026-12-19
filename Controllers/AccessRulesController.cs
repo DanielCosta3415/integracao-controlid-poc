@@ -40,7 +40,7 @@ namespace Integracao.ControlID.PoC.Controllers
             catch (Exception ex)
             {
                 model.ErrorMessage = SecurityTextHelper.BuildSafeUserMessage("A operação não pôde ser concluída", ex);
-                _logger.LogError(ex, "Erro ao consultar regras de acesso pela API oficial.");
+                _logger.LogError("Erro ao consultar regras de acesso pela API oficial ({ExceptionType}).", ex.GetType().Name);
             }
 
             return View(model);
@@ -283,13 +283,10 @@ namespace Integracao.ControlID.PoC.Controllers
                     @object = "access_rules"
                 };
 
-            var (result, document) = await _apiService.InvokeJsonAsync("load-objects", payload);
+            var (result, rulesElement) = await _apiService.LoadValidatedObjectsAsync(payload, "access_rules");
             EnsureSuccess(result, "Erro ao consultar regras de acesso");
 
-            if (document == null || !document.RootElement.TryGetProperty("access_rules", out var rulesElement))
-                return [];
-
-            var rules = JsonSerializer.Deserialize<List<AccessRuleRecord>>(rulesElement.GetRawText(), JsonOptions()) ?? [];
+            var rules = rulesElement.Deserialize<List<AccessRuleRecord>>(JsonOptions())!;
 
             return rules.Where(row => row?.Id != null).Select(dto => new AccessRuleViewModel
             {

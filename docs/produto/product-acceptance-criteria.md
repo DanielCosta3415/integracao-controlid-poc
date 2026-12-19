@@ -489,6 +489,13 @@ dispara o segundo clique ao observar o primeiro aviso. A área de transferência
 
 ## Falhas sem confirmação de resultado
 
+**Consulta de cadastros.** Dada uma sessão conectada, quando a consulta de usuários,
+dispositivos, cartões, QR Codes, grupos ou regras de acesso não confirmar a coleção,
+a tela deve indicar “Consulta indisponível”, sem contagem zero, mensagem de lista
+vazia ou ações por registro. Ao recarregar com resposta válida, deve apresentar
+os registros da página ou o estado vazio, sem manter o alerta anterior.
+Teste HTTP: `Catalog_read_failure_never_reports_empty_and_recovers`.
+
 - Em Templates biométricos, somente uma consulta concluída com uma coleção
   válida e vazia deve apresentar o estado vazio da página. Se a resposta for
   inconclusiva, exibir “Consulta indisponível”, sem contagem, registros parciais

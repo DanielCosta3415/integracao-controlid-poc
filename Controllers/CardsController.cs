@@ -43,14 +43,11 @@ namespace Integracao.ControlID.PoC.Controllers
                     .OrderBy(card => card.UserId)
                     .ThenBy(card => card.Value)
                     .ToList();
-
-                if (model.Cards.Count == 0)
-                    model.ErrorMessage = "Nenhum cartão encontrado.";
             }
             catch (Exception ex)
             {
                 model.ErrorMessage = SecurityTextHelper.BuildSafeUserMessage(CardsQueryErrorPrefix, ex);
-                _logger.LogError(ex, "Erro ao consultar cartões.");
+                _logger.LogError("Erro ao consultar cartões ({ExceptionType}).", ex.GetType().Name);
             }
 
             return View(model);
@@ -258,14 +255,11 @@ namespace Integracao.ControlID.PoC.Controllers
                 ? new { @object = "cards", where = new { cards = new { id = id.Value } } }
                 : new { @object = "cards" };
 
-            var (result, document) = await _officialApi.InvokeJsonAsync("load-objects", payload);
+            var (result, rows) = await _officialApi.LoadValidatedObjectsAsync(payload, "cards");
             if (!result.Success)
                 throw new InvalidOperationException(BuildErrorMessage(CardsQueryErrorPrefix, result));
 
-            if (document == null)
-                return [];
-
-            return ExtractArray(document.RootElement, "cards")
+            return rows.EnumerateArray()
                 .Select(MapCard)
                 .OfType<CardRecord>()
                 .Where(record => !id.HasValue || record.Id == id.Value)
@@ -334,14 +328,6 @@ namespace Integracao.ControlID.PoC.Controllers
                 BeginTime = FromUnixTime(card.BeginTime),
                 EndTime = FromUnixTime(card.EndTime)
             };
-        }
-
-        private static IEnumerable<JsonElement> ExtractArray(JsonElement root, string propertyName)
-        {
-            if (root.TryGetProperty(propertyName, out var array) && array.ValueKind == JsonValueKind.Array)
-                return array.EnumerateArray();
-
-            return [];
         }
 
         private static string WriteFailure(string prefix, int status = 0)

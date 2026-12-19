@@ -41,7 +41,7 @@ namespace Integracao.ControlID.PoC.Controllers
             catch (Exception ex)
             {
                 model.ErrorMessage = SecurityTextHelper.BuildSafeUserMessage("A operação não pôde ser concluída", ex);
-                _logger.LogError(ex, "Erro ao consultar grupos pela API oficial.");
+                _logger.LogError("Erro ao consultar grupos pela API oficial ({ExceptionType}).", ex.GetType().Name);
             }
 
             return View(model);
@@ -264,13 +264,10 @@ namespace Integracao.ControlID.PoC.Controllers
                     @object = "groups"
                 };
 
-            var (result, document) = await _apiService.InvokeJsonAsync("load-objects", payload);
+            var (result, groupsElement) = await _apiService.LoadValidatedObjectsAsync(payload, "groups");
             EnsureSuccess(result, "Erro ao consultar grupos");
 
-            if (document == null || !document.RootElement.TryGetProperty("groups", out var groupsElement))
-                return [];
-
-            var groups = JsonSerializer.Deserialize<List<GroupRecord>>(groupsElement.GetRawText(), JsonOptions()) ?? [];
+            var groups = groupsElement.Deserialize<List<GroupRecord>>(JsonOptions())!;
 
             return groups.Where(group => group is { Id: > 0 }).Select(group => new GroupViewModel
             {

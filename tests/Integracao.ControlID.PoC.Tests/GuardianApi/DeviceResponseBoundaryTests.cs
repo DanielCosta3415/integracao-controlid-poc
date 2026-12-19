@@ -35,7 +35,7 @@ public class DeviceResponseBoundaryTests
         Assert.Equal(55, Assert.Single(Model<UserListViewModel>(await users.Index()).Users).Id);
         var emptyUsers = Model<UserListViewModel>(await users.Index());
         Assert.Empty(emptyUsers.Users);
-        Assert.Contains("Nenhum usuário", emptyUsers.ErrorMessage);
+        Assert.Contains("Consulta indisponível", emptyUsers.ErrorMessage);
 
         Assert.Equal(66, Assert.Single(Model<BiometricTemplateListViewModel>(await templates.Index()).Templates).Id);
         var emptyTemplates = Model<BiometricTemplateListViewModel>(await templates.Index());

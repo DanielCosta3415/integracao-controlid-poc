@@ -45,7 +45,7 @@ namespace Integracao.ControlID.PoC.Controllers
             catch (Exception ex)
             {
                 model.ErrorMessage = SecurityTextHelper.BuildSafeUserMessage("A operação não pôde ser concluída", ex);
-                _logger.LogError(ex, "Erro ao consultar QRCodes pela API oficial.");
+                _logger.LogError("Erro ao consultar QRCodes pela API oficial ({ExceptionType}).", ex.GetType().Name);
             }
 
             return View(model);
@@ -290,13 +290,10 @@ namespace Integracao.ControlID.PoC.Controllers
                     @object = "qrcodes"
                 };
 
-            var (result, document) = await _apiService.InvokeJsonAsync("load-objects", payload);
+            var (result, qrcodesElement) = await _apiService.LoadValidatedObjectsAsync(payload, "qrcodes");
             EnsureSuccess(result, "Erro ao consultar QRCodes");
 
-            if (document == null || !document.RootElement.TryGetProperty("qrcodes", out var qrcodesElement))
-                return [];
-
-            var qrcodes = JsonSerializer.Deserialize<List<QRCodeRecord>>(qrcodesElement.GetRawText(), JsonOptions()) ?? [];
+            var qrcodes = qrcodesElement.Deserialize<List<QRCodeRecord>>(JsonOptions())!;
 
             return qrcodes.Where(row => row?.Id != null).Select(qrCode => new QRCodeViewModel
             {

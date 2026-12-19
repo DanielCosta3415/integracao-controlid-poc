@@ -109,13 +109,13 @@ public sealed class CardAndQrFlowTests
     [InlineData("")]
     [InlineData("{}")]
     [InlineData("""{"qrcodes":null}""")]
-    public async Task QrIndexSuccessfulResponseWithoutRecordsDoesNotInventEntries(string response)
+    public async Task QrIndexWithoutConfirmedCollectionReportsFailure(string response)
     {
         var device = new DeviceScenario();
         device.Handler.EnqueueJson(response);
         var list = Model<QRCodeListViewModel>(await Qrs(device).Index());
         AssertRequest(Assert.Single(device.Handler.Requests), "load", "qrcodes");
-        Assert.Empty(list.ErrorMessage);
+        Assert.Contains("Consulta indisponível", list.ErrorMessage);
         Assert.Empty(list.QRCodes);
     }
 
@@ -265,7 +265,7 @@ public sealed class CardAndQrFlowTests
         }
         else
         {
-            Assert.Contains("Nenhum", cards.ErrorMessage);
+            Assert.Empty(cards.ErrorMessage);
             Assert.Empty(qrs.ErrorMessage);
         }
 

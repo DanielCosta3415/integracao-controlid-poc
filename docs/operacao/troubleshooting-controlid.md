@@ -122,6 +122,13 @@ do registro, sem copiar o template para o chamado. O campo é limpo após
 erro e precisa ser preenchido novamente se houver novo envio autorizado.
 Uma consulta indisponível não comprova exclusão.
 
+### Consulta indisponível em uma lista de cadastros
+
+Confira a sessão, a permissão de leitura e o status de `load_objects.fcgi`.
+Verifique se a coleção solicitada está presente uma única vez, sem registrar
+o corpo da resposta. Recarregue a página após corrigir a causa. Não recrie
+registros com base em uma leitura inconclusiva.
+
 ### Usuário ou dispositivo sem confirmação
 
 Se a preparação da senha falhar, a PoC pode ter consultado o equipamento,

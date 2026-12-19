@@ -7,7 +7,7 @@
         Eyebrow = "Dispositivo e infraestrutura",
         Title = "Inventário de dispositivos",
         Description = "Gerencie os equipamentos registrados pela PoC e acompanhe o último contato conhecido de cada um.",
-        BadgeText = $"{(Model.Devices?.Count() ?? 0)} equipamentos",
+        BadgeText = string.IsNullOrEmpty(Model.ErrorMessage) ? $"{(Model.Devices?.Count() ?? 0)} equipamentos" : "Consulta indisponível",
         BadgeTone = "neutral",
         Actions = new[]
         {
@@ -23,7 +23,7 @@
 
     @if (!string.IsNullOrEmpty(Model.ErrorMessage))
     {
-        <div class="alert alert-danger">@Model.ErrorMessage</div>
+        <div class="alert alert-danger" role="alert">@Model.ErrorMessage</div>
     }
 
     <section class="app-surface-card">
@@ -80,7 +80,7 @@
                         </tr>
                     }
                 }
-                else
+                else if (string.IsNullOrEmpty(Model.ErrorMessage))
                 {
                     <tr>
                         <td colspan="10">

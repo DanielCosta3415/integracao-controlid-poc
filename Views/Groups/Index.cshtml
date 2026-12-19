@@ -7,7 +7,7 @@
         Eyebrow = "Pessoas e credenciais",
         Title = "Grupos",
         Description = "Organize usuários em conjuntos reutilizáveis e acesse rapidamente os fluxos de edição e exclusão.",
-        BadgeText = $"{(Model.Groups?.Count() ?? 0)} grupos",
+        BadgeText = string.IsNullOrEmpty(Model.ErrorMessage) ? $"{(Model.Groups?.Count() ?? 0)} grupos" : "Consulta indisponível",
         BadgeTone = "neutral",
         Actions = new[]
         {
@@ -23,7 +23,7 @@
 
     @if (!string.IsNullOrEmpty(Model.ErrorMessage))
     {
-        <div class="alert alert-danger">@Model.ErrorMessage</div>
+        <div class="alert alert-danger" role="alert">@Model.ErrorMessage</div>
     }
 
     <section class="app-surface-card app-page-section">
@@ -63,7 +63,7 @@
                         </tr>
                     }
                 }
-                else
+                else if (string.IsNullOrEmpty(Model.ErrorMessage))
                 {
                     <tr>
                         <td colspan="3">

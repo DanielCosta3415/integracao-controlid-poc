@@ -258,6 +258,31 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
             CancellationToken cancellationToken = default)
             => await ReadJsonAsync(endpointId, deviceAddress, sessionString, payload, additionalQuery, cancellationToken);
 
+        internal static void RequireObjectArray(JsonElement root, string name)
+        {
+            if (root.ValueKind != JsonValueKind.Object ||
+                root.TryGetProperty("error", out _) ||
+                root.EnumerateObject().Count(field => field.NameEquals(name)) != 1 ||
+                root.GetProperty(name).ValueKind != JsonValueKind.Array)
+                throw new JsonException("Coleção de registros inválida.");
+        }
+
+        internal async Task<(OfficialApiInvocationResult Result, JsonElement Rows)> LoadValidatedObjectsAsync(
+            object payload, string name)
+        {
+            var (result, document) = await LoadValidatedObjectsAsync(payload, root =>
+            {
+                RequireObjectArray(root, name);
+                return name;
+            });
+            if (!result.Success)
+                return (result, default);
+            if (document == null)
+                throw new InvalidOperationException("Consulta indisponível. O equipamento não confirmou a coleção solicitada.");
+
+            return (result, document.RootElement.GetProperty(name));
+        }
+
         internal Task<(OfficialApiInvocationResult Result, OfficialApiJsonPayload? Document)> LoadValidatedObjectsAsync(
             object payload, Func<JsonElement, string> validate)
             => ReadJsonAsync("load-objects", GetDeviceAddress(), GetSessionString(), payload, "", default, validate);
@@ -270,7 +295,8 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
             var result = await InvokeCoreAsync(endpointId, deviceAddress, sessionString, payload, additionalQuery,
                 paging, cancellationToken);
 
-            if (!result.Success || result.ResponseBodyIsBase64 || string.IsNullOrWhiteSpace(result.ResponseBody))
+            if (!result.Success || result.ResponseBodyIsBase64 || string.IsNullOrWhiteSpace(result.ResponseBody) ||
+                (validate != null && result.StatusCode != StatusCodes.Status200OK))
             {
                 return (result, null);
             }

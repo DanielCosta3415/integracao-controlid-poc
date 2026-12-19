@@ -7,7 +7,7 @@
         Eyebrow = "Pessoas e credenciais",
         Title = "Regras de acesso",
         Description = "Centralize as políticas de autorização, acompanhe prioridade e entre rápido nos fluxos de manutenção.",
-        BadgeText = $"{(Model.AccessRules?.Count() ?? 0)} regras",
+        BadgeText = string.IsNullOrEmpty(Model.ErrorMessage) ? $"{(Model.AccessRules?.Count() ?? 0)} regras" : "Consulta indisponível",
         BadgeTone = "neutral",
         Actions = new[]
         {
@@ -23,7 +23,7 @@
 
     @if (!string.IsNullOrEmpty(Model.ErrorMessage))
     {
-        <div class="alert alert-danger">@Model.ErrorMessage</div>
+        <div class="alert alert-danger" role="alert">@Model.ErrorMessage</div>
     }
 
     <section class="app-surface-card app-page-section">

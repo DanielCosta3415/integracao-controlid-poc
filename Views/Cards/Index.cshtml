@@ -7,7 +7,7 @@
         Eyebrow = "Pessoas e credenciais",
         Title = "Cartões RFID",
         Description = "Consulte e mantenha as credenciais físicas cadastradas, com leitura rápida de status e período de uso.",
-        BadgeText = $"{(Model.Cards?.Count() ?? 0)} cartões",
+        BadgeText = string.IsNullOrEmpty(Model.ErrorMessage) ? $"{(Model.Cards?.Count() ?? 0)} cartões" : "Consulta indisponível",
         BadgeTone = "neutral",
         Actions = new[]
         {
@@ -107,7 +107,7 @@
                         </tr>
                     }
                 }
-                else
+                else if (string.IsNullOrEmpty(Model.ErrorMessage))
                 {
                     <tr>
                         <td colspan="8">

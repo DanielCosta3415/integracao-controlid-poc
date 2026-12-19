@@ -256,8 +256,8 @@ namespace Integracao.ControlID.PoC.Controllers
                 ? new { @object = "templates", where = new { templates = new { id = id.Value } } }
                 : new { @object = "templates" };
 
-            var (result, document) = await _officialApi.LoadValidatedObjectsAsync(payload, ValidateTemplates);
-            if (result.StatusCode != StatusCodes.Status200OK || document == null)
+            var (_, document) = await _officialApi.LoadValidatedObjectsAsync(payload, ValidateTemplates);
+            if (document == null)
                 throw new InvalidOperationException("Consulta biométrica não confirmada.");
 
             var records = new List<BiometricTemplateRecord>();
@@ -272,11 +272,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         private static string ValidateTemplates(JsonElement root)
         {
-            if (root.ValueKind != JsonValueKind.Object ||
-                root.TryGetProperty("error", out _) ||
-                root.EnumerateObject().Count(field => field.NameEquals("templates")) != 1 ||
-                root.GetProperty("templates").ValueKind != JsonValueKind.Array)
-                throw new JsonException("Coleção de templates inválida.");
+            OfficialControlIdApiService.RequireObjectArray(root, "templates");
 
             // Não publique uma página parcial nem escolha arbitrariamente um ID duplicado.
             var seen = new HashSet<long>();

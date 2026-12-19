@@ -38,14 +38,11 @@ namespace Integracao.ControlID.PoC.Controllers
                     .Select(ToUserViewModel)
                     .OrderBy(user => user.Name)
                     .ToList();
-
-                if (model.Users.Count == 0)
-                    model.ErrorMessage = "Nenhum usuário encontrado.";
             }
             catch (Exception ex)
             {
                 model.ErrorMessage = SecurityTextHelper.BuildSafeUserMessage("Erro ao consultar usuários", ex);
-                _logger.LogError(ex, "Erro ao consultar usuários.");
+                _logger.LogError("Erro ao consultar usuários ({ExceptionType}).", ex.GetType().Name);
             }
 
             return View(model);
@@ -259,14 +256,11 @@ namespace Integracao.ControlID.PoC.Controllers
                 ? new { @object = "users", where = new { users = new { id = id.Value } } }
                 : new { @object = "users" };
 
-            var (result, document) = await _officialApi.InvokeJsonAsync("load-objects", payload);
+            var (result, rows) = await _officialApi.LoadValidatedObjectsAsync(payload, "users");
             if (!result.Success)
                 throw new InvalidOperationException(BuildErrorMessage("Erro ao consultar usuários", result));
 
-            if (document == null)
-                return [];
-
-            return ExtractArray(document.RootElement, "users")
+            return rows.EnumerateArray()
                 .Where(row => !id.HasValue || GetNullableInt64(row, "id") == id.Value)
                 .Select(MapUser)
                 .ToList();
@@ -384,14 +378,6 @@ namespace Integracao.ControlID.PoC.Controllers
                 BeginTime = FromUnixTime(user.BeginTime),
                 EndTime = FromUnixTime(user.EndTime)
             };
-        }
-
-        private static IEnumerable<JsonElement> ExtractArray(JsonElement root, string propertyName)
-        {
-            if (root.TryGetProperty(propertyName, out var array) && array.ValueKind == JsonValueKind.Array)
-                return array.EnumerateArray();
-
-            return [];
         }
 
         private static string BuildErrorMessage(string prefix, OfficialApiInvocationResult result)

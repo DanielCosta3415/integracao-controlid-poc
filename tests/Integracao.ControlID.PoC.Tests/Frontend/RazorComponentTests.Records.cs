@@ -54,7 +54,7 @@ public sealed partial class RazorComponentTests
 
         var html = await RenderAsync($"{controller}/Index", model);
         Assert.Contains(error, html);
-        Assert.Contains(empty, WebUtility.HtmlDecode(html));
+        Assert.DoesNotContain(empty, WebUtility.HtmlDecode(html));
         Assert.DoesNotContain("/Delete/", html);
     }
 

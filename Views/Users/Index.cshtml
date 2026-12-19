@@ -7,7 +7,7 @@
         Eyebrow = "Pessoas e credenciais",
         Title = "Gerenciamento de usuários",
         Description = "Consulte, crie e edite usuários com uma superfície de operação mais legível para volume e auditoria.",
-        BadgeText = $"{(Model.Users?.Count() ?? 0)} registros",
+        BadgeText = string.IsNullOrEmpty(Model.ErrorMessage) ? $"{(Model.Users?.Count() ?? 0)} registros" : "Consulta indisponível",
         BadgeTone = "danger",
         Actions = new[]
         {
@@ -23,7 +23,7 @@
 
     @if (!string.IsNullOrEmpty(Model.ErrorMessage))
     {
-        <div class="alert alert-danger">@Model.ErrorMessage</div>
+        <div class="alert alert-danger" role="alert">@Model.ErrorMessage</div>
     }
 
     <section class="app-surface-card">
@@ -75,7 +75,7 @@
                         </tr>
                     }
                 }
-                else
+                else if (string.IsNullOrEmpty(Model.ErrorMessage))
                 {
                     <tr>
                         <td colspan="9">

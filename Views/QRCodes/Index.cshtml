@@ -7,7 +7,7 @@
         Eyebrow = "Pessoas e credenciais",
         Title = "QR Codes",
         Description = "Centralize as credenciais de QR Code, visualize vínculos rapidamente e acesse os fluxos de manutenção oficial.",
-        BadgeText = $"{(Model.QRCodes?.Count() ?? 0)} códigos",
+        BadgeText = string.IsNullOrEmpty(Model.ErrorMessage) ? $"{(Model.QRCodes?.Count() ?? 0)} códigos" : "Consulta indisponível",
         BadgeTone = "neutral",
         Actions = new[]
         {
@@ -22,7 +22,7 @@
 
     @if (!string.IsNullOrEmpty(Model.ErrorMessage))
     {
-        <div class="alert alert-danger">@Model.ErrorMessage</div>
+        <div class="alert alert-danger" role="alert">@Model.ErrorMessage</div>
     }
 
     <section class="app-surface-card app-page-section">
@@ -64,7 +64,7 @@
                         </tr>
                     }
                 }
-                else
+                else if (string.IsNullOrEmpty(Model.ErrorMessage))
                 {
                     <tr>
                         <td colspan="4">

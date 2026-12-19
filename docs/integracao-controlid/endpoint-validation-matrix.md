@@ -50,6 +50,12 @@ nem comprova o formato da imagem recebida.
 
 Antes da bancada, execute o [ensaio sintético](../primeiros-passos/validation-without-device.md).
 
+Na bancada autorizada, compare uma página conhecida com outra sem resultados
+para cada cadastro suportado. Confira a coleção e o status HTTP por modelo e
+firmware, sem guardar identificadores pessoais. Verifique também a recuperação
+após restabelecer a sessão. Registre separadamente os casos sem suporte e os
+não executados. A simulação de falhas não comprova compatibilidade física.
+
 Na leitura biométrica, compare uma página válida sem registros com uma
 consulta indisponível. Quando houver mais de 100 registros de teste, confira
 a transição para a página seguinte. A validação de identidade inclui o

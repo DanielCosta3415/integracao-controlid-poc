@@ -162,14 +162,14 @@ public class OfficialFailureBoundaryTests
     }
 
     [Fact]
-    public async Task NoContentIsAnEmptyDeviceListRatherThanAnApiError()
+    public async Task NoContentDoesNotConfirmAnEmptyDeviceList()
     {
         _scenario.Handler.EnqueueJson(string.Empty, HttpStatusCode.NoContent);
 
         var model = DeviceScenario.Model<DeviceListViewModel>(await Devices().Index());
 
         Assert.Empty(model.Devices);
-        Assert.Equal("Nenhum dispositivo encontrado.", model.ErrorMessage);
+        Assert.Contains("Consulta indisponível", model.ErrorMessage);
     }
 
     [Theory]

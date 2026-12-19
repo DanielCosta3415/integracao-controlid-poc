@@ -40,7 +40,9 @@ public class NavigationCardBoundaryTests
     [InlineData("")]
     [InlineData("{}")]
     [InlineData("""{"cards":{}}""")]
-    public async Task Empty_or_missing_collection_is_not_a_query_failure(string body)
+    [InlineData("""{"cards":[],"cards":[]}""")]
+    [InlineData("""{"cards":[],"error":"unconfirmed"}""")]
+    public async Task Missing_or_ambiguous_collection_is_inconclusive(string body)
     {
         var device = new DeviceScenario();
         device.Handler.EnqueueJson(body);
@@ -49,7 +51,7 @@ public class NavigationCardBoundaryTests
         var list = Model<CardListViewModel>(await controller.Index());
 
         Assert.Empty(list.Cards);
-        Assert.Equal("Nenhum cartão encontrado.", list.ErrorMessage);
+        Assert.Contains("Consulta indisponível", list.ErrorMessage);
     }
 
     [Fact]

@@ -62,6 +62,15 @@ não a quantidade de caracteres do texto. O aviso não reproduz o corpo.
 | Persistência | SQLite indisponível, restrição de integridade, disco | Dados/SRE |
 | Efeito físico | Relé, porta, catraca, sensor, licença | Operação física/Fornecedor |
 
+### Consulta indisponível em cadastros
+
+Para aceitar a página de usuários, dispositivos, cartões, QR Codes, grupos ou
+regras de acesso, a PoC exige HTTP 200 e um objeto JSON sem a chave `error`,
+com uma única ocorrência da propriedade solicitada, do tipo matriz.
+Uma matriz vazia confirma uma página vazia. Corpo ausente, coleção nula,
+duplicada ou de tipo incorreto não confirmam a consulta. Essa validação
+precede a paginação e não certifica os campos individuais de cada registro.
+
 ## Respostas HTTP locais
 
 Na leitura de templates, a PoC exige uma resposta do equipamento com HTTP

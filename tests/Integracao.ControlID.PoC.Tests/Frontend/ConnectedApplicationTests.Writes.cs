@@ -183,6 +183,40 @@ public sealed partial class ConnectedApplicationTests
     }
 
     [Theory]
+    [InlineData("Users", "Nenhum usuário")]
+    [InlineData("Devices", "Nenhum dispositivo")]
+    [InlineData("Cards", "Nenhum cartão")]
+    [InlineData("QRCodes", "Nenhum QR Code")]
+    [InlineData("Groups", "Nenhum grupo")]
+    [InlineData("AccessRules", "Nenhuma regra de acesso")]
+    public async Task Catalog_read_failure_never_reports_empty_and_recovers(string module, string empty)
+    {
+        using var factory = new PocWebApplicationFactory();
+        var runtime = new Stub();
+        using var app = WithDevice(factory, runtime);
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        var path = "/" + module;
+        foreach (var scenario in new[] { "unexpected-json", "empty-success", "truncated-json", "forbidden" })
+        {
+            runtime.ConfigureScenario(scenario, endpoint: "/load_objects.fcgi");
+            var failed = WebUtility.HtmlDecode(await Page(client, path));
+            Assert.Contains("Consulta indisponível", failed);
+            Assert.DoesNotContain(empty, failed);
+            Assert.DoesNotContain(path + "/Delete/", failed);
+
+            runtime.ConfigureScenario("normal");
+            var recovered = WebUtility.HtmlDecode(await Page(client, path));
+            Assert.Contains(path + "/Details/", recovered);
+            Assert.DoesNotContain("Consulta indisponível", recovered);
+        }
+
+        var next = WebUtility.HtmlDecode(await Page(client, path + "?page=2"));
+        Assert.Contains(empty, next);
+        Assert.DoesNotContain("Consulta indisponível", next);
+    }
+
+    [Theory]
     [InlineData("empty-success")]
     [InlineData("invalid-json")]
     [InlineData("truncated-json")]

@@ -40,14 +40,11 @@ namespace Integracao.ControlID.PoC.Controllers
                     .OrderBy(device => device.Name)
                     .ThenBy(device => device.Id)
                     .ToList();
-
-                if (model.Devices.Count == 0)
-                    model.ErrorMessage = "Nenhum dispositivo encontrado.";
             }
             catch (Exception ex)
             {
                 model.ErrorMessage = SecurityTextHelper.BuildSafeUserMessage("Erro ao consultar dispositivos", ex);
-                _logger.LogError(ex, "Erro ao consultar dispositivos.");
+                _logger.LogError("Erro ao consultar dispositivos ({ExceptionType}).", ex.GetType().Name);
             }
 
             return View(model);
@@ -248,13 +245,10 @@ namespace Integracao.ControlID.PoC.Controllers
                 }
                 : new { @object = "devices" };
 
-            var (result, document) = await _officialApi.InvokeJsonAsync("load-objects", payload);
+            var (result, rows) = await _officialApi.LoadValidatedObjectsAsync(payload, "devices");
             EnsureSuccess(result, "Erro ao consultar dispositivos");
 
-            if (document == null)
-                return [];
-
-            return ExtractArray(document.RootElement, "devices")
+            return rows.EnumerateArray()
                 .Where(row => row.ValueKind == JsonValueKind.Object)
                 .Select(MapDevice)
                 .Where(record => !id.HasValue || record.Id == id.Value)
@@ -329,14 +323,6 @@ namespace Integracao.ControlID.PoC.Controllers
                 Status = device.Status,
                 Description = device.Description
             };
-        }
-
-        private static IEnumerable<JsonElement> ExtractArray(JsonElement root, string propertyName)
-        {
-            if (root.TryGetProperty(propertyName, out var array) && array.ValueKind == JsonValueKind.Array)
-                return array.EnumerateArray();
-
-            return [];
         }
 
         private static void EnsureSuccess(OfficialApiInvocationResult result, string prefix)

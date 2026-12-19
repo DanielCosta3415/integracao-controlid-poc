@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using Integracao.ControlID.PoC.Controllers;
+using Integracao.ControlID.PoC.Services.ControlIDApi;
 using Integracao.ControlID.PoC.Tests.TestSupport;
 using Integracao.ControlID.PoC.ViewModels.AccessRules;
 using Integracao.ControlID.PoC.ViewModels.Devices;
@@ -290,20 +291,40 @@ public class DeviceAndRuleFlowTests
     }
 
     [Theory]
-    [InlineData("{}")]
-    [InlineData("""{"devices":[],"access_rules":[]}""")]
-    [InlineData("""{"devices":null,"access_rules":null}""")]
-    public async Task Empty_collections_show_device_notice_but_no_rule_error(string response)
+    [InlineData(HttpStatusCode.Accepted, 0)]
+    [InlineData(HttpStatusCode.OK, 100)]
+    public async Task Only_confirmed_device_pages_publish_lookahead(HttpStatusCode status, int expected)
     {
         var scenario = new DeviceScenario();
-        scenario.Handler.Respond = _ => (HttpStatusCode.OK, response);
+        scenario.Context.Request.Method = "GET";
+        scenario.Context.Request.RouteValues["action"] = "Index";
+        var devices = Enumerable.Range(1, 101).Select(id => new { id });
+        var body = System.Text.Json.JsonSerializer.Serialize(new { metadata = new[] { 1 }, devices });
+        scenario.Handler.Respond = _ => (status, body);
+
+        var model = Model<DeviceListViewModel>(await Devices(scenario).Index());
+
+        Assert.Equal(expected, model.Devices.Count);
+        Assert.Equal(expected > 0, string.IsNullOrEmpty(model.ErrorMessage));
+        Assert.Equal(expected > 0, scenario.Context.Items[OfficialObjectPaging.HasNextPageItemKey] is true);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "{}", false)]
+    [InlineData(HttpStatusCode.OK, """{"devices":[],"access_rules":[]}""", true)]
+    [InlineData(HttpStatusCode.OK, """{"devices":null,"access_rules":null}""", false)]
+    [InlineData(HttpStatusCode.Accepted, """{"devices":[],"access_rules":[]}""", false)]
+    public async Task Only_confirmed_empty_collections_succeed(HttpStatusCode status, string response, bool valid)
+    {
+        var scenario = new DeviceScenario();
+        scenario.Handler.Respond = _ => (status, response);
 
         var devices = Model<DeviceListViewModel>(await Devices(scenario).Index());
         Assert.Empty(devices.Devices);
-        Assert.Contains("Nenhum dispositivo", devices.ErrorMessage);
+        Assert.Equal(valid, string.IsNullOrEmpty(devices.ErrorMessage));
         var rules = Model<AccessRuleListViewModel>(await Rules(scenario).Index());
         Assert.Empty(rules.AccessRules);
-        Assert.Empty(rules.ErrorMessage);
+        Assert.Equal(valid, string.IsNullOrEmpty(rules.ErrorMessage));
         Assert.Collection(scenario.Handler.Requests,
             request => AssertPost(request, "/load_objects.fcgi", """{"object":"devices"}"""),
             request => AssertPost(request, "/load_objects.fcgi", """{"object":"access_rules"}"""));
