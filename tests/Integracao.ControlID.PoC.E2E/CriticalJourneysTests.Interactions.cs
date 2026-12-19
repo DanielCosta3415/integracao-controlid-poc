@@ -211,23 +211,29 @@ public sealed partial class CriticalJourneysTests
             await panel.Locator("summary").ClickAsync();
         var copy = panel.Locator("[data-copy-target]");
         // Capture short-lived labels even when the CI runner pauses after a click.
-        async Task ClickAndCheckFeedbackAsync(string expected, bool waitForReset = true)
+        async Task ClickAndCheckFeedbackAsync(string expected, bool retryOnSuccess = false)
         {
             await copy.EvaluateAsync("""
-                button => {
+                (button, retryOnSuccess) => {
                   window.copyLabels = [];
-                  window.copyObserver = new MutationObserver(() => window.copyLabels.push(button.textContent.trim()));
+                  window.copyObserver = new MutationObserver(() => {
+                    const label = button.textContent.trim();
+                    window.copyLabels.push(label);
+                    // Retry before the reset timer can run, without a round trip to the test runner.
+                    if (retryOnSuccess && window.copyLabels.length === 1 && label === "Copiado") {
+                      navigator.clipboard.writeText = async () => { throw new Error("Denied"); };
+                      button.click();
+                    }
+                  });
                   window.copyObserver.observe(button, { childList: true, subtree: true, characterData: true });
                 }
-                """);
+                """, retryOnSuccess);
             try
             {
                 await copy.ClickAsync();
-                await page.WaitForFunctionAsync("count => window.copyLabels.length >= count", waitForReset ? 2 : 1, new() { Timeout = 5000 });
-                var labels = await page.EvaluateAsync<string[]>("window.copyLabels");
-                Assert.Equal(expected, labels[0]);
-                if (waitForReset)
-                    Assert.Equal(new[] { expected, "Copiar" }, labels);
+                var sequence = retryOnSuccess ? new[] { expected, "Falhou", "Copiar" } : new[] { expected, "Copiar" };
+                await page.WaitForFunctionAsync("count => window.copyLabels.length >= count", sequence.Length, new() { Timeout = 5000 });
+                Assert.Equal(sequence, await page.EvaluateAsync<string[]>("window.copyLabels"));
             }
             finally
             {
@@ -241,11 +247,8 @@ public sealed partial class CriticalJourneysTests
               value: { writeText: async text => { window.copiedPanel = text; } }
             }) && true
             """);
-        await ClickAndCheckFeedbackAsync("Copiado", waitForReset: false);
+        await ClickAndCheckFeedbackAsync("Copiado", retryOnSuccess: true);
         Assert.True(await panel.EvaluateAsync<bool>("el => !!window.copiedPanel && window.copiedPanel === el.querySelector('pre').textContent"));
-        // Retry while the success label is still visible; never keep it as the default.
-        await page.EvaluateAsync("() => { navigator.clipboard.writeText = async () => { throw new Error('Denied'); }; }");
-        await ClickAndCheckFeedbackAsync("Falhou");
         await Assertions.Expect(copy).ToHaveTextAsync("Copiar");
 
         // Simulate an insecure context without touching the system clipboard.

@@ -147,7 +147,6 @@ try {
             "array-validity" = "session_is_valid.fcgi"
             "scalar-validity" = "session_is_valid.fcgi"
             "error-envelope" = "logout.fcgi"
-            "accepted-pending" = "logout.fcgi"
             "wrong-content-type" = "logout.fcgi"
             "binary-empty-object" = "logout.fcgi"
             "binary-login" = "login.fcgi"
@@ -156,30 +155,31 @@ try {
             "duplicate-serial" = "system_information.fcgi"
             "information-error" = "system_information.fcgi"
             "nested-information" = ""
-            "empty-success" = ""
             "unauthorized" = "login.fcgi"
             "rate-limited" = "login.fcgi"
             "forbidden" = "session_is_valid.fcgi"
             "session-expired" = "session_is_valid.fcgi"
             "unexpected-json" = "session_is_valid.fcgi"
-            "truncated-json" = "system_information.fcgi"
             "invalid-json" = "system_information.fcgi"
-            "network-drop" = "system_information.fcgi"
-            "timeout" = "system_information.fcgi"
             "slow" = "system_information.fcgi"
-            "server-error" = "logout.fcgi"
+        }
+        # The same fault requires different cleanup depending on when a session became available.
+        $steps = @("login.fcgi", "session_is_valid.fcgi", "system_information.fcgi", "logout.fcgi")
+        foreach ($fault in @("network-drop", "timeout", "server-error", "truncated-json", "accepted-pending", "empty-success")) {
+            foreach ($step in $steps) {
+                $probeCases["$fault@$step"] = $step
+            }
         }
         foreach ($probeCase in $probeCases.Keys) {
-            $failedStep = $probeCases[$probeCase]
+            $scenario = $probeCase.Split('@')[0]
+            $targetStep = $probeCases[$probeCase]
+            $failedStep = $targetStep
+            if ($scenario -eq "empty-success" -and $targetStep -eq "logout.fcgi") { $failedStep = "" }
+            if ($scenario -eq "nested-information") { $targetStep = "system_information.fcgi" }
             Invoke-Fixture "/__stub/reset" -Body @{} | Out-Null
-            $targetStep = switch ($probeCase) {
-                "empty-success" { "logout.fcgi" }
-                "nested-information" { "system_information.fcgi" }
-                default { $failedStep }
-            }
             if ($targetStep) {
                 $delay = if ($probeCase -eq "slow") { 5000 } else { 10 }
-                Invoke-Fixture "/__stub/scenario" -Body @{ name = $probeCase; endpoint = "/$targetStep"; delayMs = $delay } | Out-Null
+                Invoke-Fixture "/__stub/scenario" -Body @{ name = $scenario; endpoint = "/$targetStep"; delayMs = $delay } | Out-Null
             }
             $probeReport = "artifacts/reports/$probeRun/synthetic-device-$probeCase.md"
             $deadline = if ($probeCase -eq "slow") { 2 } else { 10 }
@@ -189,7 +189,7 @@ try {
             if (-not (Select-String -LiteralPath $probeReport -SimpleMatch "Origem: loopback. Nao comprova homologacao fisica." -Quiet)) {
                 throw "Missing loopback evidence label: $probeCase"
             }
-            $expected = foreach ($step in @("login.fcgi", "session_is_valid.fcgi", "system_information.fcgi", "logout.fcgi")) {
+            $expected = foreach ($step in $steps) {
                 if ($step -eq $failedStep) {
                     "[FAIL] $step"
                     if ($step -eq "login.fcgi") { break }

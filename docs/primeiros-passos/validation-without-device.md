@@ -29,7 +29,7 @@ pwsh -NoProfile -File tools/contract-controlid-stub.ps1 -StubUrl http://127.0.0.
 ```
 
 O simulador exercita o mesmo script usado na bancada. O ensaio compara o código
-de saída e a sequência de etapas relatadas em 29 cenários. Após cada ensaio,
+de saída e a sequência de etapas relatadas em 47 cenários. Após cada ensaio,
 confere também a ordem de chegada e a quantidade de chamadas por rota no
 simulador. Cada etapa prevista deve ocorrer uma única vez. A sonda usa
 Windows PowerShell por padrão. Para repetir com PowerShell 7, acrescente
@@ -46,10 +46,21 @@ os relatórios, que incluem o nome do executável e o hash da sonda.
 | JSON válido declarado como binário no login, na validação ou na identificação | Falha na etapa correspondente. Sem logout no primeiro caso; nos demais, tentativa de logout com a sessão obtida no login |
 | Login recusado (HTTP 401 ou 429) ou dois tokens na mesma resposta | Interrupção sem logout nem nova tentativa: não há token inequívoco para enviar |
 | Acesso negado (HTTP 403), sessão expirada, JSON inesperado, campo de validade duplicado ou validade positiva com erro | Falha de validação, sem consulta ao sistema, seguida de tentativa de logout |
-| JSON inválido ou truncado, queda da conexão ou HTTP 504 | Falha na consulta ao sistema, seguida de logout |
+| JSON inválido na consulta ao sistema | Falha nessa consulta, seguida de tentativa de logout |
 | Resposta atrasada em 5 s com prazo de 2 s no cliente | Interrupção da consulta pelo cliente, seguida de logout |
-| Logout com HTTP 204 sem corpo | Sucesso do ensaio, sem comprovação de revogação remota |
-| Logout com erro HTTP, HTTP 202, erro no corpo, objeto inesperado com tipo incorreto ou objeto vazio binário | Falha do ensaio individual mesmo após a leitura bem-sucedida |
+| Logout com erro no corpo, objeto inesperado com tipo incorreto ou objeto vazio binário | Falha do ensaio individual mesmo após a leitura bem-sucedida |
+
+Dos 47 cenários, 24 combinam seis condições com as quatro etapas abaixo.
+As condições são queda da conexão, HTTP 504, HTTP 503, JSON truncado,
+HTTP 202 e HTTP 204 sem corpo. O relatório usa o formato
+`cenário@etapa`, por exemplo, `network-drop@login.fcgi`.
+
+| Etapa afetada | Comportamento exigido da sonda |
+| --- | --- |
+| Login | Interromper sem repetir o login. Sem token confirmado, não enviar logout. Isso não prova que o equipamento deixou de abrir uma sessão. |
+| Validação da sessão | Não consultar o sistema. Tentar logout uma única vez. |
+| Informações do sistema | Não repetir a consulta. Tentar logout uma única vez. |
+| Logout | Aceitar apenas o HTTP 204 entre essas seis condições. Nos demais casos, registrar falha sem repetir o logout. Nenhum desses resultados comprova a revogação remota. |
 
 Uma falha esperada no relatório individual só conta como sucesso do conjunto
 se ocorrer na etapa prevista. HTTP 504 não comprova o tempo limite do cliente.

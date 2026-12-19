@@ -273,7 +273,7 @@ Critérios:
 - Erros esperados: confirmação requerida, sem conexão, falha oficial.
 - Permissões esperadas: usuário local com o papel `Administrator`.
 - Testes existentes: `HighImpactOperationGuardTests.cs`, `SystemControllerTests.cs`, `OfficialEventsControllerTests.cs` e `PushCenterControllerTests.cs`.
-- Testes ausentes: homologação das operações remotas em equipamento real, sem executa-las fora de bancada controlada.
+- Testes ausentes: homologação das operações remotas em equipamento real, sem executá-las fora de bancada controlada.
 
 ### REQ-005 - Modos Standalone, Pro e Enterprise
 
@@ -478,6 +478,14 @@ Manual guiada:
 O estado só pode mudar quando a evidência correspondente estiver disponível. Uma
 linha “implementada” não transforma dependência externa em homologação concluída.
 Revisões devem manter o vínculo requisito → fluxo → código → teste → risco.
+
+## Cópia de conteúdo no navegador
+
+Quando a primeira cópia funcionar e a segunda for recusada enquanto o botão
+ainda exibir “Copiado”, o botão deve passar por “Falhou” e voltar a “Copiar”.
+O teste em `tests/Integracao.ControlID.PoC.E2E/CriticalJourneysTests.Interactions.cs`
+dispara o segundo clique ao observar o primeiro aviso. A área de transferência
+é simulada; o teste não altera o conteúdo copiado pelo usuário.
 
 ## Falhas sem confirmação de resultado
 
