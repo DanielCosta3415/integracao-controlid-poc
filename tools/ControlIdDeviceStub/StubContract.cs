@@ -18,6 +18,8 @@ internal static class StubContract
             ["/gpio_state.fcgi"] = ("POST", true)
         };
 
+    internal static string MetricLabel(string path) => Routes.ContainsKey(path) ? path : "/other";
+
     public static IResult? CheckRoute(HttpRequest request, string path)
     {
         if (!Routes.TryGetValue(path, out var contract))

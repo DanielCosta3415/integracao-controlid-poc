@@ -263,8 +263,8 @@ internal sealed class SigningProxyOptions
             throw new InvalidOperationException("Proxy:ForwardBaseUrl must be an absolute HTTP(S) URL without credentials or query string.");
         }
 
-        if (AllowedPathPrefixes.Count == 0)
-            throw new InvalidOperationException("Proxy:AllowedPathPrefixes must not be empty.");
+        if (AllowedPathPrefixes.Any(string.IsNullOrWhiteSpace))
+            throw new InvalidOperationException("Proxy:AllowedPathPrefixes must not contain empty entries.");
     }
 
     public bool IsPathAllowed(PathString path)

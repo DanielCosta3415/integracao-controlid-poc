@@ -11,6 +11,40 @@ namespace Integracao.ControlID.PoC.Tests.Tools;
 public sealed class StubStateBoundaryTests
 {
     [Fact]
+    public void Numeric_upsert_finds_an_existing_id_changed_to_text_by_modify()
+    {
+        var state = new StubState();
+        var query = JsonNode.Parse("""{"object":"sample"}""");
+        state.CreateObjects(JsonNode.Parse("""{"object":"sample","values":{"keep":true}}"""));
+        state.ModifyObjects(JsonNode.Parse("""{"object":"sample","where":{"sample":{"id":1}},"values":{"id":"1"}}"""));
+        AssertJson("""{"sample":[{"id":"1","keep":true}]}""", state.LoadObjects(query));
+        state.CreateOrModifyObjects(JsonNode.Parse("""{"object":"sample","values":{"id":1,"updated":true}}"""));
+        AssertJson("""{"sample":[{"id":1,"keep":true,"updated":true}]}""", state.LoadObjects(query));
+    }
+
+    [Fact]
+    public void Numeric_upsert_matches_textual_ids_without_mutating_the_request()
+    {
+        var state = new StubState();
+        var request = JsonNode.Parse("""{"object":"sample","values":[{"keep":true},{"id":"1","updated":true},{"id":"2"},{}]}""")!;
+        AssertJson("""{"changes":4}""", state.CreateOrModifyObjects(request));
+        AssertJson("""{"sample":[{"id":1,"keep":true,"updated":true},{"id":2},{"id":3}]}""", state.LoadObjects(request));
+        Assert.Equal("1", request["values"]![1]!["id"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Status_groups_unrecognized_paths_without_storing_request_identifiers()
+    {
+        var runtime = new ControlIdDeviceStub::StubRuntimeState();
+        foreach (var path in new[] { "/login.fcgi", "/sample/123", "/sample/456" })
+            runtime.RecordRequest(ControlIdDeviceStub::StubContract.MetricLabel(path), TimeSpan.Zero);
+        var requests = JsonSerializer.SerializeToElement(runtime.CreateStatus()).GetProperty("requests");
+        Assert.Equal(2, requests.EnumerateObject().Count());
+        Assert.Equal(2, requests.GetProperty("/other").GetProperty("count").GetInt32());
+        Assert.Equal(1, requests.GetProperty("/login.fcgi").GetProperty("count").GetInt32());
+    }
+
+    [Fact]
     public void Stub_url_prefers_environment_then_configuration_then_loopback()
     {
         var configuration = new ConfigurationManager();

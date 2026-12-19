@@ -37,7 +37,9 @@ public sealed class RuntimeCapacityMetricsBackgroundService : BackgroundService
         RecordSnapshot();
         using var timer = new PeriodicTimer(_interval, _clock);
 
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        // Disposing the timer ends a pending wait normally, including during host shutdown.
+        using var shutdown = stoppingToken.Register(timer.Dispose);
+        while (await timer.WaitForNextTickAsync())
             RecordSnapshot();
     }
 

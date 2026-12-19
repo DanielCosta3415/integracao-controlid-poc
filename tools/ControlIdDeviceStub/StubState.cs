@@ -712,6 +712,8 @@ sealed class StubState
         foreach (var node in EnumerateNodes(values))
         {
             var incoming = (node?.DeepClone() as JsonObject) ?? new JsonObject();
+            if (allocateId != null && TryGetInt64(incoming["id"]) is long numericId)
+                incoming["id"] = numericId;
             var matchKey = BuildMatchKey(incoming, matchKeys);
             existingByKey.TryGetValue(matchKey, out var existing);
 
@@ -945,6 +947,9 @@ sealed class StubState
 
     private static string BuildMatchKey(JsonObject item, IReadOnlyList<string> matchKeys)
     {
+        if (matchKeys is ["id"] && TryGetInt64(item["id"]) is long id)
+            return id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
         return string.Join('\u001f', matchKeys.Select(key => item[key]?.ToJsonString() ?? string.Empty));
     }
 

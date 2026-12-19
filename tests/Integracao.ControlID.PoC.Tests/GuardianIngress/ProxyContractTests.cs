@@ -10,6 +10,21 @@ namespace Integracao.ControlID.PoC.Tests.GuardianIngress;
 
 public class ProxyContractTests
 {
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void Explicit_blank_prefix_rejects_the_whole_configuration(string prefix)
+    {
+        var options = Options(new()
+        {
+            ["Proxy:SharedKey"] = Guid.NewGuid().ToString(),
+            ["Proxy:AllowedPathPrefixes:0"] = "/notify",
+            ["Proxy:AllowedPathPrefixes:1"] = prefix
+        });
+        var error = Assert.Throws<InvalidOperationException>(options.Validate);
+        Assert.Contains("AllowedPathPrefixes", error.Message);
+    }
+
     private static ProxyOptions Options(Dictionary<string, string?> values) =>
         ProxyOptions.FromConfiguration(new ConfigurationBuilder().AddInMemoryCollection(values).Build());
 

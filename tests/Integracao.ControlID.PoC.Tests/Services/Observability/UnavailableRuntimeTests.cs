@@ -63,7 +63,7 @@ public sealed class UnavailableRuntimeTests
         {
             await worker.StopAsync(timeout.Token);
         }
-        Assert.True(worker.ExecuteTask.IsCompleted);
+        Assert.True(worker.ExecuteTask.IsCompletedSuccessfully);
     }
 
     [Theory]
@@ -100,6 +100,7 @@ public sealed class UnavailableRuntimeTests
             await worker.StopAsync(timeout.Token);
         }
         Assert.True(clock.Disposed);
+        Assert.True(worker.ExecuteTask!.IsCompletedSuccessfully);
     }
 
     private sealed class ManualTimerClock : TimeProvider, ITimer

@@ -9,6 +9,10 @@ como contrato do fabricante.
 
 ## Administração
 
+Em `GET /__stub/status`, as métricas identificam individualmente as rotas do
+contrato estrito. Nos dois modos, as demais rotas entram em `/other`, sem
+armazenar caminhos arbitrários nas estatísticas. Isso não altera o roteamento.
+
 | Método e rota | Finalidade |
 | --- | --- |
 | `GET /__stub/status` | Estado, perfil, massa, cenário e métricas por rota |
@@ -53,7 +57,9 @@ Na criação simples de registros com identidade numérica,
 o simulador reserva os IDs explícitos do lote antes de atribuir os automáticos.
 Por exemplo, em uma coleção vazia, `[{}, {"id": 1}]` recebe os IDs 2 e 1,
 nessa ordem. Já em `create_or_modify_objects.fcgi`, o processamento é sequencial:
-o segundo item desse exemplo atualiza o primeiro. Ao atingir o limite de `Int64`, a busca recomeça no primeiro ID
+o segundo item desse exemplo atualiza o primeiro. Nesse fluxo, `"1"` e `1`
+identificam o mesmo registro quando a chave é um ID numérico.
+Ao atingir o limite de `Int64`, a busca recomeça no primeiro ID
 positivo livre. Essa convenção do simulador não garante comportamento idêntico
 no equipamento físico.
 

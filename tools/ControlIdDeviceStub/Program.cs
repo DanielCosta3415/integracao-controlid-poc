@@ -43,7 +43,7 @@ app.MapMethods("/{**path}", runtime.StrictContract ? [] : ["GET", "POST"], async
     }
     finally
     {
-        runtime.RecordRequest(path, TimeProvider.System.GetElapsedTime(startedAt));
+        runtime.RecordRequest(StubContract.MetricLabel(path), TimeProvider.System.GetElapsedTime(startedAt));
         Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] scenario={runtime.Scenario.Name}");
     }
 });

@@ -168,6 +168,11 @@ dotnet run --project .\tools\ControlIdCallbackSigningProxy\ControlIdCallbackSign
 
 O equipamento deve chamar o proxy. O proxy assina e encaminha para a PoC, mantendo a PoC com `RequireSignedRequests=true`.
 
+Sem uma lista personalizada, o proxy usa os prefixos padrão. Se configurar
+`Proxy:AllowedPathPrefixes`, informe um caminho por índice, por exemplo,
+`Proxy:AllowedPathPrefixes:0` com o valor `/api/notifications`. Uma entrada
+vazia ou composta apenas de espaços impede a inicialização do proxy.
+
 Para eventos assinados gravados pelo `CallbackIngressService`, a chave primária
 do evento deriva do nonce por HMAC com finalidade própria. A gravação do evento
 é também o recibo. A reutilização do nonce, mesmo com outro corpo válido, retorna
