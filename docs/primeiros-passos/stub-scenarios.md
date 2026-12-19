@@ -23,6 +23,24 @@ No modo permissivo, `/make_sip_call.fcgi` exige um objeto com `target`
 textual não vazio. Destinos inválidos recebem HTTP 400 sem alterar a chamada
 atual. A rota não faz parte do subconjunto estrito.
 
+### Filtros de escrita
+
+No modo permissivo, as rotas simuladas `/modify_objects.fcgi` e
+`/destroy_objects.fcgi` exigem que `where` contenha somente a coleção
+indicada em `object`, com pelo menos uma condição. Use um valor escalar
+não nulo ou comparações de inteiros com `>`, `>=`, `<`, `<=`, `=`, `==`,
+`!=` ou `<>`. A alteração também exige um objeto `values` não vazio.
+Filtros vazios, nulos ou com operadores desconhecidos recebem HTTP 400
+(`invalid_body`) sem modificar a coleção.
+
+Consulte os registros antes de escrever: um filtro válido ainda pode
+corresponder a toda a coleção. O simulador altera apenas o primeiro
+registro correspondente e exclui todos os correspondentes na operação
+de exclusão. Uma resposta de sucesso não garante que houve correspondência.
+Confira o resultado com `/load_objects.fcgi`, que continua aceitando
+consultas sem filtro. Essas duas rotas de escrita não fazem parte do modo
+estrito e não definem o comportamento do firmware.
+
 ## Administração
 
 Em `GET /__stub/status`, as métricas identificam individualmente as rotas do

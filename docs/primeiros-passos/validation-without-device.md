@@ -87,6 +87,9 @@ estrito e permissivo:
 
 O modo permissivo também verifica se o simulador permanece sem chamada SIP
 após receber JSON inválido ou um ramal ausente ou de tipo incorreto.
+Para grupos fictícios, testa a rejeição de filtros de escrita vazios ou
+nulos e consulta os dados depois de uma alteração e de uma exclusão
+válidas para conferir que o grupo fora do filtro foi preservado.
 Esses testes usam apenas a memória da instância local dedicada. Não execute
 o procedimento de reinicialização em um equipamento físico.
 

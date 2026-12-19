@@ -366,6 +366,31 @@ try {
             if ((Invoke-Fixture "/get_sip_status.fcgi").in_call -ne $false) { throw "Invalid request activated SIP." }
         }
         $checks.Add("SIP: corpo invalido ou ambiguo recusado sem iniciar chamada.")
+
+        $groupQuery = @{ object = "groups"; fields = @("id", "name") }
+        $before = (Invoke-Fixture "/load_objects.fcgi" -Body $groupQuery).groups
+        foreach ($predicate in @(@{}, @{ id = @{} }, @{ missing = $null })) {
+            $mutation = @{ object = "groups"; where = @{ groups = $predicate }; values = @{ name = "unexpected" } }
+            Invoke-Fixture "/modify_objects.fcgi" -Body $mutation -Expected 400 -ErrorCode "invalid_body" | Out-Null
+            $mutation.Remove("values")
+            Invoke-Fixture "/destroy_objects.fcgi" -Body $mutation -Expected 400 -ErrorCode "invalid_body" | Out-Null
+        }
+        $after = (Invoke-Fixture "/load_objects.fcgi" -Body $groupQuery).groups
+        if ($before.Count -ne 1 -or $after.Count -ne 1 -or $after[0].id -ne $before[0].id -or $after[0].name -cne $before[0].name) {
+            throw "Rejected filters changed the group fixture."
+        }
+        Invoke-Fixture "/create_objects.fcgi" -Body @{ object = "groups"; values = @(@{ id = 2; name = "new" }) } | Out-Null
+        $target = @{ object = "groups"; where = @{ groups = @{ id = @{ ">" = 1 } } }; values = @{ name = "updated" } }
+        Invoke-Fixture "/modify_objects.fcgi" -Body $target | Out-Null
+        $updated = (Invoke-Fixture "/load_objects.fcgi" -Body $groupQuery).groups
+        if ($updated.Count -ne 2 -or $updated[0].name -cne $before[0].name -or $updated[1].name -cne "updated") {
+            throw "Group update escaped its filter."
+        }
+        $target.Remove("values")
+        Invoke-Fixture "/destroy_objects.fcgi" -Body $target | Out-Null
+        $remainingGroups = (Invoke-Fixture "/load_objects.fcgi" -Body $groupQuery).groups
+        if ($remainingGroups.Count -ne 1 -or $remainingGroups[0].id -ne $before[0].id) { throw "Wrong group removed." }
+        $checks.Add("Filtros de escrita: rejeicao sem efeitos e preservacao dos grupos fora do filtro.")
     }
     Test-ResetDuringWrite
     $catalog = Invoke-Fixture "/__stub/catalog" -Method GET

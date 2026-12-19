@@ -14,6 +14,14 @@ internal static class StubEndpointRouter
         if (runtime.StrictContract && !profile.Supports(path))
             return StubContract.Error(501, "fixture_not_supported", "Funcao nao modelada neste perfil sintetico.");
 
+        if (path is "/modify_objects.fcgi" or "/destroy_objects.fcgi")
+        {
+            if (!StubObjectFilter.HasMutationScope(body))
+                return StubContract.Error(400, "invalid_body", "Filtro de escrita ausente ou invalido.");
+            if (path == "/modify_objects.fcgi" && body!["values"] is not JsonObject { Count: > 0 })
+                return StubContract.Error(400, "invalid_body", "Informe os campos a alterar.");
+        }
+
         return path switch
         {
             "/login.fcgi" => Results.Json(new { session = state.Session }),

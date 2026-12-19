@@ -2,6 +2,15 @@ using System.Text.Json.Nodes;
 
 internal static class StubObjectFilter
 {
+    // Reads allow an empty predicate and null matches missing fields. Neither scopes a write.
+    public static bool HasMutationScope(JsonNode? body) =>
+        body is JsonObject request && StubContract.IsText(request["object"]) &&
+        request["where"] is JsonObject { Count: 1 } where &&
+        where[request["object"]!.GetValue<string>()] is JsonObject { Count: > 0 } conditions &&
+        conditions.All(field => !string.IsNullOrWhiteSpace(field.Key) &&
+            (field.Value is JsonValue || field.Value is JsonObject { Count: > 0 } operators &&
+                operators.All(op => TryGetInt64(op.Value).HasValue && ResolveOperator(op.Key) != null)));
+
     public static bool Matches(JsonObject? item, JsonObject? where)
     {
         if (item == null)
@@ -30,23 +39,24 @@ internal static class StubObjectFilter
             if (!existingNumber.HasValue || !requestedNumber.HasValue)
                 return false;
 
-            var matches = operation.Key switch
-            {
-                ">" => existingNumber > requestedNumber,
-                ">=" => existingNumber >= requestedNumber,
-                "<" => existingNumber < requestedNumber,
-                "<=" => existingNumber <= requestedNumber,
-                "!=" or "<>" => existingNumber != requestedNumber,
-                "=" or "==" => existingNumber == requestedNumber,
-                _ => false
-            };
-
-            if (!matches)
+            var compare = ResolveOperator(operation.Key);
+            if (compare == null || !compare(existingNumber.Value, requestedNumber.Value))
                 return false;
         }
 
         return true;
     }
+
+    private static Func<long, long, bool>? ResolveOperator(string operation) => operation switch
+    {
+        ">" => static (left, right) => left > right,
+        ">=" => static (left, right) => left >= right,
+        "<" => static (left, right) => left < right,
+        "<=" => static (left, right) => left <= right,
+        "!=" or "<>" => static (left, right) => left != right,
+        "=" or "==" => static (left, right) => left == right,
+        _ => null
+    };
 
     private static long? TryGetInt64(JsonNode? node)
     {

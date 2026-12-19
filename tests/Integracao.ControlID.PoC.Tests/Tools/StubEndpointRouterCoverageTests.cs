@@ -134,6 +134,79 @@ public sealed class StubEndpointRouterCoverageTests
     }
 
     [Fact]
+    public async Task Invalid_mutation_filters_never_change_the_fixture()
+    {
+        var runtime = new StubRuntimeState();
+        const string query = """{"object":"groups"}""";
+        var before = await Route(runtime, "/load_objects.fcgi", query);
+        Assert.NotEmpty(before["groups"]!.AsArray());
+        string?[] invalid =
+        [
+            null, "[]", "{}", """{"object":"groups"}""",
+            """{"object":"groups","where":{"users":{"id":1}}}""",
+            """{"object":"groups","where":{"groups":{"id":1},"users":{"id":1}}}""",
+            """{"object":"groups","where":{"groups":{}}}""",
+            """{"object":"groups","where":{"groups":{"id":{}}}}""",
+            """{"object":"groups","where":{"groups":{"unknown":null}}}""",
+            """{"object":"groups","where":{"groups":{" ":1}}}""",
+            """{"object":"groups","where":{"groups":{"id":{"?":1}}}}""",
+            """{"object":"groups","where":{"groups":{"id":{">":"invalid"}}}}"""
+        ];
+        foreach (var json in invalid)
+        {
+            foreach (var path in new[] { "/modify_objects.fcgi", "/destroy_objects.fcgi" })
+            {
+                var body = json == null ? null : JsonNode.Parse(json);
+                if (path == "/modify_objects.fcgi" && body is JsonObject obj)
+                    obj["values"] = new JsonObject { ["name"] = "changed" };
+                var error = await Route(runtime, path, body?.ToJsonString(), status: 400);
+                Assert.Equal("invalid_body", error["code"]!.GetValue<string>());
+                Assert.True(JsonNode.DeepEquals(before, await Route(runtime, "/load_objects.fcgi", query)));
+            }
+        }
+        foreach (var values in new JsonNode?[] { null, new JsonArray(), new JsonObject() })
+        {
+            var update = JsonNode.Parse("""{"object":"groups","where":{"groups":{"id":1}}}""")!;
+            if (values != null)
+                update["values"] = values;
+            var error = await Route(runtime, "/modify_objects.fcgi", update.ToJsonString(), status: 400);
+            Assert.Equal("invalid_body", error["code"]!.GetValue<string>());
+            Assert.True(JsonNode.DeepEquals(before, await Route(runtime, "/load_objects.fcgi", query)));
+        }
+    }
+
+    [Fact]
+    public async Task Same_filter_updates_first_match_but_removes_all_matches()
+    {
+        var runtime = new StubRuntimeState();
+        const string query = """{"object":"groups","fields":["id","name"]}""";
+        var original = await Route(runtime, "/load_objects.fcgi", query);
+        await Route(runtime, "/create_objects.fcgi",
+            """{"object":"groups","values":[{"id":2,"name":"second"},{"id":3,"name":"third"}]}""");
+        await Route(runtime, "/modify_objects.fcgi",
+            """{"object":"groups","where":{"groups":{"id":{">":1}}},"values":{"name":"changed"}}""");
+        var updated = await Route(runtime, "/load_objects.fcgi", query);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""
+            [{"id":1,"name":"Administrators"},{"id":2,"name":"changed"},{"id":3,"name":"third"}]
+            """), updated["groups"]));
+
+        await Route(runtime, "/destroy_objects.fcgi", """{"object":"groups","where":{"groups":{"id":{">":1}}}}""");
+        Assert.True(JsonNode.DeepEquals(original, await Route(runtime, "/load_objects.fcgi", query)));
+    }
+
+    [Fact]
+    public async Task Numeric_mutation_filters_preserve_unmatched_rows()
+    {
+        var runtime = new StubRuntimeState();
+        await Route(runtime, "/create_objects.fcgi", """{"object":"groups","values":[{"id":2},{"id":3}]}""");
+        await Route(runtime, "/modify_objects.fcgi",
+            """{"object":"groups","where":{"groups":{"id":{">":1,"<":3}}},"values":{"name":"updated"}}""");
+        await Route(runtime, "/destroy_objects.fcgi", """{"object":"groups","where":{"groups":{"id":{">=":3}}}}""");
+        var result = await Route(runtime, "/load_objects.fcgi", """{"object":"groups","fields":["id","name"]}""");
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"id":1,"name":"Administrators"},{"id":2,"name":"updated"}]"""), result["groups"]));
+    }
+
+    [Fact]
     public async Task Invalid_sip_targets_cannot_start_or_end_a_call()
     {
         var runtime = new StubRuntimeState();
