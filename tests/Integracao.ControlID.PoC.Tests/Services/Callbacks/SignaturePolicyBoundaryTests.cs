@@ -111,6 +111,60 @@ public class SignaturePolicyBoundaryTests
     }
 
     [Fact]
+    public async Task Concurrent_requests_for_one_nonce_have_exactly_one_owner()
+    {
+        var validator = CreateValidator();
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = Enumerable.Range(0, 16).Select(async _ =>
+        {
+            var request = SignedRequest(validator);
+            await start.Task.ConfigureAwait(false);
+            return validator.Validate(request, "");
+        }).ToArray();
+        start.SetResult();
+        var results = await Task.WhenAll(attempts);
+        var owner = Assert.Single(results, result => result.IsAllowed);
+        Assert.NotNull(owner.ReceiptId);
+        Assert.All(results.Where(result => !result.IsAllowed), result =>
+        {
+            Assert.Equal(StatusCodes.Status409Conflict, result.StatusCode);
+            Assert.Null(result.ReceiptId);
+            result.ReleaseAfterFailedPersistence();
+        });
+        Assert.Equal(StatusCodes.Status409Conflict, validator.Validate(SignedRequest(validator), "").StatusCode);
+        owner.ReleaseAfterFailedPersistence();
+        Assert.True(validator.Validate(SignedRequest(validator), "").IsAllowed);
+    }
+
+    [Fact]
+    public void Equal_deadlines_preserve_case_distinct_nonces_and_release_exactly_one_slot()
+    {
+        var validator = CreateValidator(maxTracked: 100);
+        CallbackSignatureValidationResult Reserve(string nonce, string time = "0") =>
+            validator.Validate(SignedRequest(validator, time, nonce), "");
+
+        var first = Reserve("A");
+        Assert.True(first.IsAllowed);
+        Assert.True(Reserve("a").IsAllowed);
+        for (var index = 0; index < 98; index++)
+            Assert.True(Reserve($"fixture-{index}").IsAllowed);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, Reserve("extra").StatusCode);
+
+        first.ReleaseAfterFailedPersistence();
+        Assert.True(Reserve("extra").IsAllowed);
+        first.ReleaseAfterFailedPersistence();
+        Assert.Equal(StatusCodes.Status409Conflict, Reserve("a").StatusCode);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, Reserve("A").StatusCode);
+
+        _clock.Now = DateTimeOffset.UnixEpoch.AddSeconds(60);
+        Assert.True(Reserve("a", "60").IsAllowed);
+        Assert.True(Reserve("extra", "60").IsAllowed);
+        for (var index = 0; index < 98; index++)
+            Assert.True(Reserve($"fixture-{index}", "60").IsAllowed);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, Reserve("overflow", "60").StatusCode);
+    }
+
+    [Fact]
     public void Expiry_preserves_newer_reservations_and_replacements()
     {
         var validator = CreateValidator();
@@ -200,7 +254,7 @@ public class SignaturePolicyBoundaryTests
         Assert.Equal("Callback: tempo de resposta excedido.", message);
     }
 
-    private CallbackSignatureValidator CreateValidator(string key = "fixture")
+    private CallbackSignatureValidator CreateValidator(string key = "fixture", int maxTracked = 10_000)
     {
         var options = new CallbackSecurityOptions
         {
@@ -210,6 +264,7 @@ public class SignaturePolicyBoundaryTests
             TimestampHeaderName = "",
             NonceHeaderName = " ",
             MaxClockSkewSeconds = 1,
+            MaxTrackedNonces = maxTracked,
             NonceTtlSeconds = 60
         };
         return new CallbackSignatureValidator(

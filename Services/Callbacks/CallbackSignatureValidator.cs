@@ -15,7 +15,13 @@ namespace Integracao.ControlID.PoC.Services.Callbacks
         private readonly ILogger<CallbackSignatureValidator> _logger;
         private readonly TimeProvider _timeProvider;
         private readonly Dictionary<string, DateTimeOffset> _seenNonces = new(StringComparer.Ordinal);
-        private readonly PriorityQueue<string, DateTimeOffset> _nonceExpirations = new();
+        // Desempate ordinal: reservas distintas podem vencer no mesmo instante.
+        private readonly SortedSet<(DateTimeOffset ExpiresAt, string Nonce)> _nonceExpirations = new(
+            Comparer<(DateTimeOffset ExpiresAt, string Nonce)>.Create(static (left, right) =>
+            {
+                var order = left.ExpiresAt.CompareTo(right.ExpiresAt);
+                return order != 0 ? order : StringComparer.Ordinal.Compare(left.Nonce, right.Nonce);
+            }));
         private readonly object _nonceGate = new();
 
         public CallbackSignatureValidator(
@@ -96,7 +102,7 @@ namespace Integracao.ControlID.PoC.Services.Callbacks
 
                 expiresAt = now.AddSeconds(Math.Clamp(_options.NonceTtlSeconds, 60, 3600));
                 _seenNonces.Add(nonce, expiresAt);
-                _nonceExpirations.Enqueue(nonce, expiresAt);
+                _nonceExpirations.Add((expiresAt, nonce));
             }
 
             // A chave primária do evento mantém o recibo mesmo após reiniciar o processo.
@@ -113,7 +119,7 @@ namespace Integracao.ControlID.PoC.Services.Callbacks
                 if (_seenNonces.TryGetValue(nonce, out var current) && current == expiresAt)
                 {
                     _seenNonces.Remove(nonce);
-                    _nonceExpirations.Remove(nonce, out _, out _);
+                    _nonceExpirations.Remove((expiresAt, nonce));
                 }
             }
         }
@@ -185,12 +191,16 @@ namespace Integracao.ControlID.PoC.Services.Callbacks
 
         private void RemoveExpiredNonces(DateTimeOffset now)
         {
-            while (_nonceExpirations.TryPeek(out var nonce, out var expiresAt) && expiresAt <= now)
+            while (_nonceExpirations.Count > 0)
             {
-                _nonceExpirations.Dequeue();
+                var entry = _nonceExpirations.Min;
+                if (entry.ExpiresAt > now)
+                    break;
 
-                if (_seenNonces.TryGetValue(nonce, out var trackedExpiration) && trackedExpiration <= now)
-                    _seenNonces.Remove(nonce);
+                _nonceExpirations.Remove(entry);
+                // Remova somente a reserva correspondente, nunca uma substituta com outro vencimento.
+                ((ICollection<KeyValuePair<string, DateTimeOffset>>)_seenNonces)
+                    .Remove(new(entry.Nonce, entry.ExpiresAt));
             }
         }
     }

@@ -175,6 +175,12 @@ Quando a persistência falha, o resultado da validação pode liberar a própria
 reserva de nonce uma única vez. Notificações repetidas da mesma falha não
 liberam a reserva de uma nova tentativa, mesmo que o relógio não tenha avançado.
 
+O validador mantém as reservas em memória por processo. O dicionário controla
+repetições e capacidade; o índice ordenado usa o vencimento e, em caso de
+empate, a comparação ordinal do nonce. As duas estruturas são atualizadas sob
+o mesmo bloqueio. Com a capacidade esgotada, uma repetição continua retornando
+409 e um nonce novo recebe 503, sem expulsar uma reserva ativa.
+
 O `Program.cs` também valida a segurança durante a inicialização:
 
 | Condição | Resultado |

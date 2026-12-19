@@ -16,6 +16,10 @@ equipamento Control iD.
 - transferência binária direta em blocos, limitada a 256 MiB;
 - respostas JSON paginadas sem cópia adicional de `JsonDocument`;
 - até quatro chamadas simultâneas por equipamento e fila máxima de 16;
+- índice de expiração de nonces com remoção por vencimento e identificador em
+  O(log n) após falha de persistência, em vez de busca linear. A contrapartida
+  é consultar o menor vencimento em O(log n) em vez de O(1) e alocar um nó por
+  reserva. Esses custos teóricos não representam uma medição de latência;
 - galeria de logos paralela sob o limitador por equipamento;
 - SQLite com solicitação de `WAL`, espera ocupada de 5 s, chaves estrangeiras e
   `synchronous=NORMAL`. Confira o campo `JournalMode` no log de inicialização:
