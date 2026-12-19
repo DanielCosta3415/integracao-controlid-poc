@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -38,6 +39,25 @@ public sealed class StartupContractTests
         using var redirect = await client.GetAsync("/Auth/LocalLogin?test=1", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.PermanentRedirect, redirect.StatusCode);
         Assert.Equal(new Uri("https://localhost:8443/Auth/LocalLogin?test=1"), redirect.Headers.Location);
+    }
+
+    [Fact]
+    public async Task Development_defaults_migrate_the_isolated_database_without_trusting_extra_proxies()
+    {
+        using var factory = new PocWebApplicationFactory();
+        using var app = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("ForwardedHeaders:Enabled", "true");
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["Database:ApplyMigrationsOnStartup"] = null }));
+        });
+        using var client = app.CreateClient(NoRedirect);
+        await CheckProbeAsync(client, "ready", HttpStatusCode.OK, "Healthy");
+        var options = app.Services.GetRequiredService<IOptions<ForwardedHeadersOptions>>().Value;
+        Assert.All(options.KnownProxies, address => Assert.True(IPAddress.IsLoopback(address)));
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IntegracaoControlIDContext>();
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]

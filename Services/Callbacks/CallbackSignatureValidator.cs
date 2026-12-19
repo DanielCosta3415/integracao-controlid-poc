@@ -197,7 +197,7 @@ namespace Integracao.ControlID.PoC.Services.Callbacks
 
     public sealed class CallbackSignatureValidationResult
     {
-        private readonly Action? _releaseReservation;
+        private Action? _releaseReservation;
 
         private CallbackSignatureValidationResult(bool isAllowed, int statusCode, string message, Action? releaseReservation = null)
         {
@@ -211,7 +211,8 @@ namespace Integracao.ControlID.PoC.Services.Callbacks
         public int StatusCode { get; }
         public string Message { get; }
 
-        internal void ReleaseAfterFailedPersistence() => _releaseReservation?.Invoke();
+        // Uma nova tentativa pode reservar o mesmo nonce no mesmo instante.
+        internal void ReleaseAfterFailedPersistence() => Interlocked.Exchange(ref _releaseReservation, null)?.Invoke();
 
         internal Guid? ReceiptId { get; private init; }
 

@@ -23,6 +23,7 @@ public sealed class SqliteRuntimePolicyTests
             var journalMode = await policy.ApplyAsync(context, TestContext.Current.CancellationToken);
 
             Assert.Equal("wal", journalMode, ignoreCase: true);
+            Assert.Equal(System.Data.ConnectionState.Closed, context.Database.GetDbConnection().State);
         }
         finally
         {
@@ -64,6 +65,33 @@ public sealed class SqliteRuntimePolicyTests
         finally
         {
             DeleteDatabaseFiles(databasePath);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sensitive_column_probe_preserves_connection_ownership_after_schema_error_and_retry(bool alreadyOpen)
+    {
+        var path = BuildTemporaryDatabasePath();
+        try
+        {
+            var token = TestContext.Current.CancellationToken;
+            await using var context = CreateContext(path);
+            var connection = context.Database.GetDbConnection();
+            if (alreadyOpen)
+                await connection.OpenAsync(token);
+            var initialState = connection.State;
+            var store = new SensitiveDataProtectionStore(context, TestDataProtection.CreateSensitiveDataProtector());
+            await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => store.HasUnprotectedValuesAsync(token));
+            Assert.Equal(initialState, connection.State);
+            await context.Database.EnsureCreatedAsync(token);
+            Assert.False(await store.HasUnprotectedValuesAsync(token));
+            Assert.Equal(initialState, connection.State);
+        }
+        finally
+        {
+            DeleteDatabaseFiles(path);
         }
     }
 

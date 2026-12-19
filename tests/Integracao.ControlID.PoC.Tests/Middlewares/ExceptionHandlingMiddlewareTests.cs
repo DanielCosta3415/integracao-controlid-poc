@@ -23,6 +23,31 @@ public sealed class ExceptionHandlingMiddlewareTests
     }
 
     [Fact]
+    public async Task Explicitly_rejected_html_does_not_override_json()
+    {
+        var context = CreateContext("/Home/Index", "application/json, text/html;q=0, application/xhtml+xml;q=0");
+        await CreateMiddleware().InvokeAsync(context);
+        Assert.Equal(StatusCodes.Status500InternalServerError, context.Response.StatusCode);
+        Assert.StartsWith("application/json", context.Response.ContentType);
+        Assert.DoesNotContain("sensitive-internal-detail", await ReadResponseAsync(context));
+    }
+
+    [Theory]
+    [InlineData(null, "application/json")]
+    [InlineData("", "application/json")]
+    [InlineData("application/xhtml+xml", "text/html")]
+    [InlineData("text/html;q=0, application/xhtml+xml;q=0.5", "application/json")]
+    [InlineData("application/xhtml+xml, text/html;q=0", "application/json")]
+    [InlineData("application/xhtml+xml;q=0", "application/json")]
+    public async Task Error_format_respects_accepted_browser_types(string? accept, string expected)
+    {
+        var context = CreateContext("/Home/Index", accept);
+        await CreateMiddleware().InvokeAsync(context);
+        Assert.StartsWith(expected, context.Response.ContentType);
+        Assert.DoesNotContain("sensitive-internal-detail", await ReadResponseAsync(context));
+    }
+
+    [Fact]
     public async Task InvokeAsync_ReturnsJsonForApiRequestWithoutInternalDetails()
     {
         var context = CreateContext("/api/notifications/card", null);

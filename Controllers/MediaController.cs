@@ -216,7 +216,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 return View("AdMode", model);
             }
 
-            if (model.VideoFile == null || model.VideoFile.Length == 0)
+            if (model.VideoFile == null || model.VideoFile.Length <= 0)
             {
                 model.ResultMessage = "Selecione um arquivo MP4 válido para envio.";
                 model.ResultStatusType = "danger";
@@ -249,11 +249,12 @@ namespace Integracao.ControlID.PoC.Controllers
                     await using var stream = model.VideoFile.OpenReadStream();
                     for (var chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++)
                     {
+                        var expected = (int)Math.Min(chunkSize, model.VideoFile.Length - (long)chunkIndex * chunkSize);
                         var length = await ReadChunkAsync(
                             stream,
-                            buffer.AsMemory(0, chunkSize),
+                            buffer.AsMemory(0, expected),
                             HttpContext.RequestAborted);
-                        if (length == 0)
+                        if (length != expected)
                             throw new InvalidDataException("O arquivo MP4 terminou antes do tamanho declarado.");
 
                         if (chunkIndex == 0)

@@ -203,6 +203,18 @@ public class EventFlowTests
     }
 
     [Theory]
+    [InlineData("\"unknown\"")]
+    [InlineData("\"9223372036854775808\"")]
+    [InlineData("false")]
+    public async Task Malformed_turnstile_record_never_matches_the_requested_event(string id)
+    {
+        var device = new DeviceScenario();
+        device.Handler.EnqueueJson("{\"catra_events\":[{\"id\":" + id + "}]}");
+        Assert.IsType<NotFoundResult>(await Catra(device).Details(Id));
+        AssertTarget(device, "catra_events");
+    }
+
+    [Theory]
     [InlineData(HttpStatusCode.OK, "[]")]
     [InlineData(HttpStatusCode.BadRequest, "[{\"id\":5000000001}]")]
     public async Task Empty_or_failed_reads_do_not_render_a_record(HttpStatusCode status, string rows)

@@ -9,6 +9,19 @@ de interpretar um campo como definitivo.
 
 ## Camadas de erro
 
+Em caso de exceção não tratada, as rotas de API, Push e callbacks
+identificadas pelo middleware recebem JSON. Nas páginas MVC, o servidor
+usa HTML quando o cabeçalho `Accept` inclui `text/html` ou
+`application/xhtml+xml` com qualidade diferente de zero. Sem essa indicação,
+a resposta de erro é JSON. A recusa explícita de HTML (`text/html;q=0`)
+prevalece mesmo quando o navegador aceita XHTML.
+
+No envio de vídeo MP4, cada bloco precisa conter a quantidade de bytes
+prevista para sua posição, inclusive o último. Se a leitura terminar antes,
+a PoC não envia o bloco incompleto nem solicita a ativação do vídeo.
+Blocos anteriores podem já ter sido recebidos pelo equipamento. Confira
+o estado do dispositivo e a integridade do arquivo antes de repetir a operação.
+
 Na consulta da OpenVPN, as informações gerais, o estado da conexão e a
 presença do arquivo vêm de três consultas. Se a estrutura das informações
 gerais não permitir a leitura dos campos, a tela exibe um aviso sem confirmar

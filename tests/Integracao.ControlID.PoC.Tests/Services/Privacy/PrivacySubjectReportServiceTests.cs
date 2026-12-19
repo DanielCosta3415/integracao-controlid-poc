@@ -7,6 +7,23 @@ namespace Integracao.ControlID.PoC.Tests.Services.Privacy;
 
 public class PrivacySubjectReportServiceTests
 {
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task ReadCounts_preserves_column_order_and_defaults_only_when_no_row_exists(int rows)
+    {
+        using var database = new SqliteTestDatabase();
+        await using var command = database.Connection.CreateCommand();
+        command.CommandText = "SELECT 1,2,3,4,5,6,7,8 LIMIT @rows";
+        command.Parameters.AddWithValue("@rows", rows);
+        var token = TestContext.Current.CancellationToken;
+        await using var reader = await command.ExecuteReaderAsync(token);
+        var counts = await PrivacySubjectReportService.ReadCountsAsync(reader, token);
+        Assert.Equal(new PrivacySubjectReportService.RelatedRecordCounts(
+            rows, 2 * rows, 3 * rows, 4 * rows, 5 * rows, 6 * rows, 7 * rows, 8 * rows), counts);
+        Assert.False(reader.IsClosed);
+    }
+
     [Fact]
     public async Task BuildReportAsync_ReturnsCountsWithoutSensitivePayloads()
     {

@@ -26,17 +26,19 @@ public sealed class SqliteRuntimePolicy
         if (mustClose)
             await connection.OpenAsync(cancellationToken);
 
+        object? result;
         try
         {
             await using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA journal_mode=WAL;";
-            var result = await command.ExecuteScalarAsync(cancellationToken);
-            return Convert.ToString(result, System.Globalization.CultureInfo.InvariantCulture) ?? "unknown";
+            result = await command.ExecuteScalarAsync(cancellationToken);
         }
         finally
         {
             if (mustClose)
                 await connection.CloseAsync();
         }
+
+        return Convert.ToString(result, System.Globalization.CultureInfo.InvariantCulture) ?? "unknown";
     }
 }

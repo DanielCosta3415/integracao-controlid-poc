@@ -232,7 +232,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 else
                 {
                     if (string.IsNullOrWhiteSpace(deviceName))
-                        deviceName = DeviceModelMapper.GetDeviceNameBySerial(serial ?? string.Empty);
+                        deviceName = DeviceModelMapper.GetDeviceNameBySerial(serial);
 
                     _officialApi.InvalidateDeviceSessionOnDestinationChange(baseUrl);
                     HttpContext.Session.SetString(SessionDeviceAddressKey, baseUrl);
@@ -376,7 +376,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         private static string Trim(string value, int maxLength)
         {
-            if (string.IsNullOrWhiteSpace(value) || value.Length <= maxLength)
+            if (value.Length <= maxLength)
                 return value;
 
             return value.Substring(0, maxLength - 3) + "...";
@@ -393,19 +393,18 @@ namespace Integracao.ControlID.PoC.Controllers
 
     public static class DeviceModelMapper
     {
-        public static string GetDeviceNameBySerial(string serial)
+        public static string GetDeviceNameBySerial(string? serial)
         {
             if (string.IsNullOrWhiteSpace(serial))
                 return "Equipamento desconhecido";
 
-            // Exemplos: ajuste conforme seus padrões reais
+            // O prefixo é apenas uma indicação, não uma confirmação de compatibilidade.
             if (serial.StartsWith("19"))
                 return "iDFace";
             if (serial.StartsWith("12"))
                 return "iDAccess";
             if (serial.StartsWith("20"))
                 return "iDBlock";
-            // Adicione mais padrões aqui conforme necessário
 
             return "Modelo não identificado";
         }

@@ -178,8 +178,8 @@ namespace Integracao.ControlID.PoC.Controllers
         }
 
         private async Task<List<CatraEventRecord>> LoadCatraEventsAsync(
-            string? deviceAddress = null,
-            string? sessionString = null,
+            string deviceAddress,
+            string sessionString,
             long? id = null)
         {
             object payload = id.HasValue
@@ -190,10 +190,8 @@ namespace Integracao.ControlID.PoC.Controllers
                 }
                 : new { @object = "catra_events" };
 
-            var (result, document) = string.IsNullOrWhiteSpace(deviceAddress)
-                ? await _officialApi.InvokeJsonAsync("load-objects", payload)
-                : await _officialApi.InvokeJsonDirectAsync(
-                    "load-objects", deviceAddress, sessionString ?? string.Empty, payload, cancellationToken: HttpContext.RequestAborted);
+            var (result, document) = await _officialApi.InvokeJsonDirectAsync(
+                "load-objects", deviceAddress, sessionString, payload, cancellationToken: HttpContext.RequestAborted);
             EnsureSuccess(result, "Erro ao consultar eventos da catraca");
 
             if (document == null)
@@ -258,7 +256,7 @@ namespace Integracao.ControlID.PoC.Controllers
         {
             return new CatraEventRecord
             {
-                Id = GetInt64(element, "id"),
+                Id = GetNullableInt64(element, "id").GetValueOrDefault(),
                 Direction = GetInt32(element, "direction"),
                 Time = GetFlexibleDateTime(element, "time", "event_time", "timestamp"),
                 Info = GetString(element, "info", "message", "reason") ?? string.Empty,
@@ -318,23 +316,6 @@ namespace Integracao.ControlID.PoC.Controllers
             }
 
             return null;
-        }
-
-        private static long GetInt64(JsonElement element, params string[] propertyNames)
-        {
-            foreach (var propertyName in propertyNames)
-            {
-                if (!element.TryGetProperty(propertyName, out var property))
-                    continue;
-
-                if (property.ValueKind == JsonValueKind.Number && property.TryGetInt64(out var number))
-                    return number;
-
-                if (property.ValueKind == JsonValueKind.String && long.TryParse(property.GetString(), out number))
-                    return number;
-            }
-
-            return 0;
         }
 
         private static long? GetNullableInt64(JsonElement element, params string[] propertyNames)

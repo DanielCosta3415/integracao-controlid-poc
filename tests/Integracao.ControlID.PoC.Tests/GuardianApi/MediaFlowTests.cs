@@ -239,10 +239,11 @@ public class MediaFlowTests
 
     [Theory]
     [InlineData("sample.mp4", 0)]
+    [InlineData(null, 12)]
     [InlineData("sample.avi", 12)]
     [InlineData("fake.mp4", 12)]
     [InlineData("sample.mp4", 256 * 1024 * 1024 + 1)]
-    public async Task Invalid_video_only_refreshes_state(string name, int declaredLength)
+    public async Task Invalid_video_only_refreshes_state(string? name, int declaredLength)
     {
         var scenario = new DeviceScenario();
         scenario.Handler.EnqueueJson("""{"video_player":{"custom_video_enabled":1}}""");
@@ -252,7 +253,7 @@ public class MediaFlowTests
         using var stream = new MemoryStream(bytes);
         var input = new AdVideoManageViewModel
         {
-            VideoFile = new FormFile(stream, 0, declaredLength, "VideoFile", name)
+            VideoFile = new FormFile(stream, 0, declaredLength, "VideoFile", name!)
             {
                 Headers = new HeaderDictionary(),
                 ContentType = "video/mp4"
@@ -393,6 +394,35 @@ public class MediaFlowTests
         Assert.Same(input, Model<PhotoUploadViewModel>(await controller.Upload(input)));
         Assert.False(controller.ModelState.IsValid);
         Assert.Empty(scenario.Handler.Requests);
+    }
+
+    [Theory]
+    [InlineData(12)]
+    [InlineData(131084)]
+    public async Task Short_nonempty_final_block_is_not_sent_or_activated(int actual)
+    {
+        var device = new DeviceScenario();
+        device.Handler.Respond = request => new Uri(request.Url).AbsolutePath == "/get_configuration.fcgi"
+            ? (HttpStatusCode.OK, """{"video_player":{"custom_video_enabled":false}}""")
+            : (HttpStatusCode.OK, "{}");
+        var bytes = new byte[actual];
+        "ftyp"u8.CopyTo(bytes.AsSpan(4));
+        using var stream = new MemoryStream(bytes);
+        var input = new AdVideoManageViewModel
+        {
+            EnableAfterUpload = true,
+            ChunkSizeKb = 128,
+            VideoFile = new FormFile(stream, 0, actual + 1, "VideoFile", "fixture.mp4")
+            {
+                Headers = new HeaderDictionary(),
+                ContentType = "video/mp4"
+            }
+        };
+        var result = Model<AdVideoManageViewModel>(await CreateController(device).UploadAdVideo(input));
+        Assert.Equal("danger", result.ResultStatusType);
+        Assert.False(result.CustomVideoEnabled);
+        Assert.Equal(Enumerable.Repeat("/send_video.fcgi", actual / (128 * 1024)).Append("/get_configuration.fcgi"),
+            device.Handler.Requests.Select(request => new Uri(request.Url).AbsolutePath));
     }
 
     [Theory]

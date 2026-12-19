@@ -91,13 +91,16 @@ namespace Integracao.ControlID.PoC.Middlewares
                 return true;
             }
 
-            var acceptedMediaTypes = request.GetTypedHeaders().Accept;
-            if (acceptedMediaTypes is null || acceptedMediaTypes.Count == 0)
-                return true;
+            var acceptsXhtml = false;
+            foreach (var mediaType in request.GetTypedHeaders().Accept)
+            {
+                if (string.Equals(mediaType.MediaType.Value, "text/html", StringComparison.OrdinalIgnoreCase))
+                    return mediaType.Quality is 0;
 
-            return !acceptedMediaTypes.Any(mediaType =>
-                mediaType.MediaType.Value?.Equals("text/html", StringComparison.OrdinalIgnoreCase) == true ||
-                mediaType.MediaType.Value?.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase) == true);
+                if (string.Equals(mediaType.MediaType.Value, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase))
+                    acceptsXhtml |= mediaType.Quality is not 0;
+            }
+            return !acceptsXhtml;
         }
     }
 }

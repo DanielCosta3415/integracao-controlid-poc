@@ -233,6 +233,7 @@ public sealed class PrivacySubjectReportService
         if (openedHere)
             await connection.OpenAsync(cancellationToken);
 
+        RelatedRecordCounts counts;
         try
         {
             await using var command = connection.CreateCommand();
@@ -252,24 +253,32 @@ public sealed class PrivacySubjectReportService
                 """;
 
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            if (!await reader.ReadAsync(cancellationToken))
-                return RelatedRecordCounts.Empty;
-
-            return new RelatedRecordCounts(
-                reader.GetInt32(0),
-                reader.GetInt32(1),
-                reader.GetInt32(2),
-                reader.GetInt32(3),
-                reader.GetInt32(4),
-                reader.GetInt32(5),
-                reader.GetInt32(6),
-                reader.GetInt32(7));
+            counts = await ReadCountsAsync(reader, cancellationToken);
         }
         finally
         {
             if (openedHere)
                 await connection.CloseAsync();
         }
+
+        return counts;
+    }
+
+    internal static async Task<RelatedRecordCounts> ReadCountsAsync(
+        System.Data.Common.DbDataReader reader, CancellationToken cancellationToken)
+    {
+        if (!await reader.ReadAsync(cancellationToken))
+            return RelatedRecordCounts.Empty;
+
+        return new RelatedRecordCounts(
+            reader.GetInt32(0),
+            reader.GetInt32(1),
+            reader.GetInt32(2),
+            reader.GetInt32(3),
+            reader.GetInt32(4),
+            reader.GetInt32(5),
+            reader.GetInt32(6),
+            reader.GetInt32(7));
     }
 
     private static string AddParameters(
@@ -292,7 +301,7 @@ public sealed class PrivacySubjectReportService
 
     private sealed record MatchedUser(long Id, string Username, string Registration);
 
-    private sealed record RelatedRecordCounts(
+    internal sealed record RelatedRecordCounts(
         int Sessions,
         int Photos,
         int BiometricTemplates,

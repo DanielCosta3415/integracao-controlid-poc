@@ -171,6 +171,10 @@ A segurança do Monitor é configurada por `CallbackSecurityOptions`, carregada 
 
 A comparação da chave usa `CryptographicOperations.FixedTimeEquals`, evitando comparação simples de strings para o segredo.
 
+Quando a persistência falha, o resultado da validação pode liberar a própria
+reserva de nonce uma única vez. Notificações repetidas da mesma falha não
+liberam a reserva de uma nova tentativa, mesmo que o relógio não tenha avançado.
+
 O `Program.cs` também valida a segurança durante a inicialização:
 
 | Condição | Resultado |

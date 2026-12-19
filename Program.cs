@@ -348,9 +348,11 @@ RuntimeSecurityValidator.Validate(app);
 
 if (args.Contains("--Auth:ProvisionAdministrator=true", StringComparer.OrdinalIgnoreCase))
 {
-    await using var provisioningHost = app;
-    await using var scope = app.Services.CreateAsyncScope();
-    await LocalAdministratorProvisioning.RunAsync(scope.ServiceProvider.GetRequiredService<UserRepository>());
+    await using (app)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        await LocalAdministratorProvisioning.RunAsync(scope.ServiceProvider.GetRequiredService<UserRepository>());
+    }
     return;
 }
 

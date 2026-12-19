@@ -95,6 +95,36 @@ public class SignaturePolicyBoundaryTests
     }
 
     [Fact]
+    public void Repeated_failure_notification_cannot_release_a_retry_in_the_same_clock_tick()
+    {
+        var validator = CreateValidator();
+        var request = SignedRequest(validator);
+        var first = validator.Validate(request, "");
+        Assert.True(first.IsAllowed);
+        first.ReleaseAfterFailedPersistence();
+        var retry = validator.Validate(request, "");
+        Assert.True(retry.IsAllowed);
+        first.ReleaseAfterFailedPersistence();
+        Assert.Equal(StatusCodes.Status409Conflict, validator.Validate(request, "").StatusCode);
+        retry.ReleaseAfterFailedPersistence();
+        Assert.True(validator.Validate(request, "").IsAllowed);
+    }
+
+    [Fact]
+    public void Late_failure_after_expiry_does_not_affect_other_reservations()
+    {
+        var validator = CreateValidator();
+        var first = validator.Validate(SignedRequest(validator), "");
+        Assert.True(first.IsAllowed);
+        _clock.Now = DateTimeOffset.UnixEpoch.AddSeconds(61);
+        var other = SignedRequest(validator, "61", "other");
+        Assert.True(validator.Validate(other, "").IsAllowed);
+        first.ReleaseAfterFailedPersistence();
+        Assert.Equal(StatusCodes.Status409Conflict, validator.Validate(other, "").StatusCode);
+        Assert.True(validator.Validate(SignedRequest(validator, "61"), "").IsAllowed);
+    }
+
+    [Fact]
     public void ReleaseAfterFailedPersistence_ExpiredReservationCannotReleaseItsReplacement()
     {
         var validator = CreateValidator();

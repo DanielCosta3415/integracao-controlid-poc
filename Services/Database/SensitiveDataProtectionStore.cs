@@ -57,6 +57,7 @@ public sealed class SensitiveDataProtectionStore
         if (openedHere)
             await connection.OpenAsync(cancellationToken);
 
+        object? result;
         try
         {
             await using var command = connection.CreateCommand();
@@ -71,13 +72,15 @@ public sealed class SensitiveDataProtectionStore
                 )
                 """);
             command.CommandText = $"SELECT {string.Join(" OR ", checks)};";
-            return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) != 0;
+            result = await command.ExecuteScalarAsync(cancellationToken);
         }
         finally
         {
             if (openedHere)
                 await connection.CloseAsync();
         }
+
+        return Convert.ToInt32(result) != 0;
     }
 
     public async Task<int> ProtectLegacyValuesAsync(CancellationToken cancellationToken = default)

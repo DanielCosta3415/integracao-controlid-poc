@@ -131,10 +131,12 @@ public class OperationModeBoundaryTests
                 ? (HttpStatusCode.OK, "[]")
                 : throw new HttpRequestException("fixture-detail")
         };
-        var model = new OperationModesViewModel { SessionValidated = true };
+        const string configured = "https://callback.invalid/root";
+        var model = new OperationModesViewModel { SessionValidated = true, CallbackBaseUrl = configured };
 
         var result = await Create(db, handler).ValidateSession(model);
 
+        Assert.Equal(configured, model.CallbackBaseUrl);
         Assert.Same(model, Assert.IsType<ViewResult>(result).Model);
         Assert.False(string.IsNullOrWhiteSpace(model.ErrorMessage));
         Assert.DoesNotContain("fixture-detail", model.ErrorMessage);
@@ -145,6 +147,30 @@ public class OperationModeBoundaryTests
         Assert.Equal("unknown", model.CurrentModeKey);
         Assert.Null(model.DetectedProductModel);
         Assert.Equal(3, model.Profiles.Count);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("[]")]
+    public async Task Missing_configuration_keeps_mode_unknown_without_discarding_session_and_serial(string configuration)
+    {
+        using var db = new SqliteTestDatabase();
+        var handler = new RecordingHttpMessageHandler
+        {
+            Respond = request => new Uri(request.Url).AbsolutePath switch
+            {
+                "/get_configuration.fcgi" => (HttpStatusCode.OK, configuration),
+                "/session_is_valid.fcgi" => (HttpStatusCode.OK, """{"session_is_valid":1}"""),
+                "/system_information.fcgi" => (HttpStatusCode.OK, """{"serial":"synthetic"}"""),
+                _ => throw new InvalidOperationException()
+            }
+        };
+        var result = await Create(db, handler).Index();
+        var model = Assert.IsType<OperationModesViewModel>(Assert.IsType<ViewResult>(result).Model);
+        Assert.True(model.SessionValidated);
+        Assert.Equal("synthetic", model.DetectedSerialNumber);
+        Assert.Equal("unknown", model.CurrentModeKey);
+        Assert.Equal(3, handler.Requests.Count);
     }
 
     [Theory]

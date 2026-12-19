@@ -79,6 +79,21 @@ public class BoundaryHelperTests
     }
 
     [Fact]
+    public async Task Saving_a_bare_file_name_does_not_require_a_parent_directory()
+    {
+        var name = $"poc-file-{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await FileHelper.SaveFileAsync(name, [17, 21]);
+            Assert.Equal(new byte[] { 17, 21 }, await File.ReadAllBytesAsync(name, TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            File.Delete(name);
+        }
+    }
+
+    [Fact]
     public async Task File_round_trip_creates_missing_directory_replaces_bytes_and_reports_missing_file()
     {
         var root = Directory.CreateTempSubdirectory("poc-helper-");

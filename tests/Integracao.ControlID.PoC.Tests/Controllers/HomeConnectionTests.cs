@@ -112,6 +112,8 @@ public class HomeConnectionTests
         await controller.ConnectToDevice(_panel);
         var session = controller.HttpContext.Session;
         Assert.Equal("success", controller.TempData["StatusType"]);
+        Assert.Contains($"(Serial: {(serial.Length == 0 ? "n/d" : serial)})",
+            Assert.IsType<string>(controller.TempData["StatusMessage"]));
         Assert.Equal(name, session.GetString("ControlID_DeviceName"));
         Assert.Equal(serial, session.GetString("ControlID_DeviceSerial"));
         Assert.Equal(firmware, session.GetString("ControlID_DeviceFirmware"));
