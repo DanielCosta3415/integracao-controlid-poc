@@ -140,7 +140,32 @@ Na CI, o Chromium repete a jornada com os scripts próprios de `wwwroot/js` inst
 
 O arquivo `razor-summary.json` registra a cobertura do JavaScript nas páginas Razor antes dos cenários isolados. O arquivo `summary.json` inclui também controles legados em uma página sintética. Nenhum desses relatórios mede a cobertura do C# nem comprova o funcionamento com equipamento físico.
 
-O último comando é um diagnóstico local separado: leia o XML Cobertura indicado pelo teste, por pacote. Inclui a aplicação, as migrações instrumentáveis, o simulador e o proxy, sem as exclusões por arquivo do perfil histórico. Mede apenas o que roda no processo de testes; não soma execuções externas do servidor. Não combine esses percentuais com os do JavaScript ou do perfil histórico. Esses perfis não medem CSS, Docker ou equipamento físico. A retenção em PowerShell tem medição separada, sem piso percentual.
+O último comando é um diagnóstico local separado. Inclui a aplicação, as migrações instrumentáveis, o simulador e o proxy, sem as exclusões por arquivo do perfil histórico. Mede apenas o que roda no processo de testes; não soma execuções externas do servidor. Não combine esses percentuais com os do JavaScript ou do perfil histórico. Esses perfis não medem CSS, Docker ou equipamento físico. A retenção em PowerShell tem medição separada, sem piso percentual.
+
+#### Conferência do perfil completo
+
+Após a aprovação dos testes, informe o diretório de anexos da mesma execução,
+que contém `coverage.json` e `coverage.cobertura.xml`. Use Python 3, sem pacotes
+adicionais:
+
+```powershell
+$coleta = Read-Host "Diretório de anexos indicado pelo dotnet test"
+python -X utf8 -B tests/scripts/full_coverage.py "$coleta"
+python -X utf8 -B tests/scripts/test_full_coverage.py
+```
+
+O primeiro comando Python conta as ramificações individuais no JSON e confere
+os quatro totais de linhas e ramificações com o cabeçalho do XML. Somar apenas
+as condições por linha do XML pode omitir saltos. A conferência separa C# da
+aplicação, Razor, simulador e proxy, mantendo todos no total. Reprova módulos
+ausentes, domínios sem medição e totais divergentes. Totais iguais não provam
+que os arquivos vieram da mesma execução. O segundo comando testa o diagnóstico.
+
+Uma conferência bem-sucedida não implica cobertura integral. Em Razor, o
+compilador inclui verificações de alteração de conteúdo e de valores de rota
+dos auxiliares de marcação. Uma linha da view pode representar vários saltos
+gerados. Investigue-os antes de atribuir uma lacuna a uma regra da aplicação.
+Não publique o JSON bruto: pode conter caminhos absolutos da máquina.
 
 ### Retenção do SQLite e isolamento de testes
 
