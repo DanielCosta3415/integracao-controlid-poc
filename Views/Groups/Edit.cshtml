@@ -21,7 +21,7 @@
     <section class="detail-card app-stack">
         <div class="entity-overview">
             <div class="entity-overview__item"><span>ID</span><strong>@Model.Id</strong></div>
-            <div class="entity-overview__item"><span>Nome atual</span><strong>@(string.IsNullOrWhiteSpace(Model.Name) ? "Não definido" : Model.Name)</strong></div>
+            <div class="entity-overview__item"><span>Nome informado</span><strong>@(string.IsNullOrWhiteSpace(Model.Name) ? "Não definido" : Model.Name)</strong></div>
         </div>
         <div class="app-note">Esta edição trabalha apenas com os campos confirmados para o objeto oficial `groups`.</div>
     </section>
@@ -35,6 +35,7 @@
         </div>
 
         <form asp-action="Edit" method="post" autocomplete="off" class="form-section">
+            <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
             <input type="hidden" asp-for="Id" />
             <div class="app-form-grid">
                 <div>

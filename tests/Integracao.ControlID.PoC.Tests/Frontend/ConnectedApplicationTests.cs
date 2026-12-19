@@ -7,9 +7,11 @@ using Integracao.ControlID.PoC.Data;
 using Integracao.ControlID.PoC.Models.Database;
 using Integracao.ControlID.PoC.Services.ControlIDApi;
 using Integracao.ControlID.PoC.Services.Push;
+using Integracao.ControlID.PoC.Tests.TestSupport;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.Hosting;
 using Stub = ControlIdDeviceStub::StubRuntimeState;
 using Router = ControlIdDeviceStub::StubEndpointRouter;
@@ -22,10 +24,10 @@ public sealed partial class ConnectedApplicationTests
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> _devicePosts = new();
 
     private WebApplicationFactory<Program> WithDevice(PocWebApplicationFactory factory, Stub runtime,
-        Action<HttpRequest, byte[]>? observe = null, Func<Task>? delayValidation = null) =>
+        Action<HttpRequest, byte[]>? observe = null, Func<Task>? delayValidation = null, string? loseResponseAt = null) =>
         factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
             services.AddHttpClient(OfficialApiInvokerService.HttpClientName)
-                .ConfigurePrimaryHttpMessageHandler(sp => new DeviceHandler(runtime, sp, _devicePosts, observe, delayValidation))));
+                .ConfigurePrimaryHttpMessageHandler(sp => new DeviceHandler(runtime, sp, _devicePosts, observe, delayValidation, loseResponseAt))));
 
     private async Task<string> ConnectAdministratorAsync(HttpClient client)
     {
@@ -105,6 +107,9 @@ public sealed partial class ConnectedApplicationTests
         Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
         await Post(client, "/Groups/Create", "/Groups/Create", new() { ["Name"] = "SyntheticGroup" });
         var groups = await Page(client, "/Groups");
+        Assert.Contains("Grupo criado com sucesso.", groups);
+        Assert.Contains("alert-success", groups);
+        Assert.DoesNotContain("Grupo criado com sucesso.", await Page(client, "/Groups"));
         Assert.Contains("SyntheticGroup", groups);
         Assert.DoesNotContain("ForbiddenGroup", groups);
         await AssertRejectedUploadsAsync(client);
@@ -118,6 +123,51 @@ public sealed partial class ConnectedApplicationTests
         using var loggedOut = await client.GetAsync("/Groups", _token);
         Assert.Equal(HttpStatusCode.Redirect, loggedOut.StatusCode);
         Assert.Contains("/Auth/LocalLogin", loggedOut.Headers.Location!.AbsolutePath);
+    }
+
+    [Theory]
+    [InlineData("/Groups/Create", "/create_objects.fcgi")]
+    [InlineData("/Groups/Edit/1", "/modify_objects.fcgi")]
+    [InlineData("/Groups/Delete/1", "/destroy_objects.fcgi")]
+    public async Task Lost_group_acknowledgement_requires_reconciliation_without_replay(string path, string endpoint)
+    {
+        using var factory = new PocWebApplicationFactory();
+        var runtime = new Stub();
+        runtime.Device.CreateObjects(JsonNode.Parse("""{"object":"groups","values":[{"name":"SyntheticSentinel"}]}"""));
+        var log = new RecordingLog<OfficialApiInvokerService>(LogLevel.Error);
+        using var device = WithDevice(factory, runtime, loseResponseAt: endpoint);
+        using var app = device.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddSingleton<ILogger<OfficialApiInvokerService>>(log)));
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        var form = PostForm(await Page(client, path), path);
+        var fields = new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = AntiforgeryToken(form),
+            ["Name"] = "SyntheticChange"
+        };
+        if (path != "/Groups/Create")
+            fields["Id"] = "1";
+        using var response = await client.PostAsync(FormAction(form), new FormUrlEncodedContent(fields), _token);
+        var deleted = endpoint == "/destroy_objects.fcgi";
+        Assert.Equal(deleted ? HttpStatusCode.Redirect : HttpStatusCode.OK, response.StatusCode);
+        var listing = await Page(client, "/Groups");
+        var feedback = WebUtility.HtmlDecode(deleted ? listing : await response.Content.ReadAsStringAsync(_token));
+        Assert.Single(_devicePosts, post => post == endpoint);
+        Assert.Contains("SyntheticSentinel", listing);
+        Assert.Equal(!deleted, listing.Contains("SyntheticChange", StringComparison.Ordinal));
+        Assert.Equal(endpoint == "/create_objects.fcgi", listing.Contains("Administrators", StringComparison.Ordinal));
+        Assert.Contains("Confira a lista de grupos antes de repetir", feedback);
+        Assert.Contains("role=\"alert\"", feedback);
+        Assert.DoesNotContain("Confira a lista de grupos antes de repetir", await Page(client, "/Groups"));
+        Assert.Empty(log.Exceptions);
+        var entry = Assert.Single(log.Messages);
+        Assert.Contains("HttpRequestException", entry);
+        Assert.DoesNotContain("private-transport-marker", entry);
+        Assert.DoesNotContain(runtime.Device.Session, entry);
+        Assert.DoesNotContain("private-transport-marker", feedback);
+        Assert.DoesNotContain(runtime.Device.Session, feedback);
+        Assert.DoesNotContain("com sucesso", feedback);
     }
 
     private async Task CheckDeviceRecordsAsync(HttpClient client)
@@ -312,7 +362,7 @@ public sealed partial class ConnectedApplicationTests
 
     private sealed class DeviceHandler(Stub runtime, IServiceProvider services,
         System.Collections.Concurrent.ConcurrentQueue<string> posts, Action<HttpRequest, byte[]>? observe,
-        Func<Task>? delayValidation) : HttpMessageHandler
+        Func<Task>? delayValidation, string? loseResponseAt) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -340,6 +390,8 @@ public sealed partial class ConnectedApplicationTests
                 await delayValidation().WaitAsync(cancellationToken);
             var result = scenario ?? Router.Route(context.Request, uri.AbsolutePath, json, arrival);
             await result.ExecuteAsync(context);
+            if (uri.AbsolutePath == loseResponseAt)
+                throw new HttpRequestException("private-transport-marker");
             var content = new ByteArrayContent(output.ToArray());
             content.Headers.TryAddWithoutValidation("Content-Type", context.Response.ContentType);
             return new HttpResponseMessage((HttpStatusCode)context.Response.StatusCode) { Content = content };

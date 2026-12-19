@@ -13,6 +13,7 @@ namespace Integracao.ControlID.PoC.Controllers
     [Authorize(Roles = AppSecurityRoles.Administrator)]
     public class GroupsController : Controller
     {
+        private const string UnconfirmedWrite = "Não foi possível confirmar a operação. Confira a lista de grupos antes de repetir.";
         private readonly OfficialControlIdApiService _apiService;
         private readonly ILogger<GroupsController> _logger;
 
@@ -102,8 +103,8 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError(string.Empty, SecurityTextHelper.BuildSafeUserMessage("A operação não pôde ser concluída", ex));
-                _logger.LogError(ex, "Erro ao criar grupo.");
+                ModelState.AddModelError(string.Empty, UnconfirmedWrite);
+                _logger.LogError("Erro ao criar grupo ({ExceptionType}).", ex.GetType().Name);
             }
 
             return View(model);
@@ -173,8 +174,8 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError(string.Empty, SecurityTextHelper.BuildSafeUserMessage("A operação não pôde ser concluída", ex));
-                _logger.LogError(ex, "Erro ao atualizar grupo {GroupId}.", id);
+                ModelState.AddModelError(string.Empty, UnconfirmedWrite);
+                _logger.LogError("Erro ao atualizar grupo ({ExceptionType}).", ex.GetType().Name);
             }
 
             return View(model);
@@ -236,9 +237,9 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                TempData["StatusMessage"] = SecurityTextHelper.BuildSafeUserMessage("A operação não pôde ser concluída", ex);
+                TempData["StatusMessage"] = UnconfirmedWrite;
                 TempData["StatusType"] = "danger";
-                _logger.LogError(ex, "Erro ao excluir grupo {GroupId}.", id);
+                _logger.LogError("Erro ao excluir grupo ({ExceptionType}).", ex.GetType().Name);
             }
 
             return RedirectToAction(nameof(Index));

@@ -107,6 +107,14 @@ cabeçalhos, a PoC tenta expirar o cookie de avisos anterior uma única vez.
 Se a limpeza também falhar ou a resposta não chegar ao navegador, um aviso
 antigo poderá reaparecer. Confira o estado atual antes de agir.
 
+### Grupo sem confirmação após uma alteração
+
+Se o formulário ou a lista pedir uma conferência, abra **Grupos** novamente
+sem reenviar o formulário. Compare o nome e, quando conhecido, o ID com
+o estado esperado. O nome informado na edição não comprova a gravação.
+Se a leitura falhar ou houver nomes iguais, não repita a operação até
+confirmar o estado no equipamento com o responsável.
+
 ### Erro interno após enviar uma operação
 
 Uma resposta HTTP 500 não comprova que a gravação ou o comando falhou.

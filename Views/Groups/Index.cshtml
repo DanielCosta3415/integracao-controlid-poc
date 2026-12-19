@@ -19,6 +19,12 @@
 <div class="container mt-5 app-stack">
     @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
+    @if (TempData["StatusMessage"] is string message)
+    {
+        var success = TempData["StatusType"] as string == "success";
+        <div class="alert @(success ? "alert-success" : "alert-danger")" role="@(success ? "status" : "alert")">@message</div>
+    }
+
     @if (!string.IsNullOrEmpty(Model.ErrorMessage))
     {
         <div class="alert alert-danger">@Model.ErrorMessage</div>

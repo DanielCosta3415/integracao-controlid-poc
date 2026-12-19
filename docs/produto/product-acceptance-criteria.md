@@ -489,6 +489,12 @@ dispara o segundo clique ao observar o primeiro aviso. A área de transferência
 
 ## Falhas sem confirmação de resultado
 
+- Dado um administrador conectado, quando o simulador aplicar a criação,
+  a edição ou a exclusão de um grupo e a resposta se perder, a PoC deve
+  enviar uma única gravação e orientar a conferência da lista, sem anunciar
+  sucesso. A releitura deve refletir a mudança. O log do invocador deve
+  identificar o tipo da exceção sem expor a mensagem de transporte ou a sessão.
+  Evidência simulada: `Lost_group_acknowledgement_requires_reconciliation_without_replay`.
 - Dada uma gravação seguida de exceção antes do envio dos cabeçalhos,
   quando o middleware gerar a página de erro, então deve orientar a consulta
   do estado antes de repetir a operação. O evento 1002 deve permitir correlacionar

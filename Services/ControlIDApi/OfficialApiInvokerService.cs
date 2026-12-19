@@ -397,7 +397,7 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
                 result.ErrorMessage = "A comunicação com o equipamento foi cancelada.";
                 return result;
             }
-            catch (OperationCanceledException ex) when (timeoutSource.IsCancellationRequested)
+            catch (OperationCanceledException) when (timeoutSource.IsCancellationRequested)
             {
                 stopwatch.Stop();
                 if (!sendStarted)
@@ -423,7 +423,6 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
 
                 _logger.LogError(
                     OperationalEventIds.OfficialApiInvocationFailed,
-                    ex,
                     "Timeout while invoking official endpoint {EndpointId} after {ElapsedMs} ms. Target {DeviceTarget}.",
                     PrivacyLogHelper.SanitizeForLog(endpoint.Id),
                     stopwatch.ElapsedMilliseconds,
@@ -446,8 +445,8 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
 
                 _logger.LogError(
                     OperationalEventIds.OfficialApiInvocationFailed,
-                    ex,
-                    "Unexpected failure while invoking official endpoint {EndpointId} after {ElapsedMs} ms. Target {DeviceTarget}.",
+                    "Unexpected failure ({ExceptionType}) while invoking official endpoint {EndpointId} after {ElapsedMs} ms. Target {DeviceTarget}.",
+                    ex.GetType().Name,
                     PrivacyLogHelper.SanitizeForLog(endpoint.Id),
                     stopwatch.ElapsedMilliseconds,
                     PrivacyLogHelper.SanitizeForLog(deviceTarget));

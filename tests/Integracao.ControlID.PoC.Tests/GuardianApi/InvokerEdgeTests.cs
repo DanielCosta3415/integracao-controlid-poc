@@ -87,7 +87,8 @@ public sealed class InvokerEdgeTests : IDisposable
         {
             Content = new StreamContent(new StalledStream())
         });
-        var invoker = CreateInvoker(enableBreaker: enabled);
+        var log = new RecordingLog<OfficialApiInvokerService>(Microsoft.Extensions.Logging.LogLevel.Error);
+        var invoker = CreateInvoker(enableBreaker: enabled, log: log);
         var token = TestContext.Current.CancellationToken;
 
         var result = await invoker.InvokeAsync(Load, Device, Session, "", Body, token)
@@ -96,6 +97,8 @@ public sealed class InvokerEdgeTests : IDisposable
         Assert.False(result.Success);
         Assert.Equal(StatusCodes.Status200OK, result.StatusCode);
         Assert.Contains("Tempo limite excedido", result.ErrorMessage);
+        Assert.Empty(log.Exceptions);
+        Assert.Contains("Timeout", Assert.Single(log.Messages));
         Assert.Contains("antes de repetir", result.ErrorMessage);
         Assert.Empty(result.ResponseBody);
         Assert.Equal(Body, Assert.Single(_handler.Requests).Body);
@@ -232,10 +235,11 @@ public sealed class InvokerEdgeTests : IDisposable
         Assert.Equal(2, _handler.Requests.Count);
     }
 
-    private OfficialApiInvokerService CreateInvoker(bool enableBreaker = true, HttpContext? context = null) =>
+    private OfficialApiInvokerService CreateInvoker(bool enableBreaker = true, HttpContext? context = null,
+        Microsoft.Extensions.Logging.ILogger<OfficialApiInvokerService>? log = null) =>
         new(
             new StaticHttpClientFactory(_handler),
-            NullLogger<OfficialApiInvokerService>.Instance,
+            log ?? NullLogger<OfficialApiInvokerService>.Instance,
             new ControlIdInputSanitizer(),
             new OfficialApiCircuitBreaker(Microsoft.Extensions.Options.Options.Create(
                 new ControlIdCircuitBreakerOptions { Enabled = enableBreaker, FailureThreshold = 1 })),
