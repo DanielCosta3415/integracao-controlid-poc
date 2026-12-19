@@ -32,7 +32,7 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
         {
             return value.ValueKind switch
             {
-                JsonValueKind.String => value.GetString() ?? string.Empty,
+                JsonValueKind.String => value.ToString(),
                 JsonValueKind.Number => value.GetRawText(),
                 JsonValueKind.True => "true",
                 JsonValueKind.False => "false",

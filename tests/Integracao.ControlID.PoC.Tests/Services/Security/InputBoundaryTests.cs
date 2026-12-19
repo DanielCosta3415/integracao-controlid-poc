@@ -76,6 +76,18 @@ public class InputBoundaryTests
     }
 
     [Theory]
+    [InlineData("[]")]
+    [InlineData("  [{\"name\":\"a=b\"}]  ")]
+    public void Form_rejects_top_level_json_arrays_instead_of_sending_a_field_name(string raw)
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => Body("form", raw));
+        Assert.Contains("objeto simples", error.Message);
+    }
+
+    [Theory]
+    [InlineData("[key]=value", "%5Bkey%5D=value")]
+    [InlineData("[key]=[value]", "%5Bkey%5D=%5Bvalue%5D")]
+    [InlineData("items[]=1", "items%5B%5D=1")]
     [InlineData(" ", "")]
     [InlineData("key=a%26b%3Dc&flag", "key=a%26b%3Dc&flag=")]
     [InlineData("a=1&&a=2", "a=1&a=2")]

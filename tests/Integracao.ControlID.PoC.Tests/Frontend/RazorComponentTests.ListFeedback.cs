@@ -39,7 +39,8 @@ public sealed partial class RazorComponentTests
 
         var failed = await RenderAsync(path, Model("Falha <fixture>"));
         Assert.DoesNotContain(emptyText, WebUtility.HtmlDecode(failed));
-        Assert.Contains("<div class=\"alert alert-danger\">Falha &lt;fixture&gt;</div>", failed);
+        var role = controller == "Logo" ? " role=\"alert\"" : string.Empty;
+        Assert.Contains($"<div class=\"alert alert-danger\"{role}>Falha &lt;fixture&gt;</div>", failed);
         Assert.DoesNotContain("<fixture>", failed);
     }
 

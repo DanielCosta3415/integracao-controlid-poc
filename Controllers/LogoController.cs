@@ -37,15 +37,11 @@ namespace Integracao.ControlID.PoC.Controllers
                 return View(model);
             }
 
-            try
-            {
-                model.Logos = await LoadLogosAsync();
-            }
-            catch (Exception ex)
-            {
-                model.ErrorMessage = SecurityTextHelper.BuildSafeUserMessage("Erro ao consultar os slots de logo", ex);
-                _logger.LogError(ex, "Erro ao consultar os slots de logo.");
-            }
+            var slots = await Task.WhenAll(Enumerable.Range(1, 8).Select(id => GetLogoBySlotAsync(id)));
+            if (slots.All(slot => slot.ReadFailed))
+                model.ErrorMessage = "Não foi possível consultar os slots de logo. Verifique a conexão e tente novamente.";
+            else
+                model.Logos = slots.ToList();
 
             return View(model);
         }
@@ -56,7 +52,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 return NotFound();
 
             var logo = await GetLogoBySlotAsync(id.Value);
-            if (logo == null || !logo.HasImage)
+            if (!logo.HasImage)
                 return NotFound();
 
             return View(logo);
@@ -156,7 +152,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 return NotFound();
 
             var logo = await GetLogoBySlotAsync(id.Value);
-            if (logo == null || !logo.HasImage)
+            if (!logo.HasImage)
                 return NotFound();
 
             return View(new LogoDeleteViewModel
@@ -196,47 +192,49 @@ namespace Integracao.ControlID.PoC.Controllers
             return RedirectToAction(nameof(Index));
         }
 
-        private async Task<List<LogoViewModel>> LoadLogosAsync()
-        {
-            var slotIds = Enumerable.Range(1, 8).Select(static value => (long)value).ToArray();
-            var logoTasks = slotIds.Select(GetLogoBySlotAsync).ToArray();
-            var loadedLogos = await Task.WhenAll(logoTasks);
-
-            return slotIds
-                .Select((slotId, index) => loadedLogos[index] ?? CreateEmptyLogo(slotId))
-                .ToList();
-        }
-
-        private async Task<LogoViewModel?> GetLogoBySlotAsync(long slotId)
+        private async Task<LogoViewModel> GetLogoBySlotAsync(long slotId)
         {
             try
             {
                 var result = await _officialApi.InvokeAsync("logo-get", additionalQuery: $"id={slotId}");
-                if (!result.Success || result.ResponseBytes is not { Length: > 0 } imageBytes)
-                    return null;
+                if (!result.Success || result.ResponseBodyLength > 0 && result.ResponseBytes == null)
+                    return CreateEmptyLogo(slotId, readFailed: true);
+                if (result.ResponseBytes is not { Length: > 0 } imageBytes)
+                    return CreateEmptyLogo(slotId);
+
+                var extension = result.ResponseContentType.ToLowerInvariant() switch
+                {
+                    "image/jpeg" or "image/jpg" => "jpg",
+                    "image/bmp" => "bmp",
+                    "image/png" => "png",
+                    _ => null
+                };
+                if (extension == null)
+                    return CreateEmptyLogo(slotId, readFailed: true);
 
                 return new LogoViewModel
                 {
                     Id = slotId,
                     Base64Image = Convert.ToBase64String(imageBytes),
-                    ContentType = GetContentType(result.ResponseContentType),
-                    FileName = $"logo_slot_{slotId}.{GetFileExtension(result.ResponseContentType)}",
-                    Format = GetFileExtension(result.ResponseContentType),
+                    ContentType = result.ResponseContentType,
+                    FileName = $"logo_slot_{slotId}.{extension}",
+                    Format = extension,
                     HasImage = true
                 };
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Não foi possível obter o logo do slot {SlotId}.", slotId);
-                return null;
+                return CreateEmptyLogo(slotId, readFailed: true);
             }
         }
 
-        private static LogoViewModel CreateEmptyLogo(long slotId)
+        private static LogoViewModel CreateEmptyLogo(long slotId, bool readFailed = false)
         {
             return new LogoViewModel
             {
                 Id = slotId,
+                ReadFailed = readFailed,
                 FileName = $"logo_slot_{slotId}.png",
                 Format = "png",
                 ContentType = "image/png",
@@ -261,10 +259,6 @@ namespace Integracao.ControlID.PoC.Controllers
             return contentType.Contains("bmp", StringComparison.OrdinalIgnoreCase) ? "bmp" : "png";
         }
 
-        private static string GetContentType(string? contentType)
-        {
-            return string.IsNullOrWhiteSpace(contentType) ? "image/png" : contentType;
-        }
     }
 }
 

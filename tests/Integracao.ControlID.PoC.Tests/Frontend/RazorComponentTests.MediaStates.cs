@@ -103,7 +103,8 @@ public sealed partial class RazorComponentTests
             [
                 new() { Id = 1, HasImage = true, Base64Image = "AQID" },
                 new() { Id = 2, HasImage = true },
-                new() { Id = 3, HasImage = false, Base64Image = "BAUG" }
+                new() { Id = 3, HasImage = false, Base64Image = "BAUG" },
+                new() { Id = 4, ReadFailed = true, HasImage = true }
             ],
             ErrorMessage = "<partial>"
         });
@@ -113,6 +114,8 @@ public sealed partial class RazorComponentTests
         Assert.DoesNotContain("base64,\"", html);
         Assert.Contains("href=\"/Logo/Delete/2\"", html);
         Assert.DoesNotContain("/Logo/Delete/3", html);
+        Assert.Contains("Consulta indispon", html);
+        Assert.DoesNotContain("/Logo/Delete/4", html);
     }
 
     [Theory]

@@ -80,7 +80,7 @@ namespace Integracao.ControlID.PoC.Services.Security
                 return false;
             }
 
-            if ((parsedUri.AbsolutePath.Length > 1 && parsedUri.AbsolutePath != "/") ||
+            if (parsedUri.AbsolutePath.Length > 1 ||
                 !string.IsNullOrWhiteSpace(parsedUri.Query))
             {
                 errorMessage = "Informe somente o protocolo, o host e a porta do equipamento, sem caminho ou consulta.";
@@ -209,11 +209,21 @@ namespace Integracao.ControlID.PoC.Services.Security
                 return new FormUrlEncodedContent(Array.Empty<KeyValuePair<string, string>>());
             }
 
-            var normalizedPairs = requestBody.TrimStart().StartsWith("{", StringComparison.Ordinal)
-                ? NormalizeJsonFormPairs(requestBody)
-                : NormalizeKeyValuePairs(requestBody);
+            var trimmed = requestBody.AsSpan().Trim();
+            if (trimmed[0] == '{' || (trimmed[0] == '[' && trimmed[^1] == ']'))
+            {
+                try
+                {
+                    return new FormUrlEncodedContent(NormalizeJsonFormPairs(requestBody));
+                }
+                catch (JsonException) when (requestBody.TrimStart()[0] == '[')
+                {
+                    // Bracketed form pairs such as [key]=[value] are not JSON arrays.
+                    return new FormUrlEncodedContent(NormalizeKeyValuePairs(requestBody));
+                }
+            }
 
-            return new FormUrlEncodedContent(normalizedPairs);
+            return new FormUrlEncodedContent(NormalizeKeyValuePairs(requestBody));
         }
 
         private HttpContent BuildBinaryContent(string? requestBody)
@@ -415,7 +425,7 @@ namespace Integracao.ControlID.PoC.Services.Security
         {
             return element.ValueKind switch
             {
-                JsonValueKind.String => element.GetString() ?? string.Empty,
+                JsonValueKind.String => element.ToString(),
                 JsonValueKind.Number => element.GetRawText(),
                 JsonValueKind.True => "true",
                 JsonValueKind.False => "false",

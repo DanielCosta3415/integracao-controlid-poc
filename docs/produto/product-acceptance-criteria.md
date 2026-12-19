@@ -84,6 +84,8 @@ Critérios:
 - AC-F02-04: Dado que o corpo JSON informado é inválido, quando o usuário tenta invocar endpoint com corpo, então a PoC deve rejeitar a entrada antes de chamar o equipamento.
 - AC-F02-05: Dado que a resposta oficial é binária ou não textual, quando a chamada retorna, então a PoC deve preservar os bytes para download sem conversão Base64 intermediária e não deve renderizá-los como texto inseguro.
 
+- AC-F02-06: Dado que há uma conexão ativa, quando a consulta de um slot de logo falha, a tela deve indicar indisponibilidade sem oferecer a exclusão desse slot. Uma resposta bem-sucedida sem conteúdo indica um slot vazio. Se todas as consultas falharem, a tela deve orientar a verificação da conexão sem exibir o conteúdo das respostas.
+
 ### F03 - Objetos oficiais
 
 Critérios:
@@ -225,7 +227,7 @@ Critérios:
 - Prioridade: Alta.
 - Fluxo associado: F02.
 - Regra de negócio associada: callbacks/push são servidos pela PoC e não devem ser invocados como chamada outbound ao equipamento.
-- Critérios de aceite: AC-F02-01 a AC-F02-05.
+- Critérios de aceite: AC-F02-01 a AC-F02-06.
 - Dados válidos: endpoint catalogado, query/body compatíveis, sessão ativa.
 - Dados inválidos: endpoint inexistente, JSON inválido, ausência de sessão.
 - Estados esperados: endpoint selecionado, chamada pronta, resposta textual, resposta binária, erro sanitizado.
@@ -351,7 +353,7 @@ Critérios:
 | Requisito | Fluxo | Código | Teste existente | Critérios | Risco | Mitigação |
 | --- | --- | --- | --- | --- | --- | --- |
 | REQ-001 | F01 | `AuthController`, `SessionController` | `tests/Integracao.ControlID.PoC.Tests/Controllers/AuthControllerTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Controllers/SessionControllerTests.cs` | AC-F01-01 a AC-F01-06 | Sessão inválida liberar ação autenticada | Manter testes dos controladores e smoke com stub; homologar expiração no equipamento real |
-| REQ-002 | F02 | `OfficialApiController`, `Services/ControlIDApi/*` | `tests/Integracao.ControlID.PoC.Tests/Services/ControlIDApi/OfficialApiContractDocumentationServiceTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Services/ControlIDApi/OfficialApiInvokerServiceTests.cs` | AC-F02-01 a AC-F02-05 | Chamar endpoint errado ou expor resposta insegura | Ampliar contrato por endpoint crítico e cobrir a orquestração do controlador |
+| REQ-002 | F02 | `OfficialApiController`, `LogoController`, `Services/ControlIDApi/*` | `tests/Integracao.ControlID.PoC.Tests/Services/ControlIDApi/OfficialApiContractDocumentationServiceTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Services/ControlIDApi/OfficialApiInvokerServiceTests.cs`; `tests/Integracao.ControlID.PoC.Tests/GuardianApi/LogoFlowTests.cs` | AC-F02-01 a AC-F02-06 | Chamar endpoint errado ou expor resposta insegura | Ampliar contrato por endpoint crítico e cobrir a orquestração do controlador |
 | REQ-003 | F03 | `OfficialObjectsController`, `HighImpactOperationGuard` e controladores de cadastro | `tests/Integracao.ControlID.PoC.Tests/Controllers/OfficialObjectsControllerTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Helpers/HighImpactOperationGuardTests.cs`; `tests/Integracao.ControlID.PoC.Tests/GuardianApi/RecordIdentityTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Frontend/RazorComponentTests.Records.cs` | AC-F03-01 a AC-F03-06 | Exibir ou excluir o registro errado | Validar a identidade, o JSON e a confirmação de exclusão |
 | REQ-004 | F04 | `SystemController`, `OfficialEventsController`, `PushCenterController` | `tests/Integracao.ControlID.PoC.Tests/Controllers/SystemControllerTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Controllers/OfficialEventsControllerTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Controllers/PushCenterControllerTests.cs` | AC-F04-01 a AC-F04-04 | Reinicialização, restauração ou rede alterada por erro humano | Exigir frase de confirmação e manter testes por ação |
 | REQ-005 | F05 | `OperationModesController`, `OperationModesPayloadFactory`, `OperationModesProfileResolver` | `tests/Integracao.ControlID.PoC.Tests/Services/OperationModes/OperationModesPayloadFactoryTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Services/OperationModes/OperationModesProfileResolverTests.cs` | AC-F05-01 a AC-F05-07 | Aplicar modo incorreto no equipamento | Adicionar teste do controlador com stub e preservar roteiro manual por firmware |

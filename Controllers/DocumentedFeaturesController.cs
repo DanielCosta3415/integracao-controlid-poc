@@ -1,4 +1,5 @@
 using System.Text.Json;
+using static Integracao.ControlID.PoC.Services.ProductSpecific.DeviceJsonFields;
 using Integracao.ControlID.PoC.Models.ControlIDApi;
 using Integracao.ControlID.PoC.Services.ControlIDApi;
 using Integracao.ControlID.PoC.Services.DocumentedFeatures;
@@ -562,25 +563,6 @@ namespace Integracao.ControlID.PoC.Controllers
             return null;
         }
 
-        private static string GetConfigString(JsonElement root, string section, string field, string fallback = "")
-        {
-            if (root.TryGetProperty(section, out var sectionElement) && sectionElement.ValueKind == JsonValueKind.Object && sectionElement.TryGetProperty(field, out var fieldElement))
-                return fieldElement.ToString() ?? fallback;
-
-            return fallback;
-        }
-
-        private static bool GetConfigBool(JsonElement root, string section, string field, bool fallback = false)
-        {
-            var value = GetConfigString(root, section, field, fallback ? "1" : "0");
-            return value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static int GetConfigInt(JsonElement root, string section, string field, int fallback)
-        {
-            var value = GetConfigString(root, section, field, fallback.ToString());
-            return int.TryParse(value, out var parsed) ? parsed : fallback;
-        }
 
         private static long? GetConfigLong(JsonElement root, string section, string field)
         {
@@ -593,37 +575,12 @@ namespace Integracao.ControlID.PoC.Controllers
             foreach (var name in names)
             {
                 if (root.TryGetProperty(name, out var value))
-                    return value.ToString() ?? string.Empty;
+                    return value.ToString();
             }
 
             return string.Empty;
         }
 
-        private static bool GetRootBool(JsonElement root, string name)
-        {
-            if (!root.TryGetProperty(name, out var value))
-                return false;
-
-            return value.ValueKind switch
-            {
-                JsonValueKind.True => true,
-                JsonValueKind.False => false,
-                JsonValueKind.Number => value.TryGetInt32(out var number) && number != 0,
-                JsonValueKind.String => value.GetString() is string text && (text == "1" || text.Equals("true", StringComparison.OrdinalIgnoreCase)),
-                _ => false
-            };
-        }
-
-        private static int GetRootInt(JsonElement root, string name, int fallback)
-        {
-            if (!root.TryGetProperty(name, out var value))
-                return fallback;
-
-            if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var numeric))
-                return numeric;
-
-            return value.ValueKind == JsonValueKind.String && int.TryParse(value.GetString(), out var parsed) ? parsed : fallback;
-        }
     }
 }
 

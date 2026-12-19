@@ -13,5 +13,6 @@ namespace Integracao.ControlID.PoC.ViewModels.Logo
         public string FileName { get; set; } = string.Empty;
         public string Format { get; set; } = "png";
         public bool HasImage { get; set; }
+        public bool ReadFailed { get; set; }
     }
 }

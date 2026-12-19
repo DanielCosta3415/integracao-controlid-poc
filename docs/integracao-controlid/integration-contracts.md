@@ -170,6 +170,9 @@ Não há loader `.env` configurado. Use `appsettings.json`, User Secrets ou vari
 - Headers: cookie de sessão ASP.NET e antiforgery em formulários.
 - Autenticação/autorização: sessão da PoC e RBAC por papel; invocação assistida exige perfil autorizado conforme controller.
 - Request: ViewModels de `ViewModels/OfficialApi/*`.
+- Corpo do tipo `form`: use pares como `items[]=1&items[]=2` ou um objeto
+  JSON. Uma lista JSON no nível principal é rejeitada, em vez de ser enviada
+  como nome de campo. Listas dentro de um objeto continuam permitidas.
 - Response: views Razor com resposta oficial formatada.
 - Status codes: MVC padrão; erros aparecem em tela.
 - Erros esperados: endpoint não invocável, JSON inválido, sessão ausente e falha oficial.

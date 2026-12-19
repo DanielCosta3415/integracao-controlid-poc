@@ -380,7 +380,7 @@ namespace Integracao.ControlID.PoC.Controllers
             foreach (var propertyName in propertyNames)
             {
                 if (element.TryGetProperty(propertyName, out var value))
-                    return value.ValueKind == JsonValueKind.String ? value.GetString() ?? string.Empty : value.ToString();
+                    return value.ToString();
             }
 
             return string.Empty;

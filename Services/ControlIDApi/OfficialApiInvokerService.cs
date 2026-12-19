@@ -517,13 +517,16 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
                 correlationId);
         }
 
-        private static string BuildSafeDisplayUrl(string requestUrl)
+        internal static string BuildSafeDisplayUrl(string requestUrl)
         {
             if (!Uri.TryCreate(requestUrl, UriKind.Absolute, out var uri))
-                return SecurityTextHelper.NormalizeForDisplay(requestUrl);
+                return string.Empty;
 
             var builder = new UriBuilder(uri)
             {
+                UserName = string.Empty,
+                Password = string.Empty,
+                Fragment = string.Empty,
                 Query = MaskSensitiveQuery(uri.Query)
             };
 

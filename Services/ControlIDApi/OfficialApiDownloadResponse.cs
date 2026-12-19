@@ -36,17 +36,13 @@ public static class OfficialApiDownloadResponse
         return ValueTask.CompletedTask;
     }
 
-    private static string NormalizeContentType(string? contentType, string fallbackContentType)
+    internal static string NormalizeContentType(string? contentType, string fallbackContentType)
     {
-        if (MediaTypeHeaderValue.TryParse(contentType, out var parsedContentType) &&
-            !string.IsNullOrWhiteSpace(parsedContentType.MediaType))
-        {
-            return parsedContentType.MediaType;
-        }
+        if (MediaTypeHeaderValue.TryParse(contentType, out var parsed))
+            return parsed.MediaType!;
 
-        return MediaTypeHeaderValue.TryParse(fallbackContentType, out var parsedFallback) &&
-               !string.IsNullOrWhiteSpace(parsedFallback.MediaType)
-            ? parsedFallback.MediaType
+        return MediaTypeHeaderValue.TryParse(fallbackContentType, out var fallback)
+            ? fallback.MediaType!
             : "application/octet-stream";
     }
 }

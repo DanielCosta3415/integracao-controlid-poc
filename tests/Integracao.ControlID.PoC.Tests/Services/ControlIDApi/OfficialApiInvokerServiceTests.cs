@@ -15,6 +15,15 @@ namespace Integracao.ControlID.PoC.Tests.Services.ControlIDApi;
 public class OfficialApiInvokerServiceTests
 {
     [Fact]
+    public void Display_url_omits_invalid_input_credentials_and_fragments()
+    {
+        Assert.Empty(OfficialApiInvokerService.BuildSafeDisplayUrl("relative?session=fixture"));
+        var display = OfficialApiInvokerService.BuildSafeDisplayUrl(
+            "https://fixture:fixture@example.invalid/read?flag&%74oken=fixture#fixture");
+        Assert.Equal("https://example.invalid/read?flag&token=***", display);
+    }
+
+    [Fact]
     public void BuildSafeDisplayUrl_Masks_Sensitive_Query_Values()
     {
         var method = typeof(OfficialApiInvokerService).GetMethod(

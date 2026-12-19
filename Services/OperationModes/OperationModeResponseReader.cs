@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Integracao.ControlID.PoC.Services.ProductSpecific;
 using Integracao.ControlID.PoC.Models.ControlIDApi;
 
 namespace Integracao.ControlID.PoC.Services.OperationModes;
@@ -54,27 +55,15 @@ internal static class OperationModeResponseReader
         return (remoteKey ?? "") == (publicKey ?? "") ? (false, PositiveId(id)) : default;
     }
 
-    internal static string GetConfigString(JsonElement root, string section, string field, string fallback = "")
-    {
-        if (root.TryGetProperty(section, out var sectionElement) &&
-            sectionElement.ValueKind == JsonValueKind.Object &&
-            sectionElement.TryGetProperty(field, out var fieldElement))
-        {
-            return fieldElement.ToString() ?? fallback;
-        }
+    internal static string GetConfigString(JsonElement root, string section, string field, string fallback = "") =>
+        DeviceJsonFields.GetConfigString(root, section, field, fallback);
 
-        return fallback;
-    }
-    internal static bool GetConfigBool(JsonElement root, string section, string field, bool fallback = false)
-    {
-        var value = GetConfigString(root, section, field, fallback ? "1" : "0");
-        return value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
-    }
-    internal static int GetConfigInt(JsonElement root, string section, string field, int fallback)
-    {
-        var value = GetConfigString(root, section, field, fallback.ToString());
-        return int.TryParse(value, out var parsed) ? parsed : fallback;
-    }
+    internal static bool GetConfigBool(JsonElement root, string section, string field, bool fallback = false) =>
+        DeviceJsonFields.GetConfigBool(root, section, field, fallback);
+
+    internal static int GetConfigInt(JsonElement root, string section, string field, int fallback) =>
+        DeviceJsonFields.GetConfigInt(root, section, field, fallback);
+
     internal static long? GetConfigLong(JsonElement root, string section, string field)
     {
         var value = GetConfigString(root, section, field, string.Empty);

@@ -83,6 +83,27 @@ public class LogoFlowTests
     }
 
     [Fact]
+    public async Task Index_distinguishes_empty_slots_from_unexpected_text_and_total_failure()
+    {
+        var scenario = new DeviceScenario();
+        var controller = CreateController(scenario);
+        for (var i = 0; i < 8; i++)
+            scenario.Handler.EnqueueJson("unexpected-private-response");
+        var unavailable = Model<LogoListViewModel>(await controller.Index());
+        Assert.Contains("Verifique a conexão", unavailable.ErrorMessage);
+        Assert.DoesNotContain("unexpected-private-response", unavailable.ErrorMessage);
+        Assert.Empty(unavailable.Logos);
+
+        var empty = new DeviceScenario();
+        for (var i = 0; i < 8; i++)
+            empty.Handler.EnqueueResponse(Image("image/png", [], HttpStatusCode.NoContent));
+        var available = Model<LogoListViewModel>(await CreateController(empty).Index());
+        Assert.Empty(available.ErrorMessage);
+        Assert.Equal(8, available.Logos.Count());
+        Assert.All(available.Logos, slot => Assert.False(slot.ReadFailed || slot.HasImage));
+    }
+
+    [Fact]
     public async Task Index_keeps_eight_ordered_slots_when_one_read_fails()
     {
         var scenario = new DeviceScenario();
@@ -104,12 +125,25 @@ public class LogoFlowTests
         Assert.All(model.Logos, logo =>
         {
             Assert.Equal(logo.Id != failedSlot, logo.HasImage);
+            Assert.Equal(logo.Id == failedSlot, logo.ReadFailed);
             Assert.Equal(logo.Id == failedSlot ? string.Empty : Convert.ToBase64String(Png), logo.Base64Image);
             Assert.Equal($"logo_slot_{logo.Id}.png", logo.FileName);
         });
     }
 
+    [Fact]
+    public async Task Unexpected_binary_content_cannot_be_previewed_or_confirmed_for_deletion()
+    {
+        var scenario = new DeviceScenario();
+        for (var i = 0; i < 2; i++)
+            scenario.Handler.EnqueueResponse(Image("application/pdf", "%PDF"u8.ToArray()));
+        var controller = CreateController(scenario);
+        Assert.IsType<NotFoundResult>(await controller.Details(1));
+        Assert.IsType<NotFoundResult>(await controller.Delete(1));
+    }
+
     [Theory]
+    [InlineData("image/jpg", "jpg")]
     [InlineData("image/jpeg", "jpg")]
     [InlineData("image/bmp", "bmp")]
     [InlineData("image/png", "png")]

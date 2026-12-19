@@ -21,7 +21,7 @@
 
     @if (!string.IsNullOrEmpty(Model.ErrorMessage))
     {
-        <div class="alert alert-danger">@Model.ErrorMessage</div>
+        <div class="alert alert-danger" role="alert">@Model.ErrorMessage</div>
     }
 
     <section class="app-surface-card app-page-section">
@@ -49,6 +49,14 @@
                 {
                     foreach (var logo in Model.Logos)
                     {
+                        if (logo.ReadFailed)
+                        {
+                            <tr>
+                                <td>@logo.Id</td>
+                                <td colspan="6">Consulta indisponível. Atualize a página para tentar novamente.</td>
+                            </tr>
+                            continue;
+                        }
                         <tr>
                             <td>@logo.Id</td>
                             <td>
