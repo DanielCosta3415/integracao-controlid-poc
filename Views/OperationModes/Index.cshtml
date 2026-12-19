@@ -69,8 +69,16 @@
         </article>
         <article class="catalog-stat-card">
             <span>Sessão oficial</span>
-            <strong>@(Model.SessionValidated ? "Válida" : "Pendente")</strong>
+            <strong>@(Model.SessionRejected ? "Inválida" : Model.SessionValidated ? "Válida" : "Pendente")</strong>
             <small>@Model.SessionStatusSummary</small>
+            @if (!Model.HasDeviceAddress)
+            {
+                <a href="#connectionPanel">Conectar equipamento</a>
+            }
+            else if (Model.SessionRejected || !Model.IsConnected)
+            {
+                <a asp-controller="Auth" asp-action="Login">Entrar no equipamento</a>
+            }
         </article>
         <article class="catalog-stat-card">
             <span>Server ID atual</span>

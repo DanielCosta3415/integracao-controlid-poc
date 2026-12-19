@@ -15,6 +15,8 @@ namespace Integracao.ControlID.PoC.ViewModels.OperationModes
 
         public bool IsConnected { get; set; }
         public bool SessionValidated { get; set; }
+        public bool SessionRejected { get; internal set; }
+        public bool HasDeviceAddress { get; internal set; }
         public bool ConfirmOnlinePrerequisites { get; set; }
         public string SessionStatusSummary { get; set; } = "Sessão não verificada.";
         public string CurrentModeKey { get; set; } = "unknown";

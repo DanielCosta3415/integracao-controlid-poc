@@ -209,6 +209,23 @@ public sealed partial class CriticalJourneysTests
         }
         await validate.PressAsync("Enter");
         await Assertions.Expect(page.Locator("main .alert-success[role=status]")).ToContainTextAsync("Sessão válida!");
+        await GoToExpectedPageAsync(page, "/OperationModes");
+        await SetValidationScenarioAsync("session-expired");
+        try
+        {
+            await page.GetByRole(AriaRole.Button, new() { Name = "Validar sessão oficial agora" }).PressAsync("Enter");
+            await Assertions.Expect(page.Locator("main .catalog-stat-grid").First).ToContainTextAsync("Inválida");
+            await Assertions.Expect(page.Locator("main")).ToContainTextAsync("Refaça o login");
+            await AssertPageQualityAsync(page, "/OperationModes/ValidateSession");
+            await AssertAccessibilityAsync(page, "/OperationModes/ValidateSession");
+        }
+        finally
+        {
+            await SetValidationScenarioAsync("normal");
+        }
+        await page.GetByRole(AriaRole.Link, new() { Name = "Entrar no equipamento", Exact = true }).PressAsync("Enter");
+        await page.WaitForURLAsync(url => new Uri(url).AbsolutePath == "/Auth/Login");
+        await AuthenticateStubAsync(page);
         await GoToExpectedPageAsync(page, "/Auth/Status");
         var logout = page.GetByRole(AriaRole.Button, new() { Name = "Sair do equipamento", Exact = true });
         await logout.FocusAsync();
@@ -473,6 +490,11 @@ public sealed partial class CriticalJourneysTests
         await page.WaitForLoadStateAsync(LoadState.DOMContentLoaded);
 
         await page.GotoAsync("/Auth/Login", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await AuthenticateStubAsync(page);
+    }
+
+    private static async Task AuthenticateStubAsync(IPage page)
+    {
         await page.Locator("input[name='Username']").FillAsync("stub-admin");
         await page.Locator("input[name='Password']").FillAsync("stub-password");
         await page.Locator("form[action*='/Auth/Login'] button[type='submit']").ClickAsync();

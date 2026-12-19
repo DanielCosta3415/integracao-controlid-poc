@@ -316,6 +316,7 @@ namespace Integracao.ControlID.PoC.Controllers
         /// <returns>View atualizada com o status da sessão oficial.</returns>
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Middlewares.DeviceSessionWrite]
         public async Task<IActionResult> ValidateSession(OperationModesViewModel model)
         {
             model.ActiveSection = "session";
@@ -332,6 +333,12 @@ namespace Integracao.ControlID.PoC.Controllers
                 _resultPresentationService.EnsureSuccess(result, "Erro ao validar a sessão oficial");
 
                 var sessionIsValid = result.StatusCode == 200 ? ReadSessionValidity(document) : null;
+                if (sessionIsValid == false)
+                {
+                    // Somente o POST explícito pode descartar o vínculo antes das demais leituras.
+                    _apiService.ClearDeviceSession();
+                    model.SessionRejected = true;
+                }
                 _logger.LogInformation(
                     "Official session validation completed. IsValid {IsValid}. Status {StatusCode}.",
                     sessionIsValid,
@@ -371,18 +378,32 @@ namespace Integracao.ControlID.PoC.Controllers
 
             if (!_apiService.TryGetConnection(out var deviceAddress, out var sessionString))
             {
+                model.HasDeviceAddress = !string.IsNullOrWhiteSpace(deviceAddress);
                 model.IsConnected = false;
                 model.SessionValidated = false;
-                model.SessionStatusSummary = "Conecte e autentique um equipamento para validar a sessão oficial.";
                 model.CurrentModeKey = "unknown";
-                model.CurrentModeLabel = "Aguardando equipamento";
-                model.CurrentModeDescription = "A PoC precisa de um equipamento conectado para identificar o modo de operação atual.";
-                model.CurrentModeEvidence = "Sem equipamento conectado.";
+                if (model.HasDeviceAddress)
+                {
+                    model.SessionStatusSummary = model.SessionRejected
+                        ? "Refaça o login no equipamento. A conta local continua conectada."
+                        : "Entre no equipamento para validar a sessão oficial.";
+                    model.CurrentModeLabel = "Aguardando autenticação";
+                    model.CurrentModeDescription = "O endereço foi mantido. Entre no equipamento para consultar o modo atual.";
+                    model.CurrentModeEvidence = "Sem sessão oficial.";
+                }
+                else
+                {
+                    model.SessionStatusSummary = "Conecte e autentique um equipamento para validar a sessão oficial.";
+                    model.CurrentModeLabel = "Aguardando equipamento";
+                    model.CurrentModeDescription = "A PoC precisa de um equipamento conectado para identificar o modo de operação atual.";
+                    model.CurrentModeEvidence = "Sem equipamento conectado.";
+                }
                 PopulateCallbackStatus(model, []);
                 PopulateStaticProfiles(model);
                 return;
             }
 
+            model.HasDeviceAddress = true;
             model.IsConnected = true;
 
             if (populateRemoteState)
@@ -454,6 +475,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 var (result, document) = await sessionTask;
                 var validity = result.Success && result.StatusCode == 200 ? ReadSessionValidity(document) : null;
                 model.SessionValidated = validity == true;
+                model.SessionRejected = validity == false;
                 model.SessionStatusSummary = validity switch
                 {
                     true => "Sessão oficial válida para aplicar perfis e upgrades.",

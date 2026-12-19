@@ -62,8 +62,10 @@ public sealed partial class ConnectedApplicationTests
         return password;
     }
 
-    [Fact]
-    public async Task DelayedExpiry_CannotOverwriteNewLogin_WhenAnotherWriteIsQueued()
+    [Theory]
+    [InlineData("/Session/Validate", HttpStatusCode.Redirect)]
+    [InlineData("/OperationModes/ValidateSession", HttpStatusCode.OK)]
+    public async Task DelayedExpiry_CannotOverwriteNewLogin_WhenAnotherWriteIsQueued(string path, HttpStatusCode expected)
     {
         using var factory = new PocWebApplicationFactory();
         var runtime = new Stub();
@@ -81,7 +83,8 @@ public sealed partial class ConnectedApplicationTests
             new Dictionary<string, string> { ["Username"] = "fixture", ["Password"] = password, ["__RequestVerificationToken"] = token }), _token);
         runtime.ConfigureScenario("session-expired", endpoint: "/session_is_valid.fcgi");
         _devicePosts.Clear();
-        var validation = Post(client, "/Session/Status", "/Session/Validate", new());
+        var validation = client.PostAsync(path, new FormUrlEncodedContent(
+            new Dictionary<string, string> { ["__RequestVerificationToken"] = token }), _token);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), _token);
         var first = Login();
         var second = Login();
@@ -95,7 +98,8 @@ public sealed partial class ConnectedApplicationTests
         {
             release.SetResult();
         }
-        await validation;
+        using var validationResponse = await validation;
+        Assert.Equal(expected, validationResponse.StatusCode);
         using var a = await first;
         using var b = await second;
         Assert.Single(new[] { a, b }, response => response.StatusCode == HttpStatusCode.Redirect);
@@ -159,6 +163,75 @@ public sealed partial class ConnectedApplicationTests
         Assert.Contains("alert-warning", page);
         Assert.DoesNotContain("Confirme o logout", WebUtility.HtmlDecode(await Page(client, "/Auth/Status")));
         Assert.Empty(_devicePosts);
+    }
+
+    [Theory]
+    [InlineData("session-expired", true)]
+    [InlineData("validity-error", false)]
+    [InlineData("duplicate-validity", false)]
+    [InlineData("normal", false)]
+    public async Task ModeValidation_OnlyExplicitExpiryStopsFurtherDeviceRequests(string scenario, bool expired)
+    {
+        using var factory = new PocWebApplicationFactory();
+        var runtime = new Stub();
+        using var app = WithDevice(factory, runtime);
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        const string action = "/OperationModes/ValidateSession";
+        const string endpoint = "/session_is_valid.fcgi";
+        runtime.ConfigureScenario(scenario, endpoint: endpoint);
+        var page = await Page(client, "/OperationModes");
+        if (expired)
+            Assert.Contains("<strong>Inválida</strong>", WebUtility.HtmlDecode(page));
+        var token = AntiforgeryToken(PostForm(page, action));
+        _devicePosts.Clear();
+        using var blocked = await client.PostAsync(action, null, _token);
+        Assert.Equal(HttpStatusCode.BadRequest, blocked.StatusCode);
+        Assert.Empty(_devicePosts);
+
+        async Task<string> ValidateAsync()
+        {
+            using var response = await client.PostAsync(action, new FormUrlEncodedContent(
+                new Dictionary<string, string> { ["__RequestVerificationToken"] = token }), _token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(_token));
+        }
+
+        var result = await ValidateAsync();
+        Assert.Single(_devicePosts, path => path == endpoint);
+        Assert.DoesNotContain("synthetic_failure", result);
+        Assert.DoesNotContain(runtime.Device.Session, result);
+        if (expired)
+        {
+            Assert.Equal(endpoint, Assert.Single(_devicePosts));
+            Assert.Contains("Refaça o login", result);
+            Assert.Contains("Aguardando autenticação", result);
+            Assert.DoesNotContain("Sem equipamento conectado", result);
+            Assert.Contains("<strong>Inválida</strong>", result);
+            Assert.Contains("Entrar no equipamento", result);
+            Assert.Contains("href=\"/Auth/Login\"", result);
+        }
+        else
+        {
+            Assert.Contains(scenario == "normal" ? "validada com sucesso" : "não pôde ser confirmada", result);
+        }
+        runtime.ConfigureScenario("normal");
+        _devicePosts.Clear();
+        var retry = await ValidateAsync();
+        if (expired)
+        {
+            Assert.Empty(_devicePosts);
+            Assert.Contains("É necessário conectar-se e autenticar", retry);
+        }
+        else
+        {
+            Assert.Contains("validada com sucesso", retry);
+            Assert.Single(_devicePosts, path => path == endpoint);
+        }
+        var status = WebUtility.HtmlDecode(await Page(client, "/Session/Status"));
+        Assert.Contains(expired ? "Sessão ausente" : "Sessão em contexto", status);
+        Assert.Contains("127.0.0.1", status);
+        Assert.Contains("Healthy", await Page(client, "/health/details"));
     }
 
     [Fact]
@@ -259,6 +332,11 @@ public sealed partial class ConnectedApplicationTests
         var cleared = WebUtility.HtmlDecode(await Page(client, status));
         Assert.Contains("Sessão ausente", cleared);
         Assert.Contains("Não definido", cleared);
+        var modes = WebUtility.HtmlDecode(await Page(client, "/OperationModes"));
+        Assert.Contains("href=\"#connectionPanel\">Conectar equipamento", modes);
+        Assert.Contains("Aguardando equipamento", modes);
+        Assert.Contains("id=\"connectionPanel\"", modes);
+        Assert.DoesNotContain(">Entrar no equipamento</a>", modes);
         await Post(client, status, "/Session/Validate", new());
         Assert.Contains("Não há uma sessão ativa para validar.", WebUtility.HtmlDecode(await Page(client, status)));
         await Post(client, status, "/Session/Clear", new());

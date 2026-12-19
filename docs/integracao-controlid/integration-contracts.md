@@ -347,7 +347,10 @@ um token ou indicador afirmativo não confirma a operação. O painel de modos
 exige o campo oficial `session_is_valid`, sem nomes alternativos. A ação
 de validar nesse painel usa uma única consulta de validade para a mensagem
 e o resumo. Quando há resultado conclusivo, o JSON exibido contém apenas
-esse indicador. As consultas de configuração e identificação são independentes.
+esse indicador. Se a validação manual (POST) confirmar que a sessão é inválida,
+a PoC descarta o vínculo antes das consultas de configuração e identificação.
+Abrir o painel (GET) pode consultar o equipamento, mas não descarta a sessão.
+Uma resposta inconclusiva não equivale a uma rejeição.
 
 Na validação, o campo `error` na raiz, mesmo nulo, prevalece sobre uma
 indicação positiva ou negativa. A tela preserva o vínculo sem confirmar a

@@ -71,6 +71,15 @@ consulta de validade e se o painel omite campos adicionais. Não conte as
 consultas de configuração e identificação como novas validações. Se não houver
 contagem confiável por rota no equipamento, registre essa limitação.
 
+Em bancada isolada, abra o painel com uma sessão de teste válida e aguarde
+a expiração conforme o firmware. Isole a contagem do POST de validação,
+sem incluir a abertura do painel. Se houver resposta negativa explícita,
+espere uma consulta de validade e nenhuma leitura posterior de configuração
+ou identificação nesse POST. Confirme que o endereço permanece disponível,
+entre novamente e valide a sessão. Registre data, modelo, firmware, contagens
+e resultado, sem URL, token ou conteúdo das respostas. Se o equipamento
+devolver apenas um erro, registre o caso de rejeição explícita como não verificado.
+
 Nenhuma família possui declaração universal de homologação física. O limite está
 registrado em [docs/integracao-controlid/device-compatibility-matrix.md](device-compatibility-matrix.md) e
 [docs/operacao/residual-risk-closure.md](../operacao/residual-risk-closure.md). A PoC está pronta para levar a execução até o

@@ -88,6 +88,10 @@ Correlacione o horário e o tipo da falha sem registrar credenciais.
 4. Se o login falhar, valide credenciais no equipamento e versão do firmware.
 5. Não reutilize uma `session` copiada de outro navegador ou ambiente.
 
+No painel de modos, **Aguardando autenticação** indica que o endereço já
+está disponível. Use **Entrar no equipamento**. Se aparecer **Aguardando
+equipamento**, use **Conectar equipamento** antes de entrar.
+
 Se o login devolver dois tokens, a PoC não escolhe um deles. Um vínculo
 anterior ainda visível não comprova que o novo login funcionou. Na bancada,
 confira com o responsável se ficaram sessões abertas e registre apenas
