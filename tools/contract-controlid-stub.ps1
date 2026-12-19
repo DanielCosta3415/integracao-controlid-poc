@@ -360,6 +360,30 @@ try {
     $remaining = (Invoke-Fixture "/load_objects.fcgi" -Body @{ object = "users"; fields = @("id") }).users
     if (($remaining.id -join ",") -ne "1") { throw "Ambiguous batch changed the dataset." }
     $checks.Add("Lote com propriedade duplicada recusado sem gravacao parcial de usuarios.")
+    $batchRoutes = @("/create_objects.fcgi")
+    if (-not $StrictContract) { $batchRoutes += "/create_or_modify_objects.fcgi" }
+    foreach ($batchRoute in $batchRoutes) {
+        Invoke-Fixture "/__stub/reset" -Body @{} | Out-Null
+        $readGroups = @{ object = "groups"; fields = @("id", "name") }
+        $initialGroups = (Invoke-Fixture "/load_objects.fcgi" -Body $readGroups).groups
+        foreach ($batch in @(
+            '{"object":"groups","values":[{"id":1,"name":"changed"},null]}',
+            '{"object":"groups","values":[{"name":"partial"},42]}'
+        )) {
+            Invoke-Fixture $batchRoute -RawBody $batch -Expected 400 -ErrorCode "invalid_body" | Out-Null
+            $current = (Invoke-Fixture "/load_objects.fcgi" -Body $readGroups).groups
+            if ($current.Count -ne 1 -or $current[0].id -ne 1 -or $current[0].name -cne $initialGroups[0].name) {
+                throw "Partial batch write on $batchRoute."
+            }
+        }
+        Invoke-Fixture $batchRoute -RawBody '{"object":"groups","values":[{"name":"valid"}]}' | Out-Null
+        $current = (Invoke-Fixture "/load_objects.fcgi" -Body $readGroups).groups
+        if ($current.Count -ne 2 -or $current[1].id -ne 2 -or $current[1].name -cne "valid") {
+            throw "Unexpected batch recovery on $batchRoute."
+        }
+        $checks.Add("Lotes em ${batchRoute}: rejeicao sem efeitos e proximo ID preservado.")
+    }
+    Invoke-Fixture "/__stub/reset" -Body @{} | Out-Null
     if (-not $StrictContract) {
         foreach ($invalid in @('{"target":"101","target":"102"}', '{"target":', '{}', '{"target":42}')) {
             Invoke-Fixture "/make_sip_call.fcgi" -RawBody $invalid -Expected 400 -ErrorCode "invalid_body" | Out-Null

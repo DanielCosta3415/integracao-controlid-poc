@@ -75,12 +75,16 @@ Para avançar à bancada, consulte a [matriz de validação](../integracao-contr
 
 ## Gravações no simulador
 
-Além da matriz da sonda, o contrato local executa dois testes nos modos
+Além da matriz da sonda, o contrato local executa três testes nos modos
 estrito e permissivo:
 
 1. Envia um lote de usuários com uma chave repetida no segundo item.
    Exige HTTP 400 e consulta os IDs para verificar que nem o primeiro item foi salvo.
-2. Retém o último byte de uma gravação HTTP até confirmar a chegada ao
+2. Envia lotes de grupos com um primeiro item válido e um segundo item
+   nulo ou numérico. Exige HTTP 400, confere o nome e o ID do grupo original
+   e verifica se um lote válido subsequente recebe o ID 2. No modo permissivo,
+   repete a verificação para a criação com atualização de registros existentes.
+3. Retém o último byte de uma gravação HTTP até confirmar a chegada ao
    simulador. Reinicia a massa com 100 usuários e só então conclui o envio.
    A gravação deve retornar o ID 2 da massa anterior. A nova deve manter
    os IDs de 1 a 100 e os contadores zerados antes da consulta.

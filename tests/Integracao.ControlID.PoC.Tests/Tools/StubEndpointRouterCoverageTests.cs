@@ -133,6 +133,38 @@ public sealed class StubEndpointRouterCoverageTests
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"name":"A"}]"""), page["groups"]));
     }
 
+    [Theory]
+    [InlineData("/create_objects.fcgi")]
+    [InlineData("/create_or_modify_objects.fcgi")]
+    public async Task Invalid_batches_preserve_existing_rows_and_next_id(string path)
+    {
+        var runtime = new StubRuntimeState();
+        const string query = """{"object":"groups"}""";
+        var before = await Route(runtime, "/load_objects.fcgi", query);
+        string?[] invalid =
+        [
+            """{"object":"groups","values":[{"id":1,"name":"changed"},null]}""",
+            """{"object":"groups","values":[{"name":"new"},42]}""",
+            """{"object":"groups","values":[[],{}]}""",
+            """{"object":"groups","values":[]}""",
+            """{"object":"groups","values":false}""",
+            """{"object":"groups"}""",
+            """{"object":" ","values":[{}]}""",
+            """{"object":42,"values":[{}]}""",
+            "[]", null
+        ];
+        foreach (var body in invalid)
+        {
+            var error = await Route(runtime, path, body, status: 400);
+            Assert.Equal("invalid_body", error["code"]!.GetValue<string>());
+            Assert.True(JsonNode.DeepEquals(before, await Route(runtime, "/load_objects.fcgi", query)));
+        }
+
+        await Route(runtime, path, """{"object":"groups","values":{"name":"valid"}}""");
+        var result = await Route(runtime, "/load_objects.fcgi", """{"object":"groups","fields":["id","name"]}""");
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"id":1,"name":"Administrators"},{"id":2,"name":"valid"}]"""), result["groups"]));
+    }
+
     [Fact]
     public async Task Invalid_mutation_filters_never_change_the_fixture()
     {

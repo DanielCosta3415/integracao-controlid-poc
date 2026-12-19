@@ -15,9 +15,18 @@ No modo permissivo, essa garantia exige que o cliente declare o tipo JSON
 (por exemplo, `application/json`). O leitor ainda tolera conteúdo não JSON
 para as rotas binárias. Não use o modo permissivo para validar o tipo de mídia.
 
-Em ambos os modos, um lote JSON ambíguo em `/create_objects.fcgi` recebe
-HTTP 400 com código `invalid_body` antes de qualquer inclusão. Isso não
-garante atomicidade para outros erros nem descreve o firmware real.
+Em `/create_objects.fcgi`, informe o nome da coleção em `object` e uma
+lista não vazia de objetos em `values`. No modo permissivo, `values` também
+aceita um objeto individual. Nesse modo, a mesma regra vale para
+`/create_or_modify_objects.fcgi`, que não faz parte do modo estrito.
+
+O simulador verifica a estrutura de todos os itens antes de gravar. Um
+item nulo, escalar ou outra lista em vez de um objeto resulta em HTTP 400
+com código `invalid_body`. Mesmo que o primeiro item seja válido, o lote
+recusado não inclui nem atualiza registros e não consome IDs. Um objeto
+vazio ainda é um item válido para a geração de IDs. Essa verificação não
+valida todos os campos de cada coleção, não garante atomicidade para
+outros erros nem descreve o firmware real.
 
 No modo permissivo, `/make_sip_call.fcgi` exige um objeto com `target`
 textual não vazio. Destinos inválidos recebem HTTP 400 sem alterar a chamada

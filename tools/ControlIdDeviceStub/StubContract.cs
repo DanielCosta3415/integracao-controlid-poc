@@ -132,8 +132,7 @@ internal static class StubContract
                     where.All(static item => item.Value is JsonObject)) &&
                 (body["offset"] == null || IsInteger(body["offset"], 0, 1_000_000)) &&
                 (body["limit"] == null || IsInteger(body["limit"], 1, 10_000)),
-            "/create_objects.fcgi" => IsText(body["object"]) &&
-                body["values"] is JsonArray values && values.Count > 0 && values.All(static value => value is JsonObject),
+            "/create_objects.fcgi" => IsObjectBatch(body, allowSingle: false),
             "/export_objects.fcgi" => IsText(body["object"]),
             "/gpio_state.fcgi" => IsInteger(body["gpio"], 1, int.MaxValue),
             _ => true
@@ -144,6 +143,11 @@ internal static class StubContract
 
     public static IResult Error(int status, string code, string message) =>
         Results.Json(new { code, error = message }, statusCode: status);
+
+    internal static bool IsObjectBatch(JsonNode? body, bool allowSingle) =>
+        body is JsonObject request && IsText(request["object"]) &&
+        (allowSingle && request["values"] is JsonObject ||
+         request["values"] is JsonArray { Count: > 0 } rows && rows.All(static row => row is JsonObject));
 
     internal static bool IsText(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text);

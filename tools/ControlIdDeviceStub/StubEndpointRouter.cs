@@ -14,6 +14,11 @@ internal static class StubEndpointRouter
         if (runtime.StrictContract && !profile.Supports(path))
             return StubContract.Error(501, "fixture_not_supported", "Funcao nao modelada neste perfil sintetico.");
 
+        // Strict requests have already passed CheckBody before scenario dispatch.
+        if (!runtime.StrictContract && path is "/create_objects.fcgi" or "/create_or_modify_objects.fcgi" &&
+            !StubContract.IsObjectBatch(body, allowSingle: true))
+            return StubContract.Error(400, "invalid_body", "Informe a colecao e registros validos.");
+
         if (path is "/modify_objects.fcgi" or "/destroy_objects.fcgi")
         {
             if (!StubObjectFilter.HasMutationScope(body))
