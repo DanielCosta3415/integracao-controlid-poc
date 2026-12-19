@@ -60,6 +60,9 @@ public class ProxyContractTests
         request.Path = default;
         Assert.True(options.HasInboundSharedKeyMatch(request));
         Assert.Equal(new Uri("http://localhost:5000/"), options.BuildTargetUri(request));
+        request.HttpContext.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestFeature>()!.Path = null!;
+        Assert.Null(request.Path.Value);
+        Assert.Equal(new Uri("http://localhost:5000/"), options.BuildTargetUri(request));
     }
 
     [Fact]

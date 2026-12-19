@@ -69,7 +69,21 @@ public sealed class ControlIdDeviceStubScenarioTests
         using var document = JsonDocument.Parse(JsonSerializer.Serialize(statistics.Snapshot()));
 
         Assert.Equal(1_000, document.RootElement.GetProperty("count").GetInt64());
+        Assert.Equal(4.5, document.RootElement.GetProperty("average_ms").GetDouble());
         Assert.Equal(9, document.RootElement.GetProperty("max_ms").GetDouble());
+    }
+
+    [Fact]
+    public void Concurrent_snapshots_never_mix_durations_from_different_samples()
+    {
+        var statistics = new StubRequestStatistics();
+        Parallel.For(0, 256, _ =>
+        {
+            statistics.Record(TimeSpan.FromMilliseconds(7));
+            var sample = JsonSerializer.SerializeToElement(statistics.Snapshot());
+            Assert.Equal(7, sample.GetProperty("average_ms").GetDouble());
+            Assert.Equal(7, sample.GetProperty("max_ms").GetDouble());
+        });
     }
 
     [Fact]

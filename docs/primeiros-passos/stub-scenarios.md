@@ -49,6 +49,14 @@ mesmo controle somente em `Development` e para administrador local.
 
 ## Perfis e massas
 
+Na criação simples de registros com identidade numérica,
+o simulador reserva os IDs explícitos do lote antes de atribuir os automáticos.
+Por exemplo, em uma coleção vazia, `[{}, {"id": 1}]` recebe os IDs 2 e 1,
+nessa ordem. Já em `create_or_modify_objects.fcgi`, o processamento é sequencial:
+o segundo item desse exemplo atualiza o primeiro. Ao atingir o limite de `Int64`, a busca recomeça no primeiro ID
+positivo livre. Essa convenção do simulador não garante comportamento idêntico
+no equipamento físico.
+
 - perfis: `idface`, `idflex`, `idbox` e `legacy`;
 - massas: 1, 100, 1.000, 10.000 e 100.000 registros;
 - usuários, cartões e QR Codes são sintéticos e determinísticos;

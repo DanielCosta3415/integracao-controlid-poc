@@ -70,6 +70,7 @@ internal sealed class StubRuntimeState(bool strictContract = false)
 
 internal sealed class StubRequestStatistics
 {
+    private readonly Lock _gate = new();
     private long _count;
     private long _totalTicks;
     private long _maxTicks;
@@ -77,22 +78,20 @@ internal sealed class StubRequestStatistics
     public void Record(TimeSpan elapsed)
     {
         var ticks = Math.Max(0, elapsed.Ticks);
-        Interlocked.Increment(ref _count);
-        Interlocked.Add(ref _totalTicks, ticks);
-
-        while (true)
+        lock (_gate)
         {
-            var current = Volatile.Read(ref _maxTicks);
-            if (ticks <= current || Interlocked.CompareExchange(ref _maxTicks, ticks, current) == current)
-                break;
+            _count++;
+            _totalTicks += ticks;
+            _maxTicks = Math.Max(_maxTicks, ticks);
         }
     }
 
     public object Snapshot()
     {
-        var count = Volatile.Read(ref _count);
-        var totalTicks = Volatile.Read(ref _totalTicks);
-        var maxTicks = Volatile.Read(ref _maxTicks);
+        // Read one consistent sample, then compute outside the per-route lock.
+        long count, totalTicks, maxTicks;
+        lock (_gate)
+            (count, totalTicks, maxTicks) = (_count, _totalTicks, _maxTicks);
         return new
         {
             count,

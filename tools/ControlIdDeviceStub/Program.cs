@@ -1,8 +1,7 @@
 var builder = WebApplication.CreateBuilder(args);
-builder.WebHost.UseUrls(
-    Environment.GetEnvironmentVariable("CONTROLID_STUB_URL") ??
-    builder.Configuration["Stub:Url"] ??
-    "http://127.0.0.1:6600");
+builder.WebHost.UseUrls(StubHosting.ResolveUrl(
+    Environment.GetEnvironmentVariable("CONTROLID_STUB_URL"), builder.Configuration));
+builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 
 var app = builder.Build();
 var runtime = new StubRuntimeState(builder.Configuration.GetValue<bool>("Stub:StrictContract"));
@@ -12,7 +11,7 @@ StubManagementEndpoints.Map(app, runtime);
 app.MapMethods("/{**path}", runtime.StrictContract ? [] : ["GET", "POST"], async (HttpContext context) =>
 {
     var request = context.Request;
-    var path = request.Path.Value?.ToLowerInvariant() ?? "/";
+    var path = StubHosting.NormalizePath(request.Path);
     var startedAt = TimeProvider.System.GetTimestamp();
 
     try
@@ -45,8 +44,16 @@ app.MapMethods("/{**path}", runtime.StrictContract ? [] : ["GET", "POST"], async
     finally
     {
         runtime.RecordRequest(path, TimeProvider.System.GetElapsedTime(startedAt));
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {request.Method} {path}{request.QueryString} scenario={runtime.Scenario.Name}");
+        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] scenario={runtime.Scenario.Name}");
     }
 });
 
 app.Run();
+
+internal static class StubHosting
+{
+    internal static string ResolveUrl(string? environmentUrl, IConfiguration configuration) =>
+        environmentUrl ?? configuration["Stub:Url"] ?? "http://127.0.0.1:6600";
+
+    internal static string NormalizePath(PathString path) => path.Value?.ToLowerInvariant() ?? "/";
+}

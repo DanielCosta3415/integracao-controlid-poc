@@ -681,13 +681,12 @@ sealed class StubState
         var values = body?["values"];
         var ids = new List<long>();
         var array = GetObjectArray(objectName);
-        var nextId = GetNextId(array);
+        var allocateId = CreateIdAllocator(array, values);
 
         foreach (var node in EnumerateNodes(values))
         {
             var clone = (node?.DeepClone() as JsonObject) ?? new JsonObject();
-            var id = TryGetInt64(clone["id"]) ?? nextId++;
-            nextId = Math.Max(nextId, id + 1);
+            var id = allocateId(TryGetInt64(clone["id"]));
             clone["id"] = id;
             ids.Add(id);
             array.Add(clone);
@@ -707,7 +706,8 @@ sealed class StubState
             .OfType<JsonObject>()
             .GroupBy(item => BuildMatchKey(item, matchKeys), StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-        var nextId = UsesNumericIdentity(objectName) ? GetNextId(array) : 0;
+        // Upserts are sequential: a later row may update a generated ID.
+        var allocateId = UsesNumericIdentity(objectName) ? CreateIdAllocator(array, null) : null;
 
         foreach (var node in EnumerateNodes(values))
         {
@@ -722,9 +722,13 @@ sealed class StubState
                 continue;
             }
 
-            var id = TryGetInt64(incoming["id"]);
-            if (!id.HasValue && UsesNumericIdentity(objectName))
-                incoming["id"] = nextId++;
+            if (allocateId != null)
+            {
+                var supplied = TryGetInt64(incoming["id"]);
+                var assigned = allocateId(supplied);
+                if (!supplied.HasValue)
+                    incoming["id"] = assigned;
+            }
 
             array.Add(incoming);
             existingByKey[BuildMatchKey(incoming, matchKeys)] = incoming;
@@ -765,10 +769,10 @@ sealed class StubState
         if (where != null)
         {
             var survivors = new JsonArray();
-            foreach (var item in array)
+            foreach (var item in array.OfType<JsonObject>())
             {
-                if (!StubObjectFilter.Matches(item as JsonObject, where))
-                    survivors.Add(item?.DeepClone());
+                if (!StubObjectFilter.Matches(item, where))
+                    survivors.Add(item.DeepClone());
             }
 
             _objects[NormalizeObjectName(objectName)] = survivors;
@@ -785,8 +789,8 @@ sealed class StubState
         var result = new JsonObject();
         foreach (var property in requested)
         {
-            if (_configuration[property.Key] != null)
-                result[property.Key] = _configuration[property.Key]?.DeepClone();
+            if (_configuration[property.Key] is { } section)
+                result[property.Key] = section.DeepClone();
         }
 
         return DeserializeObject(result);
@@ -862,7 +866,7 @@ sealed class StubState
 
     private static object DeserializeObject(JsonNode node)
     {
-        return JsonSerializer.Deserialize<object>(node.ToJsonString()) ?? new { };
+        return JsonSerializer.SerializeToElement(node);
     }
 
     private JsonArray GetObjectArray(string objectName)
@@ -909,16 +913,34 @@ sealed class StubState
         };
     }
 
-    private static long GetNextId(JsonArray array)
+    private static Func<long?, long> CreateIdAllocator(JsonArray array, JsonNode? values)
     {
-        var maxId = array
-            .Select(item => TryGetInt64(item?["id"]))
-            .Where(value => value.HasValue)
-            .Select(value => value!.Value)
-            .DefaultIfEmpty(0)
-            .Max();
+        static IEnumerable<long> Ids(IEnumerable<JsonNode?> rows) =>
+            rows.OfType<JsonObject>().Select(row => TryGetInt64(row["id"])).OfType<long>();
 
-        return maxId + 1;
+        // Reserve future explicit IDs without changing the order of ordinary batches.
+        var reserved = Ids(EnumerateNodes(values)).ToHashSet();
+        var cursor = Math.Max(0, Ids(array).DefaultIfEmpty(0).Max());
+        return supplied =>
+        {
+            if (supplied is long id)
+            {
+                cursor = Math.Max(cursor, id);
+                return id;
+            }
+
+            do
+            {
+                if (cursor == long.MaxValue)
+                {
+                    reserved.UnionWith(Ids(array));
+                    cursor = 0;
+                }
+                cursor++;
+            } while (reserved.Contains(cursor));
+
+            return cursor;
+        };
     }
 
     private static string BuildMatchKey(JsonObject item, IReadOnlyList<string> matchKeys)

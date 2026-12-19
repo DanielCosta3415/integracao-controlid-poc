@@ -2,12 +2,73 @@ extern alias ControlIdDeviceStub;
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Configuration;
+using StubHosting = ControlIdDeviceStub::StubHosting;
 using StubState = ControlIdDeviceStub::StubState;
 
 namespace Integracao.ControlID.PoC.Tests.Tools;
 
 public sealed class StubStateBoundaryTests
 {
+    [Fact]
+    public void Stub_url_prefers_environment_then_configuration_then_loopback()
+    {
+        var configuration = new ConfigurationManager();
+        Assert.Equal("http://127.0.0.1:6600", StubHosting.ResolveUrl(null, configuration));
+        configuration["Stub:Url"] = "http://localhost:6610";
+        Assert.Equal("http://localhost:6610", StubHosting.ResolveUrl(null, configuration));
+        Assert.Equal("http://localhost:6620", StubHosting.ResolveUrl("http://localhost:6620", configuration));
+    }
+
+    [Fact]
+    public void Stub_path_defaults_to_root_and_normalizes_endpoint_case()
+    {
+        Assert.Equal("/", StubHosting.NormalizePath(default));
+        Assert.Equal("/login.fcgi", StubHosting.NormalizePath("/LOGIN.FCGI"));
+    }
+
+    [Fact]
+    public void Generated_ids_use_free_positive_values_after_int64_maximum()
+    {
+        var state = new StubState();
+        var request = JsonNode.Parse("""{"object":"sample","values":[{"id":1},{"id":9223372036854775807},{},{"id":3}]}""");
+        AssertJson("""{"ids":[1,9223372036854775807,2,3]}""", state.CreateObjects(request));
+        AssertJson("""{"ids":[4]}""", state.CreateObjects(JsonNode.Parse("""{"object":"sample","values":{}}""")));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void Generated_ids_respect_explicit_creates_and_preceding_upserts(bool upsert, bool explicitFirst)
+    {
+        var state = new StubState();
+        var rows = explicitFirst ? """[{"id":1},{}]""" : """[{},{"id":1}]""";
+        var request = JsonNode.Parse($$"""{"object":"sample","values":{{rows}}}""");
+        if (upsert)
+            AssertJson("""{"changes":2}""", state.CreateOrModifyObjects(request));
+        else
+            AssertJson(explicitFirst ? """{"ids":[1,2]}""" : """{"ids":[2,1]}""", state.CreateObjects(request));
+
+        AssertJson("""{"sample":[{"id":1},{"id":2}]}""",
+            state.LoadObjects(JsonNode.Parse("""{"object":"sample","order":["id"]}""")));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Negative_existing_id_does_not_generate_zero(bool upsert)
+    {
+        var state = new StubState();
+        state.CreateObjects(JsonNode.Parse("""{"object":"sample","values":{"id":-1}}"""));
+        var request = JsonNode.Parse("""{"object":"sample","values":{}}""");
+        if (upsert)
+            state.CreateOrModifyObjects(request);
+        else
+            state.CreateObjects(request);
+        AssertJson("""{"sample":[{"id":-1},{"id":1}]}""", state.LoadObjects(request));
+    }
+
     [Theory]
     [InlineData("sec_boxs", 65793)]
     [InlineData("network_interlocking_rules", 1)]
