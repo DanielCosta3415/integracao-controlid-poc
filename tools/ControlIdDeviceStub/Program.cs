@@ -37,7 +37,7 @@ app.MapMethods("/{**path}", runtime.StrictContract ? [] : ["GET", "POST"], async
         lock (arrival.Device)
             return StubEndpointRouter.Route(request, path, bodyJson, arrival);
     }
-    catch (BadHttpRequestException ex) when (runtime.StrictContract)
+    catch (BadHttpRequestException ex)
     {
         return StubContract.Error(ex.StatusCode, "invalid_body", ex.Message);
     }

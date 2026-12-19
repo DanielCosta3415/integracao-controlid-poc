@@ -7,6 +7,22 @@ Ele mantém estado em memória, usa dados fictícios e expõe administração em
 `/__stub/*`. Essas rotas não pertencem à Access API e nunca devem ser publicadas
 como contrato do fabricante.
 
+## Corpos de requisição
+
+No fluxo normal das rotas de dispositivo, o simulador recusa JSON malformado
+ou com nomes de propriedades repetidos, inclusive em objetos aninhados.
+No modo permissivo, essa garantia exige que o cliente declare o tipo JSON
+(por exemplo, `application/json`). O leitor ainda tolera conteúdo não JSON
+para as rotas binárias. Não use o modo permissivo para validar o tipo de mídia.
+
+Em ambos os modos, um lote JSON ambíguo em `/create_objects.fcgi` recebe
+HTTP 400 com código `invalid_body` antes de qualquer inclusão. Isso não
+garante atomicidade para outros erros nem descreve o firmware real.
+
+No modo permissivo, `/make_sip_call.fcgi` exige um objeto com `target`
+textual não vazio. Destinos inválidos recebem HTTP 400 sem alterar a chamada
+atual. A rota não faz parte do subconjunto estrito.
+
 ## Administração
 
 Em `GET /__stub/status`, as métricas identificam individualmente as rotas do

@@ -111,15 +111,24 @@ public sealed class SimulatorScenarioBoundaryTests
         Assert.Equal(body.Length, body.Position);
     }
 
-    [Fact]
-    public async Task Malformed_json_is_ignored_only_in_permissive_mode()
+    [Theory]
+    [InlineData("""{"object":""")]
+    [InlineData("""{"object":"users","object":"cards"}""")]
+    [InlineData("""{"values":[{"id":1},{"id":2,"\u0069d":3}]}""")]
+    public async Task Malformed_json_is_ignored_only_for_untyped_permissive_bodies(string json)
     {
-        using var body = new MemoryStream("{\"object\":"u8.ToArray());
+        using var body = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
         var request = new DefaultHttpContext().Request;
         request.Body = body;
         var token = TestContext.Current.CancellationToken;
 
         Assert.Null(await StubRequestBodyReader.ReadJsonAsync(request, token));
+        request.ContentType = "application/json; charset=utf-8";
+        body.Position = 0;
+        var declared = await Assert.ThrowsAsync<BadHttpRequestException>(() =>
+            StubRequestBodyReader.ReadJsonAsync(request, token));
+        Assert.Equal(StatusCodes.Status400BadRequest, declared.StatusCode);
+        request.ContentType = null;
         body.Position = 0;
         var error = await Assert.ThrowsAsync<BadHttpRequestException>(() =>
             StubRequestBodyReader.ReadJsonAsync(request, token, strict: true));

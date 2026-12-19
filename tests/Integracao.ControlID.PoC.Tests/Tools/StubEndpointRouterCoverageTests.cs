@@ -134,6 +134,23 @@ public sealed class StubEndpointRouterCoverageTests
     }
 
     [Fact]
+    public async Task Invalid_sip_targets_cannot_start_or_end_a_call()
+    {
+        var runtime = new StubRuntimeState();
+        foreach (var active in new[] { false, true })
+        {
+            if (active)
+                await Route(runtime, "/make_sip_call.fcgi", """{"target":"101"}""");
+            foreach (var body in new[] { null, "[]", "{}", """{"target":" "}""", """{"target":101}""" })
+            {
+                var error = await Route(runtime, "/make_sip_call.fcgi", body, status: 400);
+                Assert.Equal("invalid_body", error["code"]!.GetValue<string>());
+                Assert.Equal(active, (await Route(runtime, "/get_sip_status.fcgi"))["in_call"]!.GetValue<bool>());
+            }
+        }
+    }
+
+    [Fact]
     public async Task Sip_and_alarm_transitions_persist_until_device_reset()
     {
         var runtime = new StubRuntimeState();

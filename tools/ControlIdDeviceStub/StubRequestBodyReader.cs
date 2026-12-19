@@ -34,14 +34,16 @@ internal static class StubRequestBodyReader
 
             try
             {
-                var node = JsonNode.Parse(output.GetBuffer().AsSpan(0, checked((int)output.Length)));
+                // Reject ambiguous fields before a later row can fail during a batch write.
+                var node = JsonNode.Parse(output.GetBuffer().AsSpan(0, checked((int)output.Length)),
+                    documentOptions: new System.Text.Json.JsonDocumentOptions { AllowDuplicateProperties = false });
                 if (strict && node is not JsonObject)
                     throw new BadHttpRequestException("Esperado um objeto JSON.");
                 return node;
             }
             catch (System.Text.Json.JsonException)
             {
-                if (strict)
+                if (strict || request.HasJsonContentType())
                     throw new BadHttpRequestException("JSON invalido.");
                 return null;
             }

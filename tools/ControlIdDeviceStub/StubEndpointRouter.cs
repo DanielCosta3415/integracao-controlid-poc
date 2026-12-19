@@ -50,7 +50,9 @@ internal static class StubEndpointRouter
             "/set_pjsip_audio_message.fcgi" or "/set_audio_access_message.fcgi" => Success(),
             "/get_pjsip_audio_message.fcgi" => Results.File(state.WavBytes, "audio/wav", "sip-ring.wav"),
             "/has_pjsip_audio_message.fcgi" => Results.Json(new { file_exists = true }),
-            "/make_sip_call.fcgi" => Results.Json(state.MakeSipCall(body)),
+            "/make_sip_call.fcgi" => body is JsonObject sip && StubContract.IsText(sip["target"])
+                ? Results.Json(state.MakeSipCall(sip))
+                : StubContract.Error(400, "invalid_body", "Ramal ausente ou invalido."),
             "/finalize_sip_call.fcgi" => Results.Json(state.FinalizeSipCall()),
             "/get_sip_status.fcgi" => Results.Json(state.GetSipStatus()),
             "/get_audio_access_message.fcgi" => Results.File(state.WavBytes, "audio/wav", "access-authorized.wav"),

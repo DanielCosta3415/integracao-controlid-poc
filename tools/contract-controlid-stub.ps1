@@ -86,6 +86,49 @@ function Invoke-Fixture {
     }
 }
 
+function Test-ResetDuringWrite {
+    Invoke-Fixture "/__stub/reset" -Body @{} | Out-Null
+    # Hold the last byte until Kestrel has dispatched the request and the reset has finished.
+    $body = '{"object":"users","values":[{"name":"fixture-before-reset"}]}'
+    $header = "POST /create_objects.fcgi HTTP/1.0`r`nHost: $($baseUri.Authority)`r`nContent-Type: application/json`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n"
+    $address = [Net.IPAddress]::Parse($baseUri.DnsSafeHost)
+    $socket = [Net.Sockets.TcpClient]::new($address.AddressFamily)
+    try {
+        $socket.ReceiveTimeout = $socket.SendTimeout = 10000
+        $socket.Connect($address, $baseUri.Port)
+        $stream = $socket.GetStream()
+        $bytes = [Text.Encoding]::ASCII.GetBytes($header + $body)
+        $stream.Write($bytes, 0, $bytes.Length - 1)
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            $before = Invoke-Fixture "/__stub/status" -Method GET
+            if ($before.arrivals -eq 1) { break }
+            if ($timer.Elapsed.TotalSeconds -ge 5) { throw "Pending write was not dispatched." }
+            Start-Sleep -Milliseconds 25
+        } while ($true)
+        if ($before.requests.'/create_objects.fcgi'.count -ne 0) { throw "Write finished before the last byte." }
+        Invoke-Fixture "/__stub/reset" -Body @{ profile = "legacy"; datasetSize = 100 } | Out-Null
+        $stream.WriteByte($bytes[-1])
+        $reader = [IO.StreamReader]::new($stream)
+        try {
+            $parts = $reader.ReadToEnd() -split "`r`n`r`n", 2
+            if ($parts[0] -notmatch '^HTTP/1\.[01] 200 ' -or (($parts[1] | ConvertFrom-Json).ids -join ",") -ne "2") {
+                throw "Late write did not complete on the original dataset."
+            }
+        }
+        finally { $reader.Dispose() }
+    }
+    finally { $socket.Dispose() }
+
+    $after = Invoke-Fixture "/__stub/status" -Method GET
+    if ($after.arrivals -ne 0 -or @($after.requests.PSObject.Properties).Count -ne 0) {
+        throw "Late write changed the new counters."
+    }
+    $users = (Invoke-Fixture "/load_objects.fcgi" -Body @{ object = "users"; fields = @("id") }).users
+    if (($users.id -join ",") -ne (1..100 -join ",")) { throw "Late write changed the new dataset." }
+    $checks.Add("Reset durante gravacao HTTP: dados e contadores do novo dispositivo isolados.")
+}
+
 Push-Location $root
 try {
     dotnet build $stubProject --no-restore -c Debug -v:minimal
@@ -311,6 +354,20 @@ try {
         $checks.Add("Smoke permissivo: aceita metodo alternativo e fallback; nao comprova conformidade.")
     }
 
+    Invoke-Fixture "/__stub/reset" -Body @{} | Out-Null
+    $ambiguous = '{"object":"users","values":[{"id":2},{"id":3,"\u0069d":4}]}'
+    Invoke-Fixture "/create_objects.fcgi" -RawBody $ambiguous -Expected 400 -ErrorCode "invalid_body" | Out-Null
+    $remaining = (Invoke-Fixture "/load_objects.fcgi" -Body @{ object = "users"; fields = @("id") }).users
+    if (($remaining.id -join ",") -ne "1") { throw "Ambiguous batch changed the dataset." }
+    $checks.Add("Lote com propriedade duplicada recusado sem gravacao parcial de usuarios.")
+    if (-not $StrictContract) {
+        foreach ($invalid in @('{"target":"101","target":"102"}', '{"target":', '{}', '{"target":42}')) {
+            Invoke-Fixture "/make_sip_call.fcgi" -RawBody $invalid -Expected 400 -ErrorCode "invalid_body" | Out-Null
+            if ((Invoke-Fixture "/get_sip_status.fcgi").in_call -ne $false) { throw "Invalid request activated SIP." }
+        }
+        $checks.Add("SIP: corpo invalido ou ambiguo recusado sem iniciar chamada.")
+    }
+    Test-ResetDuringWrite
     $catalog = Invoke-Fixture "/__stub/catalog" -Method GET
     foreach ($scenario in @("normal", "slow", "bad-request", "unauthorized", "rate-limited", "invalid-json", "oversized-response", "session-expired", "network-drop")) {
         if ($catalog.scenarios -notcontains $scenario) { throw "Cenario ausente: $scenario." }

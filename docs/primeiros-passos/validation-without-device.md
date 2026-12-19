@@ -73,6 +73,23 @@ Uma falha esperada no relatório individual só conta como sucesso do conjunto
 se ocorrer na etapa prevista. HTTP 504 não comprova o tempo limite do cliente.
 Para avançar à bancada, consulte a [matriz de validação](../integracao-controlid/endpoint-validation-matrix.md).
 
+## Gravações no simulador
+
+Além da matriz da sonda, o contrato local executa dois testes nos modos
+estrito e permissivo:
+
+1. Envia um lote de usuários com uma chave repetida no segundo item.
+   Exige HTTP 400 e consulta os IDs para verificar que nem o primeiro item foi salvo.
+2. Retém o último byte de uma gravação HTTP até confirmar a chegada ao
+   simulador. Reinicia a massa com 100 usuários e só então conclui o envio.
+   A gravação deve retornar o ID 2 da massa anterior. A nova deve manter
+   os IDs de 1 a 100 e os contadores zerados antes da consulta.
+
+O modo permissivo também verifica se o simulador permanece sem chamada SIP
+após receber JSON inválido ou um ramal ausente ou de tipo incorreto.
+Esses testes usam apenas a memória da instância local dedicada. Não execute
+o procedimento de reinicialização em um equipamento físico.
+
 ## Percurso reproduzível
 
 1. Restaure e compile a solução em modo bloqueado.
