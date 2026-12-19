@@ -182,6 +182,7 @@ public class ProductSpecificCommandServiceTests
     }
 
     [Theory]
+    [InlineData("")]
     [InlineData("[]")]
     [InlineData("""{"in_call":false}""")]
     [InlineData("""{"status":"unknown","in_call":false}""")]
@@ -216,6 +217,8 @@ public class ProductSpecificCommandServiceTests
     }
 
     [Theory]
+    [InlineData("")]
+    [InlineData("[]")]
     [InlineData("{}")]
     [InlineData("""{"file_exists":2}""")]
     public async Task CheckSipAudio_UnknownPresenceIsNotAbsence(string json)

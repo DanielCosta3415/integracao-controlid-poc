@@ -9,6 +9,25 @@ namespace Integracao.ControlID.PoC.Tests.Frontend;
 public sealed class RateLimitPipelineTests
 {
     [Theory]
+    [InlineData("/push", "GET", "CallbackSecurity:RateLimit", 403, 200)]
+    [InlineData("/Auth/LocalLogin", "POST", "Auth:RateLimit", 400, 400)]
+    public async Task Missing_peer_uses_a_shared_limit_separate_from_known_addresses(
+        string path, string method, string policy, int missingStatus, int knownStatus)
+    {
+        using var root = new PocWebApplicationFactory();
+        using var app = root.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting($"{policy}:PermitLimit", "1");
+            builder.UseSetting($"{policy}:WindowSeconds", "300");
+            builder.UseSetting("Security:InteractiveRateLimit:PermitLimit", "100");
+            builder.UseSetting("CallbackSecurity:AllowedRemoteIps:0", "127.0.0.1");
+        });
+        Assert.Equal(missingStatus, await Send(app, path, method, null));
+        Assert.Equal(429, await Send(app, path, method, null));
+        Assert.Equal(knownStatus, await Send(app, path, method, IPAddress.Loopback));
+    }
+
+    [Theory]
     [InlineData("/push", "CallbackSecurity:RateLimit", 200)]
     [InlineData("/Auth/LocalLogin", "Auth:RateLimit", 400)]
     public async Task RestrictedEndpoint_ThrottlesByPeerWithoutBlockingHealthOrOtherPeers(

@@ -27,7 +27,8 @@ namespace Integracao.ControlID.PoC.Tests.Frontend;
 public sealed partial class RazorComponentTests(PocWebApplicationFactory factory) : IClassFixture<PocWebApplicationFactory>
 {
     private async Task<string> RenderAsync(string path, object model,
-        Action<ViewDataDictionary, ITempDataDictionary>? configure = null, ISession? session = null)
+        Action<ViewDataDictionary, ITempDataDictionary>? configure = null, ISession? session = null,
+        RouteData? routeData = null)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -37,9 +38,12 @@ public sealed partial class RazorComponentTests(PocWebApplicationFactory factory
             http.Session = session;
         http.Request.Scheme = "https";
         http.SetEndpoint(new Endpoint(null, EndpointMetadataCollection.Empty, "component"));
-        var routes = new RouteData();
-        routes.Values["controller"] = path.Split('/')[0];
-        routes.Values["action"] = path.Split('/')[1];
+        var routes = routeData ?? new RouteData();
+        if (routeData is null)
+        {
+            routes.Values["controller"] = path.Split('/')[0];
+            routes.Values["action"] = path.Split('/')[1];
+        }
         http.Request.RouteValues = routes.Values;
         var action = new ActionContext(http, routes, new ActionDescriptor());
         var engine = services.GetRequiredService<ICompositeViewEngine>();
@@ -311,6 +315,41 @@ public sealed partial class RazorComponentTests(PocWebApplicationFactory factory
         }
         else
             Assert.DoesNotContain("<img ", html);
+    }
+
+    [Theory]
+    [InlineData("Shared/_TopNavigation")]
+    [InlineData("Shared/_NavBar")]
+    public async Task Navigation_requires_both_route_values_to_mark_a_module_current(string view)
+    {
+        using var scope = factory.Services.CreateScope();
+        var catalog = scope.ServiceProvider.GetRequiredService<NavigationCatalogService>();
+        var module = catalog.GetAllModules().First(m => m.Visibility == "primary" && m.Controller != "Home");
+        var routes = new RouteData();
+        var shell = new PageShellContextViewModel();
+        var marker = view.EndsWith("_NavBar", StringComparison.Ordinal) ? "app-nav-link is-active" : "app-nav-module is-active";
+        var empty = await RenderAsync(view, shell, routeData: routes);
+        Assert.DoesNotContain(marker, empty);
+        Assert.Contains($"data-module-key=\"{module.Key}\"", empty);
+        routes.Values["action"] = module.Action;
+        Assert.DoesNotContain(marker, await RenderAsync(view, shell, routeData: routes));
+        routes.Values.Remove("action");
+        routes.Values["controller"] = module.Controller.ToLowerInvariant();
+        var partial = await RenderAsync(view, shell, routeData: routes);
+        Assert.DoesNotContain(marker, partial);
+        routes.Values["action"] = module.Action.ToLowerInvariant();
+        var complete = await RenderAsync(view, shell, routeData: routes);
+        Assert.Equal(2, complete.Split(marker).Length);
+        var link = complete[complete.IndexOf(marker, StringComparison.Ordinal)..];
+        Assert.Contains($"data-module-key=\"{module.Key}\"", link[..link.IndexOf("</a>", StringComparison.Ordinal)]);
+    }
+
+    [Fact]
+    public async Task Login_encodes_the_return_path_as_a_single_form_parameter()
+    {
+        var login = await RenderAsync("Auth/LocalLogin", new ViewModels.Auth.LoginViewModel(),
+            (data, _) => data["ReturnUrl"] = "/Users?name=A&B=1");
+        AssertProtectedForm(login, "/Auth/LocalLogin?returnUrl=%2FUsers%3Fname%3DA%26B%3D1");
     }
 
     [Theory]

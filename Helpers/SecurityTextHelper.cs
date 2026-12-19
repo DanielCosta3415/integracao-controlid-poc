@@ -14,7 +14,6 @@ namespace Integracao.ControlID.PoC.Helpers
             ("\u00C3\u00A1", "á"),
             ("\u00C3\u00A2", "â"),
             ("\u00C3\u00A3", "ã"),
-            ("\u00C3\u00A0", "à"),
             ("\u00C3\u00A9", "é"),
             ("\u00C3\u00AA", "ê"),
             ("\u00C3\u00AD", "í"),
@@ -40,7 +39,6 @@ namespace Integracao.ControlID.PoC.Helpers
             ("\u00E2\u20AC\u201D", "—"),
             ("\u00C2\u00BA", "º"),
             ("\u00C2\u00AA", "ª"),
-            ("\u00C2", string.Empty),
             ("\uFFFD", string.Empty)
         ];
 
@@ -83,20 +81,26 @@ namespace Integracao.ControlID.PoC.Helpers
                 normalized = normalized.Replace(source, target, StringComparison.Ordinal);
             }
 
-            if (normalized.Contains('Ã') || normalized.Contains('Â'))
+            // Recodificar a mensagem inteira corrompe letras válidas e texto não latino.
+            if (!normalized.Contains('Ã') && !normalized.Contains('Â'))
+                return normalized;
+
+            var repaired = new StringBuilder(normalized.Length);
+            for (var i = 0; i < normalized.Length; i++)
             {
-                try
+                var current = normalized[i];
+                if (current is 'Ã' or 'Â' && i + 1 < normalized.Length &&
+                    normalized[i + 1] is >= '\u0080' and <= '\u00BF')
                 {
-                    normalized = Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(normalized));
+                    // No fim da palavra, prefira preservar o espaço não separável de "MANHÃ seguinte".
+                    var preserveSpace = normalized[i + 1] == '\u00A0' && i > 0 && char.IsLetter(normalized[i - 1]);
+                    if (!preserveSpace)
+                        current = (char)(((current & 0x1F) << 6) | (normalized[++i] & 0x3F));
                 }
-                catch
-                {
-                    // Mantemos o melhor esforço por substituição direta quando
-                    // a recodificação não for segura para o texto recebido.
-                }
+                repaired.Append(current);
             }
 
-            return normalized;
+            return repaired.ToString();
         }
 
         public static string BuildSafeUserMessage(string context, Exception? exception)

@@ -54,4 +54,21 @@ public class SecurityTextHelperTests
 
         Assert.Equal("É necessário conectar-se e autenticar com um equipamento Control iD.", message);
     }
+
+    [Theory]
+    [InlineData("AÇÃO E CÂMERA", "AÇÃO E CÂMERA")]
+    [InlineData("IRMÃ\u00A0MAIS", "IRMÃ\u00A0MAIS")]
+    [InlineData("Acesso \u00C3\u00A0 sala", "Acesso à sala")]
+    [InlineData("MARACUJÁ / MANHÃ", "MARACUJÁ / MANHÃ")]
+    [InlineData("Â", "Â")]
+    [InlineData("Ângulo de VISÃO", "Ângulo de VISÃO")]
+    [InlineData("CÂMERA: a\u00C3\u00B1o / 東京", "CÂMERA: año / 東京")]
+    [InlineData("N\u00C3\u0083O / \u00C3\u0082ngulo", "NÃO / Ângulo")]
+    [InlineData("1\u00C2\u00BA / 2\u00C2\u00AA", "1º / 2ª")]
+    public void Display_repairs_only_legacy_pairs_and_preserves_valid_text(string input, string expected)
+    {
+        var actual = SecurityTextHelper.NormalizeForDisplay(input);
+        Assert.Equal(expected, actual);
+        Assert.Equal(actual, SecurityTextHelper.NormalizeForDisplay(actual));
+    }
 }
