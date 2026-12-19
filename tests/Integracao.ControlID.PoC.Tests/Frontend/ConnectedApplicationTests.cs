@@ -37,6 +37,68 @@ public sealed partial class ConnectedApplicationTests
     [InlineData("QRCodes", "qrcodes")]
     [InlineData("AccessRules", "access_rules")]
     [InlineData("BiometricTemplates", "templates")]
+    public async Task Navigation_rechecks_identity_and_distinguishes_an_empty_page_from_an_empty_catalog(string module, string collection)
+    {
+        using var factory = new PocWebApplicationFactory();
+        var reads = new List<(int Offset, int? Id)>();
+        using var app = WithDevice(factory, new Stub(), (request, body) =>
+        {
+            if (request.Path != "/load_objects.fcgi")
+                return;
+
+            var query = JsonNode.Parse(body)!;
+            Assert.Equal(collection, query["object"]!.GetValue<string>());
+            Assert.Equal(101, query["limit"]!.GetValue<int>());
+            reads.Add((query["offset"]!.GetValue<int>(), query["where"]?[collection]?["id"]?.GetValue<int>()));
+        });
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        var path = "/" + module;
+        var page = string.Join(",", Enumerable.Range(1, 101).Select(id => $$"""{"id":{{id}}}"""));
+        _loadResponse = $$"""{"{{collection}}":[{{page}}]}""";
+        Assert.Contains("rel=\"next\"", await Page(client, path));
+        foreach (var action in new[] { "Details", "Edit", "Delete" })
+        {
+            var form = await Page(client, $"{path}/{action}/1?page=2");
+            Assert.DoesNotContain("rel=\"next\"", form);
+            Assert.DoesNotContain("rel=\"prev\"", form);
+        }
+
+        _loadResponse = $$"""{"{{collection}}":[]}""";
+        var empty = WebUtility.HtmlDecode(await Page(client, path + "?page=2"));
+        Assert.Contains("nesta página", empty);
+        Assert.Contains($"href=\"{path}?page=1\" rel=\"prev\"", empty);
+        Assert.DoesNotContain("rel=\"next\"", empty);
+        Assert.DoesNotContain("Consulta indisponível", empty);
+        Assert.DoesNotContain("Cadastre um equipamento", empty);
+        Assert.DoesNotContain("para iniciar o cadastro", empty);
+
+        _loadResponse = $$"""{"{{collection}}":[{"id":2}]}""";
+        foreach (var action in new[] { "Details", "Edit", "Delete" })
+        {
+            using var missing = await client.GetAsync($"{path}/{action}/1", _token);
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        }
+        var refreshed = await Page(client, path + "?page=1");
+        Assert.Contains(path + "/Details/2\"", refreshed);
+        Assert.DoesNotContain(path + "/Details/1\"", refreshed);
+        Assert.Equal(new (int Offset, int? Id)[]
+        {
+            (0, null), (0, 1), (0, 1), (0, 1),
+            (100, null), (0, 1), (0, 1), (0, 1), (0, null)
+        }, reads);
+        Assert.DoesNotContain("/modify_objects.fcgi", _devicePosts);
+        Assert.DoesNotContain("/destroy_objects.fcgi", _devicePosts);
+    }
+
+    [Theory]
+    [InlineData("Groups", "groups")]
+    [InlineData("Users", "users")]
+    [InlineData("Cards", "cards")]
+    [InlineData("Devices", "devices")]
+    [InlineData("QRCodes", "qrcodes")]
+    [InlineData("AccessRules", "access_rules")]
+    [InlineData("BiometricTemplates", "templates")]
     public async Task Ambiguous_identity_never_opens_a_record_or_publishes_a_partial_page(string module, string collection)
     {
         using var factory = new PocWebApplicationFactory();

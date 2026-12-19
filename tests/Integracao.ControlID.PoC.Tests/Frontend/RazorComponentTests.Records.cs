@@ -26,13 +26,14 @@ public sealed partial class RazorComponentTests
             session: new TestSupport.TestSession(), includeLayout: true, configureRequest: http =>
             {
                 http.Request.Path = "/Users";
-                http.Request.QueryString = new QueryString("?filter=A%26B&page=2");
+                http.Request.PathBase = "/poc";
+                http.Request.QueryString = new QueryString("?filter=A%26B&filter=C&Page=2&page=3");
                 http.Items[OfficialObjectPaging.CurrentPageItemKey] = 2;
                 http.Items[OfficialObjectPaging.HasNextPageItemKey] = true;
             });
         var main = WebUtility.HtmlDecode(html.Split("<main ")[1].Split("</main>")[0]);
-        Assert.Equal(2, main.Split("href=\"/Users?filter=A%26B&page=1\" rel=\"prev\"").Length);
-        Assert.Equal(2, main.Split("href=\"/Users?filter=A%26B&page=3\" rel=\"next\"").Length);
+        Assert.Equal(2, main.Split("href=\"/poc/Users?filter=A%26B&filter=C&page=1\" rel=\"prev\"").Length);
+        Assert.Equal(2, main.Split("href=\"/poc/Users?filter=A%26B&filter=C&page=3\" rel=\"next\"").Length);
     }
 
     [Theory]

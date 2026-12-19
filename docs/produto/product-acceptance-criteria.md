@@ -504,6 +504,15 @@ Isso inclui duplicatas no registro extra da paginação. Uma nova leitura válid
 deve permitir abrir o registro novamente.
 Teste HTTP: `Ambiguous_identity_never_opens_a_record_or_publishes_a_partial_page`.
 
+**Navegação entre leituras.** Se uma página posterior ficar vazia, a lista
+deve informar que o resultado se limita àquela página e permitir voltar à
+anterior. Os links devem preservar o prefixo da aplicação e os filtros, inclusive
+valores repetidos, e indicar um único número de página. Detalhes, edição e
+exclusão não devem exibir paginação. Se a nova resposta contiver somente outro
+ID, a consulta individual deve retornar 404, sem abrir o registro substituto.
+Testes: `Navigation_rechecks_identity_and_distinguishes_an_empty_page_from_an_empty_catalog`
+e `DirectoryLayout_RendersPaginationOnceWithEncodedFilter`.
+
 - Em Templates biométricos, somente uma consulta concluída com uma coleção
   válida e vazia deve apresentar o estado vazio da página. Se a resposta for
   inconclusiva, exibir “Consulta indisponível”, sem contagem, registros parciais

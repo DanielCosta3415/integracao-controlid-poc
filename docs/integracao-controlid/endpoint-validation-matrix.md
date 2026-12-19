@@ -62,6 +62,13 @@ confira a transição entre as páginas em uma base estável. Registre apenas
 contagens e divergências, sem copiar IDs. Não provoque duplicatas no aparelho:
 o teste de respostas ambíguas pertence ao ambiente simulado.
 
+Para avaliar leituras sucessivas, abra a segunda página e volte à primeira.
+Confira os filtros, o endereço base e a ausência de navegação entre páginas
+nas telas individuais. Se houver alteração concorrente já prevista no ensaio,
+registre se a página ficou vazia e se o retorno à anterior funcionou.
+Sem mudança observada, marque esse caso como não executado. Não exclua
+registros para provocar o cenário.
+
 Na leitura biométrica, compare uma página válida sem registros com uma
 consulta indisponível. Quando houver mais de 100 registros de teste, confira
 a transição para a página seguinte. A validação de identidade inclui o

@@ -134,6 +134,11 @@ também a unicidade dos IDs na resposta, inclusive no registro extra. O 404
 isolado não prova que o registro foi excluído. Não envie gravações para
 resolver uma divergência de leitura.
 
+Uma página vazia após avançar na lista não comprova que o cadastro inteiro
+esteja vazio. Volte à página anterior e refaça a consulta com os mesmos filtros.
+Se houver divergência, confirme a identidade do registro antes de editar ou
+excluir. A paginação por deslocamento não congela a base entre as leituras.
+
 ### Usuário ou dispositivo sem confirmação
 
 Se a preparação da senha falhar, a PoC pode ter consultado o equipamento,

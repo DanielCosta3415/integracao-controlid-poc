@@ -14,7 +14,7 @@ public sealed partial class RazorComponentTests
 {
     [Theory]
     [InlineData("AccessLogs", "Nenhum registro de acesso encontrado com os filtros atuais.")]
-    [InlineData("AccessRules", "Nenhuma regra de acesso encontrada.")]
+    [InlineData("AccessRules", "Nenhuma regra de acesso encontrada nesta página.")]
     [InlineData("Catra", "Nenhum evento de catraca encontrado.")]
     [InlineData("ChangeLogs", "Nenhum log de alteração encontrado.")]
     [InlineData("Errors", "Nenhum erro registrado.")]

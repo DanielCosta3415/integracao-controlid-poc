@@ -1,17 +1,18 @@
 @using Microsoft.AspNetCore.WebUtilities
 @using Integracao.ControlID.PoC.Services.ControlIDApi
 @{
+    if (Context.Request.RouteValues["action"] is string action && !action.Equals("Index", StringComparison.OrdinalIgnoreCase))
+        return;
+
     var currentPage = Context.Items[OfficialObjectPaging.CurrentPageItemKey] as int? ?? 1;
     var hasNextPage = Context.Items[OfficialObjectPaging.HasNextPageItemKey] as bool? ?? false;
-    var query = Context.Request.Query.ToDictionary<KeyValuePair<string, Microsoft.Extensions.Primitives.StringValues>, string, string?>(
-        static item => item.Key,
-        static item => item.Value.ToString(),
-        StringComparer.OrdinalIgnoreCase);
 
     string BuildPageUrl(int page)
     {
-        query["page"] = page.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        return QueryHelpers.AddQueryString(Context.Request.Path, query);
+        var path = Context.Request.PathBase.Add(Context.Request.Path);
+        var filters = Context.Request.Query.Where(item => !item.Key.Equals("page", StringComparison.OrdinalIgnoreCase));
+        var url = QueryHelpers.AddQueryString(path, filters);
+        return QueryHelpers.AddQueryString(url, "page", page.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 }
 
