@@ -210,19 +210,42 @@ public sealed partial class CriticalJourneysTests
         if (await panel.GetAttributeAsync("open") == null)
             await panel.Locator("summary").ClickAsync();
         var copy = panel.Locator("[data-copy-target]");
+        // Capture short-lived labels even when the CI runner pauses after a click.
+        async Task ClickAndCheckFeedbackAsync(string expected, bool waitForReset = true)
+        {
+            await copy.EvaluateAsync("""
+                button => {
+                  window.copyLabels = [];
+                  window.copyObserver = new MutationObserver(() => window.copyLabels.push(button.textContent.trim()));
+                  window.copyObserver.observe(button, { childList: true, subtree: true, characterData: true });
+                }
+                """);
+            try
+            {
+                await copy.ClickAsync();
+                await page.WaitForFunctionAsync("count => window.copyLabels.length >= count", waitForReset ? 2 : 1, new() { Timeout = 5000 });
+                var labels = await page.EvaluateAsync<string[]>("window.copyLabels");
+                Assert.Equal(expected, labels[0]);
+                if (waitForReset)
+                    Assert.Equal(new[] { expected, "Copiar" }, labels);
+            }
+            finally
+            {
+                await page.EvaluateAsync("() => { window.copyObserver.disconnect(); delete window.copyObserver; delete window.copyLabels; }");
+            }
+        }
+
         await page.EvaluateAsync("""
             () => Object.defineProperty(navigator, 'clipboard', {
               configurable: true,
               value: { writeText: async text => { window.copiedPanel = text; } }
             }) && true
             """);
-        await copy.ClickAsync();
-        await Assertions.Expect(copy).ToHaveTextAsync("Copiado");
+        await ClickAndCheckFeedbackAsync("Copiado", waitForReset: false);
         Assert.True(await panel.EvaluateAsync<bool>("el => !!window.copiedPanel && window.copiedPanel === el.querySelector('pre').textContent"));
         // Retry while the success label is still visible; never keep it as the default.
         await page.EvaluateAsync("() => { navigator.clipboard.writeText = async () => { throw new Error('Denied'); }; }");
-        await copy.ClickAsync();
-        await Assertions.Expect(copy).ToHaveTextAsync("Falhou");
+        await ClickAndCheckFeedbackAsync("Falhou");
         await Assertions.Expect(copy).ToHaveTextAsync("Copiar");
 
         // Simulate an insecure context without touching the system clipboard.
@@ -250,8 +273,7 @@ public sealed partial class CriticalJourneysTests
             Assert.Equal(0, await page.EvaluateAsync<int>("window.copyAttempts.length"));
 
             await source.EvaluateAsync("(el, id) => el.id = id", sourceId);
-            await copy.ClickAsync();
-            await Assertions.Expect(copy).ToHaveTextAsync("Copiado");
+            await ClickAndCheckFeedbackAsync("Copiado");
             Assert.Equal(1, await page.EvaluateAsync<int>("window.copyAttempts.length"));
             Assert.Equal("copy", await page.EvaluateAsync<string>("window.copyAttempts[0].command"));
             // A textarea normalizes CRLF and CR to LF, without trimming other whitespace.
@@ -271,8 +293,7 @@ public sealed partial class CriticalJourneysTests
                       };
                     }
                     """, throws);
-                await copy.ClickAsync();
-                await Assertions.Expect(copy).ToHaveTextAsync("Falhou");
+                await ClickAndCheckFeedbackAsync("Falhou");
                 Assert.False(await page.EvaluateAsync<bool>("window.copyAttempts.at(-1).field.isConnected"));
                 await Assertions.Expect(copy).ToBeFocusedAsync();
                 await Assertions.Expect(copy).ToHaveTextAsync("Copiar");

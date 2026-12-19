@@ -32,9 +32,10 @@ namespace Integracao.ControlID.PoC.Middlewares
                 var correlationId = ObservabilityConstants.GetCorrelationId(context);
                 _logger.LogError(
                     OperationalEventIds.UnhandledException,
-                    ex,
-                    "Excecao nao tratada durante o processamento da requisicao. Correlation {CorrelationId}.",
-                    correlationId);
+                    "Falha não tratada ({ExceptionType}). Correlação: {CorrelationId}. Rastreio: {TraceId}.",
+                    ex.GetType().Name,
+                    Helpers.PrivacyLogHelper.SanitizeForLog(correlationId),
+                    Helpers.PrivacyLogHelper.SanitizeForLog(context.TraceIdentifier));
 
                 if (context.Response.HasStarted)
                     throw;
@@ -52,9 +53,11 @@ namespace Integracao.ControlID.PoC.Middlewares
                     var encodedTraceId = HtmlEncoder.Default.Encode(traceId);
                     var encodedCorrelationId = HtmlEncoder.Default.Encode(correlationId);
                     await context.Response.WriteAsync(
-                        $"<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>Erro interno</title></head>" +
-                        $"<body><main><h1>Nao foi possivel concluir a operacao</h1><p>Tente novamente. Se o problema persistir, informe o identificador {encodedTraceId}.</p>" +
-                        $"<p>Correlacao: {encodedCorrelationId}</p></main></body></html>");
+                        "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Erro interno</title></head>" +
+                        "<body><main><h1>Não foi possível confirmar o resultado</h1>" +
+                        "<p>Se você enviou uma alteração ou um comando, verifique o estado atual antes de repetir a operação.</p>" +
+                        $"<p>Ao solicitar suporte, informe o identificador {encodedTraceId}.</p>" +
+                        $"<p>Correlação: {encodedCorrelationId}</p></main></body></html>");
                     return;
                 }
 
@@ -64,8 +67,6 @@ namespace Integracao.ControlID.PoC.Middlewares
                 {
                     Success = false,
                     Message = "Ocorreu um erro interno no servidor.",
-                    // SECURITY: detalhes internos ficam apenas no log para evitar
-                    // vazamento de infraestrutura, paths locais e stack trace ao client-side.
                     TraceId = traceId,
                     CorrelationId = correlationId
                 };
@@ -83,8 +84,12 @@ namespace Integracao.ControlID.PoC.Middlewares
         private static bool ExpectsJson(HttpRequest request)
         {
             var path = request.Path.Value ?? string.Empty;
-            if (path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase) ||
-                path.Equals("/push", StringComparison.OrdinalIgnoreCase) ||
+            if (path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            path = path.TrimEnd('/');
+            if (path.Equals("/push", StringComparison.OrdinalIgnoreCase) ||
+                path.Equals("/push/receive", StringComparison.OrdinalIgnoreCase) ||
                 path.Equals("/result", StringComparison.OrdinalIgnoreCase) ||
                 path.EndsWith(".fcgi", StringComparison.OrdinalIgnoreCase))
             {

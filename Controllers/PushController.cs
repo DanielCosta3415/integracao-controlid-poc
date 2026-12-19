@@ -1,5 +1,4 @@
 using System;
-using System.Text;
 using System.Threading.Tasks;
 using Integracao.ControlID.PoC.Helpers;
 using Integracao.ControlID.PoC.Services.Callbacks;
@@ -63,7 +62,7 @@ namespace Integracao.ControlID.PoC.Controllers
         [EnableRateLimiting("CallbackIngress")]
         public async Task<IActionResult> Receive()
         {
-            string? body = null;
+            var bodyBytes = 0;
             try
             {
                 var ingressRejection = ValidateIngressRequest();
@@ -74,7 +73,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 if (!bodyResult.IsSuccessful)
                     return StatusCode(bodyResult.StatusCode, bodyResult.Message);
 
-                body = bodyResult.Body;
+                bodyBytes = bodyResult.RawBody.Length;
                 var signatureRejection = ValidateSignature(bodyResult.RawBody);
                 if (signatureRejection != null)
                     return signatureRejection;
@@ -83,7 +82,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 if (!_idempotencyKeyResolver.TryResolve(Request, "legacy_receive", origin, out var eventId))
                     return BadRequest(new { error = "Chave idempotente invalida." });
 
-                var command = await _pushWorkflowService.StoreLegacyEventAsync(body, eventId, origin);
+                var command = await _pushWorkflowService.StoreLegacyEventAsync(bodyResult.Body, eventId, origin);
                 if (command == null)
                     return Conflict(new { error = "Evento Push diverge do registro existente." });
 
@@ -92,16 +91,16 @@ namespace Integracao.ControlID.PoC.Controllers
                     "Evento Push legado recebido em {Time}. Command {CommandId}. BodyBytes {BodyBytes}.",
                     command.ReceivedAt,
                     command.CommandId,
-                    Encoding.UTF8.GetByteCount(body));
+                    bodyBytes);
 
                 return Ok(new { status = "received", eventId = command.CommandId });
             }
             catch (Exception ex)
             {
                 _logger.LogError(
-                    ex,
-                    "Falha ao processar evento Push legado. BodyBytes {BodyBytes}.",
-                    string.IsNullOrEmpty(body) ? 0 : Encoding.UTF8.GetByteCount(body));
+                    "Falha ao processar evento Push legado ({ExceptionType}). BodyBytes {BodyBytes}.",
+                    ex.GetType().Name,
+                    bodyBytes);
                 return StatusCode(500, "Erro ao processar evento Push");
             }
         }

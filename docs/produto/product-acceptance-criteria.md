@@ -479,6 +479,20 @@ O estado só pode mudar quando a evidência correspondente estiver disponível. 
 linha “implementada” não transforma dependência externa em homologação concluída.
 Revisões devem manter o vínculo requisito → fluxo → código → teste → risco.
 
+## Falhas sem confirmação de resultado
+
+- Dada uma gravação seguida de exceção antes do envio dos cabeçalhos,
+  quando o middleware gerar a página de erro, então deve orientar a consulta
+  do estado antes de repetir a operação. O evento 1002 deve permitir correlacionar
+  o erro sem incluir a mensagem da exceção nem sua causa interna.
+- Para a mesma falha não tratada em `/push`, `/result`, `/Push/Receive` e
+  caminhos terminados em `.fcgi`, a resposta deve ser HTTP 500 em JSON,
+  inclusive com barra final e preferência por HTML. Esse critério não altera
+  respostas explícitas dos controladores.
+- Evidências: `tests/Integracao.ControlID.PoC.Tests/Middlewares/ExceptionHandlingMiddlewareTests.cs`
+  e `tests/Integracao.ControlID.PoC.Tests/Controllers/PushControllerTests.cs`.
+  Os testes simulam falhas locais, não a execução de comandos no equipamento.
+
 ## Manutenção automatizada da rastreabilidade
 
 Cada linha `REQ-*` da matriz deve citar ao menos um arquivo de teste existente.

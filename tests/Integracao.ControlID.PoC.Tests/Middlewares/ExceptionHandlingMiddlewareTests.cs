@@ -1,5 +1,8 @@
 using Integracao.ControlID.PoC.Middlewares;
+using Integracao.ControlID.PoC.Services.Observability;
+using Integracao.ControlID.PoC.Tests.TestSupport;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Integracao.ControlID.PoC.Tests.Middlewares;
@@ -76,6 +79,60 @@ public sealed class ExceptionHandlingMiddlewareTests
         Assert.StartsWith("application/json", context.Response.ContentType, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("\"success\": false", body, StringComparison.Ordinal);
         Assert.DoesNotContain("sensitive-internal-detail", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Failure_after_write_does_not_repeat_or_recommend_replay_and_logs_only_diagnostics()
+    {
+        var context = CreateContext("/action", "text/html");
+        context.Request.Method = HttpMethods.Post;
+        context.TraceIdentifier = "trace-90";
+        context.Items[ObservabilityConstants.CorrelationIdItemName] = "correlation-90";
+        var log = new RecordingLog<ExceptionHandlingMiddleware>(LogLevel.Error);
+        var writes = 0;
+        var middleware = new ExceptionHandlingMiddleware(_ =>
+        {
+            writes++;
+            throw new IOException("private-marker", new Exception("private-cause"));
+        }, log);
+
+        await middleware.InvokeAsync(context);
+
+        Assert.Equal(1, writes);
+        Assert.Equal(500, context.Response.StatusCode);
+        var body = await ReadResponseAsync(context);
+        Assert.Contains("verifique o estado atual antes de repetir", body);
+        Assert.DoesNotContain("Tente novamente", body);
+        Assert.DoesNotContain("private-", body);
+        Assert.DoesNotContain("IOException", body);
+        Assert.Empty(log.Exceptions);
+        var entry = Assert.Single(log.Messages);
+        Assert.Equal(1002, Assert.Single(log.Events).Id);
+        Assert.DoesNotContain("private-", entry);
+        Assert.Contains("IOException", entry);
+        foreach (var id in new[] { "trace-90", "correlation-90" })
+        {
+            Assert.Contains(id, entry);
+            Assert.Contains(id, body);
+        }
+    }
+
+    [Theory]
+    [InlineData("/Push/Receive")]
+    [InlineData("/PUSH/receive/")]
+    [InlineData("/push/")]
+    [InlineData("/result/")]
+    [InlineData("/user_get_image.fcgi/")]
+    public async Task Machine_errors_remain_json_even_with_browser_accept(string path)
+    {
+        var context = CreateContext(path, "text/html");
+        await CreateMiddleware().InvokeAsync(context);
+        Assert.Equal(500, context.Response.StatusCode);
+        Assert.StartsWith("application/json", context.Response.ContentType);
+        using var json = System.Text.Json.JsonDocument.Parse(await ReadResponseAsync(context));
+        Assert.False(json.RootElement.GetProperty("success").GetBoolean());
+        Assert.Equal(context.TraceIdentifier, json.RootElement.GetProperty("traceId").GetString());
+        Assert.Equal("Ocorreu um erro interno no servidor.", json.RootElement.GetProperty("message").GetString());
     }
 
     private static ExceptionHandlingMiddleware CreateMiddleware()

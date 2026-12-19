@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -176,24 +177,50 @@ public class PushControllerTests
         Assert.Empty(await CreateRepository(database).GetAllPushCommandsAsync());
     }
 
+    [Fact]
+    public async Task Binary_push_counts_wire_bytes_but_persists_base64()
+    {
+        using var database = new SqliteTestDatabase();
+        var log = new RecordingLog<PushController>(LogLevel.Information);
+        using var controller = CreateController(database, logger: log);
+        byte[] bytes = [255, 0];
+        controller.Request.ContentType = "application/octet-stream";
+        controller.Request.Body = new MemoryStream(bytes);
+        Assert.IsType<OkObjectResult>(await controller.Receive());
+        var message = Assert.Single(log.Messages);
+        Assert.Contains("BodyBytes 2.", message);
+        Assert.DoesNotContain(Convert.ToBase64String(bytes), message);
+        var command = Assert.Single(await CreateRepository(database).GetAllPushCommandsAsync());
+        Assert.Equal(Convert.ToBase64String(bytes), command.Payload);
+    }
+
     [Theory]
-    [InlineData("")]
-    [InlineData("fixture")]
-    public async Task Read_only_storage_returns_generic_failure_without_a_partial_event(string body)
+    [InlineData("", "text/plain")]
+    [InlineData("fixture", "text/plain")]
+    [InlineData("fixture", "application/octet-stream")]
+    public async Task Read_only_storage_returns_generic_failure_without_a_partial_event(string body, string contentType)
     {
         using var database = new SqliteTestDatabase();
         await database.Context.Database.ExecuteSqlRawAsync("PRAGMA query_only = ON", TestContext.Current.CancellationToken);
-        using var controller = CreateController(database);
+        var log = new RecordingLog<PushController>(LogLevel.Error);
+        using var controller = CreateController(database, logger: log);
+        controller.Request.ContentType = contentType;
         controller.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
         var failure = Assert.IsType<ObjectResult>(await controller.Receive());
         Assert.Equal(500, failure.StatusCode);
         Assert.Equal("Erro ao processar evento Push", failure.Value);
+        Assert.Empty(log.Exceptions);
+        var message = Assert.Single(log.Messages);
+        Assert.Contains($"BodyBytes {Encoding.UTF8.GetByteCount(body)}.", message);
+        Assert.DoesNotContain("fixture", message);
+        Assert.DoesNotContain("Zml4dHVyZQ==", message);
         Assert.Empty(await CreateRepository(database).GetAllPushCommandsAsync());
     }
 
     private static PushController CreateController(
         SqliteTestDatabase database,
-        Action<CallbackSecurityOptions>? configure = null)
+        Action<CallbackSecurityOptions>? configure = null,
+        ILogger<PushController>? logger = null)
     {
         var options = new CallbackSecurityOptions();
         configure?.Invoke(options);
@@ -202,7 +229,7 @@ public class PushControllerTests
         httpContext.Connection.RemoteIpAddress = IPAddress.Loopback;
 
         return new PushController(
-            NullLogger<PushController>.Instance,
+            logger ?? NullLogger<PushController>.Instance,
             new CallbackSecurityEvaluator(Microsoft.Extensions.Options.Options.Create(options)),
             new CallbackSignatureValidator(Microsoft.Extensions.Options.Options.Create(options), NullLogger<CallbackSignatureValidator>.Instance),
             CreateWorkflowService(database),

@@ -107,6 +107,19 @@ cabeçalhos, a PoC tenta expirar o cookie de avisos anterior uma única vez.
 Se a limpeza também falhar ou a resposta não chegar ao navegador, um aviso
 antigo poderá reaparecer. Confira o estado atual antes de agir.
 
+### Erro interno após enviar uma operação
+
+Uma resposta HTTP 500 não comprova que a gravação ou o comando falhou.
+Antes de reenviar, confira o registro local ou o estado do equipamento.
+Se não puder confirmar o resultado, encaminhe os identificadores de rastreio
+e correlação ao suporte. Não envie credenciais nem o corpo da requisição.
+
+O evento 1002 do middleware registra o tipo da exceção e os identificadores,
+sem anexar a exceção. Se a resposta já começou, o middleware não a substitui:
+o cliente pode receber uma resposta incompleta. Verifique também os registros
+do servidor em ambiente restrito. Erros tratados pelo próprio controlador
+podem ter formato diferente e não gerar o evento 1002.
+
 No painel de modos, **Aguardando autenticação** indica que o endereço já
 está disponível. Use **Entrar no equipamento**. Se aparecer **Aguardando
 equipamento**, use **Conectar equipamento** antes de entrar.
