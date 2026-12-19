@@ -18,7 +18,8 @@ public sealed class StubResponseContractTests : IDisposable
     [Fact]
     public void Published_scenarios_are_unique_sorted_and_selectable_without_changing_the_device()
     {
-        string[] names = ["accepted-pending", "bad-request", "binary-empty-object", "conflict", "duplicate-session", "duplicate-validity", "empty-success", "error-envelope",
+        string[] names = ["accepted-pending", "bad-request", "binary-empty-object", "binary-information", "binary-login", "binary-validity",
+            "conflict", "duplicate-session", "duplicate-validity", "empty-success", "error-envelope",
             "feature-unavailable", "forbidden", "invalid-json",
             "network-drop", "normal", "not-found", "oversized-response", "rate-limited", "server-error",
             "session-expired", "slow", "timeout", "truncated-json", "unauthorized", "unexpected-json", "validity-error", "wrong-content-type"];
@@ -50,7 +51,8 @@ public sealed class StubResponseContractTests : IDisposable
         context.Request.QueryString = new QueryString("?session=fixture");
         context.Response.Body = _body;
         _runtime.ConfigureScenario(name, delayMs: 0, endpoint: path, responseBytes: 1048577);
-        Assert.Null(await Responder.TryCreateAsync(context, _runtime, "/system_information.fcgi"));
+        var otherPath = path == "/system_information.fcgi" ? Path : "/system_information.fcgi";
+        Assert.Null(await Responder.TryCreateAsync(context, _runtime, otherPath));
         var result = await Responder.TryCreateAsync(context, _runtime, path);
         Assert.NotNull(result);
         await result.ExecuteAsync(context);
@@ -120,13 +122,17 @@ public sealed class StubResponseContractTests : IDisposable
             .Where(field => field.NameEquals("session_is_valid")).Select(field => field.Value.GetBoolean()));
     }
 
-    [Fact]
-    public async Task BinaryLogout_UsesEmptyObjectBytesWithoutJsonMediaType()
+    [Theory]
+    [InlineData("binary-login", "/login.fcgi", """{"session":"fixture-first"}""", true)]
+    [InlineData("binary-information", "/system_information.fcgi", """{"product_name":"fixture","version":"1"}""", false)]
+    [InlineData("binary-validity", "/session_is_valid.fcgi", """{"session_is_valid":true}""", false)]
+    [InlineData("binary-empty-object", "/logout.fcgi", "{}", true)]
+    public async Task BinaryResponses_ContainPlausibleJsonWithoutJsonMediaType(string scenario, string path, string body, bool named)
     {
-        var response = await ExecuteAsync("binary-empty-object", "/logout.fcgi");
+        var response = await ExecuteAsync(scenario, path);
         Assert.Equal(200, response.StatusCode);
-        Assert.Equal("application/octet-stream; name=response.json", response.ContentType);
-        Assert.Equal("{}", Encoding.UTF8.GetString(_body.ToArray()));
+        Assert.Equal(named ? "application/octet-stream; name=response.json" : "application/octet-stream", response.ContentType);
+        Assert.Equal(body, Encoding.UTF8.GetString(_body.ToArray()));
     }
 
     [Fact]

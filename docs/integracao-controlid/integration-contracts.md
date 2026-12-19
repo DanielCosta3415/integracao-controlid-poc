@@ -373,6 +373,13 @@ firmware e status, sem copiar o conteúdo da resposta. Os campos obrigatórios
 de login, validade e identificação devem aparecer uma única vez na raiz do
 objeto JSON. A sonda não escolhe entre tokens duplicados para fazer logout.
 
+Como regra local, a sonda rejeita respostas declaradas como binárias
+(`application/octet-stream`, por exemplo) mesmo quando os bytes formam JSON
+válido. O parâmetro `name=response.json` não altera o tipo de mídia. Sem
+`Content-Type`, a leitura ainda exige a estrutura esperada. Se a rejeição
+ocorrer no login, a sonda não reutiliza o token nem tenta logout. Se ocorrer
+na validação ou na identificação, tenta encerrar a sessão aberta no login.
+
 ## Recuperação de alterações de modo
 
 Em Pro e Enterprise, a PoC consulta os servidores antes de criar um registro.

@@ -169,6 +169,7 @@ public sealed partial class ConnectedApplicationTests
     [InlineData("session-expired", true)]
     [InlineData("validity-error", false)]
     [InlineData("duplicate-validity", false)]
+    [InlineData("binary-validity", false)]
     [InlineData("normal", false)]
     public async Task ModeValidation_OnlyExplicitExpiryStopsFurtherDeviceRequests(string scenario, bool expired)
     {
@@ -235,7 +236,39 @@ public sealed partial class ConnectedApplicationTests
     }
 
     [Fact]
-    public async Task DuplicateLogin_RejectsBothTokensAndReusesOnlyThePreviousBinding()
+    public async Task BinaryIdentification_DoesNotReplaceTheConnectedDeviceOrItsSession()
+    {
+        using var factory = new PocWebApplicationFactory();
+        var runtime = new Stub();
+        string? validated = null;
+        using var app = WithDevice(factory, runtime, (request, _) =>
+        {
+            if (request.Path == "/session_is_valid.fcgi")
+                validated = request.Query["session"];
+        });
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        runtime.ConfigureScenario("binary-information", endpoint: "/system_information.fcgi");
+        _devicePosts.Clear();
+        await Post(client, "/", "/Home/ConnectToDevice", new()
+        {
+            ["Scheme"] = "http",
+            ["Host"] = "127.0.0.1",
+            ["Port"] = "6601"
+        });
+        Assert.Contains("/system_information.fcgi", _devicePosts);
+        var status = WebUtility.HtmlDecode(await Page(client, "/Session/Status"));
+        Assert.Contains("resposta inválida da API", status);
+        Assert.Contains("127.0.0.1:6600", status);
+        Assert.DoesNotContain("127.0.0.1:6601", status);
+        await Post(client, "/Session/Status", "/Session/Validate", new());
+        Assert.Equal(runtime.Device.Session, validated);
+    }
+
+    [Theory]
+    [InlineData("duplicate-session")]
+    [InlineData("binary-login")]
+    public async Task InvalidLoginResponse_RejectsNewTokensAndReusesOnlyThePreviousBinding(string scenario)
     {
         using var factory = new PocWebApplicationFactory();
         var runtime = new Stub();
@@ -247,7 +280,7 @@ public sealed partial class ConnectedApplicationTests
         });
         using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         var password = await ConnectAdministratorAsync(client);
-        runtime.ConfigureScenario("duplicate-session", endpoint: "/login.fcgi");
+        runtime.ConfigureScenario(scenario, endpoint: "/login.fcgi");
         _devicePosts.Clear();
         var token = AntiforgeryToken(PostForm(await Page(client, "/Auth/Login"), "/Auth/Login"));
         using var response = await client.PostAsync("/Auth/Login", new FormUrlEncodedContent(
@@ -268,6 +301,7 @@ public sealed partial class ConnectedApplicationTests
     [InlineData("unexpected-json", false)]
     [InlineData("duplicate-validity", false)]
     [InlineData("validity-error", false)]
+    [InlineData("binary-validity", false)]
     [InlineData("server-error", false)]
     public async Task DeviceValidation_DiscardsOnlyConfirmedExpiredSessions(string scenario, bool expired)
     {
@@ -289,7 +323,7 @@ public sealed partial class ConnectedApplicationTests
         Assert.Contains(endpoint, _devicePosts);
         Assert.DoesNotContain("/logout.fcgi", _devicePosts);
         Assert.DoesNotContain("synthetic_failure", result);
-        if (scenario is "unexpected-json" or "duplicate-validity" or "validity-error")
+        if (scenario is "unexpected-json" or "duplicate-validity" or "validity-error" or "binary-validity")
             Assert.Contains("Não foi possível confirmar a validade da sessão.", result);
 
         runtime.ConfigureScenario("normal");

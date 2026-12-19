@@ -162,7 +162,11 @@ Siga [equipment-contingency-runbook.md](equipment-contingency-runbook.md) para c
 
 ## Resposta inesperada ou JSON inválido
 
-- Preserve status, `Content-Type`, tamanho e identificador de correlação.
+- Preserve status, tipo de mídia sem parâmetros, tamanho e identificador de correlação.
+- Se a sonda falhar com HTTP 200, confira se o equipamento ou um intermediário
+  declarou a resposta JSON como `application/octet-stream`. Não copie o corpo
+  para o relatório. Após falha no login, verifique em bancada se ficou uma
+  sessão aberta: a sonda não usa tokens de respostas binárias.
 - Não cole corpo completo se ele contiver usuário, cartão, foto ou biometria.
 - Compare o modelo/firmware com [device-compatibility-matrix.md](../integracao-controlid/device-compatibility-matrix.md).
 - Valide o endpoint no catálogo local e na documentação oficial vigente.

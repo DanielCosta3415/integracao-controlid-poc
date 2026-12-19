@@ -56,6 +56,9 @@ mesmo controle somente em `Development` e para administrador local.
 | `duplicate-validity` | Campo de validade repetido com valores opostos | Evitar confirmação pelo último valor recebido |
 | `empty-success` | HTTP 204 sem corpo | Logout concluído no nível HTTP |
 | `binary-empty-object` | HTTP 200 com `{}` em `application/octet-stream; name=response.json` | O nome do arquivo não altera o tipo binário no logout |
+| `binary-login` | Token sintético em corpo binário com nome de arquivo terminado em `.json` | Não usar o token nem substituir o vínculo anterior |
+| `binary-validity` | Indicador positivo em corpo binário | Não confirmar validade nem descartar a sessão por expiração |
+| `binary-information` | Produto e versão fictícios em corpo binário | Recusar a identificação e tentar encerrar a sessão da sonda |
 | `accepted-pending` | HTTP 202 sem corpo | Não confundir aceite com conclusão |
 | `error-envelope` | HTTP 200 com campo de erro | Não tratar erro funcional como sucesso |
 | `invalid-json` | Conteúdo não JSON com tipo JSON | Parsing defensivo |

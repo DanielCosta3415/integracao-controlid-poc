@@ -95,9 +95,10 @@ function Invoke-ControlIdPost {
     $response = Invoke-WebRequest @request
     if ($response.StatusCode -notin @(200, 204)) { throw "Unexpected HTTP status." }
     if ($Path -eq "/logout.fcgi" -and $response.RawContentLength -eq 0) { return }
-    if ($Path -eq "/logout.fcgi" -and $response.Headers["Content-Type"] -and
+    # Match the application's JSON reader: parameters such as name=response.json do not change the media type.
+    if ($response.Headers["Content-Type"] -and
         ($response.Headers["Content-Type"] -join ",").Split(';')[0] -notmatch "json|text|xml") {
-        throw "Unexpected binary logout response."
+        throw "Unexpected binary response."
     }
 
     # Preserve duplicate JSON fields on Windows PowerShell, before object conversion.

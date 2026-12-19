@@ -126,7 +126,7 @@ Referência: [cadastro remoto](https://www.controlid.com.br/docs/access-api-pt/a
 
 Quando o fluxo espera JSON e recebe outro conteúdo:
 
-1. registre status, `Content-Type`, tamanho, endpoint, firmware e correlação;
+1. registre status, tipo de mídia de `Content-Type` sem parâmetros, tamanho, rota sem consulta, firmware e correlação;
 2. preserve o corpo somente em local restrito e minimizado;
 3. verifique se a resposta é binária prevista para mídia/relatório;
 4. compare a página oficial e a matriz de compatibilidade;
