@@ -58,7 +58,8 @@ namespace Integracao.ControlID.PoC.Services.Navigation
                 BaseAddress = baseAddress,
                 ReturnUrl = string.IsNullOrWhiteSpace(returnUrl) ? "/" : returnUrl!,
                 IsDeviceConnected = !string.IsNullOrWhiteSpace(baseAddress),
-                IsSessionActive = !string.IsNullOrWhiteSpace(session?.GetString(SessionSessionStringKey)),
+                IsSessionActive = !string.IsNullOrWhiteSpace(session?.GetString(SessionSessionStringKey)) &&
+                    _inputSanitizer.IsSameOrigin(baseAddress, session!.GetString("ControlID_SessionDeviceOrigin")),
                 DeviceName = session?.GetString(SessionDeviceNameKey) ?? string.Empty,
                 DeviceSerial = session?.GetString(SessionDeviceSerialKey) ?? string.Empty,
                 DeviceFirmware = session?.GetString(SessionDeviceFirmwareKey) ?? string.Empty,

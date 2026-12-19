@@ -153,6 +153,7 @@ public sealed class MetricsAndClassificationTests
 
     [Theory]
     [InlineData("https://device.test:443", null, " ", false)]
+    [InlineData("https://device.test:443", null, "synthetic", true)]
     [InlineData("https://device.test:8443", 8443, "synthetic", true)]
     public void ConnectedPanel_SeparatesSessionStateFromAddressAndOmitsDefaultPort(
         string address, int? port, string sessionValue, bool active)
@@ -160,6 +161,7 @@ public sealed class MetricsAndClassificationTests
         var context = new DefaultHttpContext { Session = new TestSession() };
         context.Session.SetString("ControlID_DeviceAddress", address);
         context.Session.SetString("ControlID_SessionString", sessionValue);
+        context.Session.SetString("ControlID_SessionDeviceOrigin", new Uri(address).GetLeftPart(UriPartial.Authority));
         context.Session.SetString("ControlID_ConnectionOrigin", "simulated");
 
         var panel = CreateShell().BuildConnectionPanel(context, " ");

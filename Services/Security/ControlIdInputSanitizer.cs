@@ -15,6 +15,13 @@ namespace Integracao.ControlID.PoC.Services.Security
 {
     public sealed class ControlIdInputSanitizer
     {
+        internal bool IsSameOrigin(string deviceAddress, string? normalizedOrigin)
+        {
+            return normalizedOrigin != null &&
+                TryNormalizeBaseAddress(deviceAddress, "http", null, out var normalizedAddress, out _) &&
+                string.Equals(normalizedAddress, normalizedOrigin, StringComparison.OrdinalIgnoreCase);
+        }
+
         private const int MaxAddressLength = 2048;
         private const int MaxSessionLength = 2048;
         private const int MaxQueryLength = 4096;

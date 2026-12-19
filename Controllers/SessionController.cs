@@ -18,7 +18,6 @@ namespace Integracao.ControlID.PoC.Controllers
         private readonly ILogger<SessionController> _logger;
         private const string SessionDeviceAddressKey = "ControlID_DeviceAddress";
         private const string SessionConnectionOriginKey = "ControlID_ConnectionOrigin";
-        private const string SessionSessionStringKey = "ControlID_SessionString";
 
         public SessionController(OfficialControlIdApiService officialApi, ILogger<SessionController> logger)
         {
@@ -26,17 +25,10 @@ namespace Integracao.ControlID.PoC.Controllers
             _logger = logger;
         }
 
-        private bool TryGetSession(out string deviceAddress, out string sessionString)
-        {
-            deviceAddress = HttpContext.Session.GetString(SessionDeviceAddressKey) ?? string.Empty;
-            sessionString = HttpContext.Session.GetString(SessionSessionStringKey) ?? string.Empty;
-            return !(string.IsNullOrWhiteSpace(deviceAddress) || string.IsNullOrWhiteSpace(sessionString));
-        }
-
         // GET: /Session/Status
         public IActionResult Status()
         {
-            TryGetSession(out string deviceAddress, out string sessionString);
+            _officialApi.TryGetConnection(out string deviceAddress, out string sessionString);
 
             var model = new SessionStatusViewModel
             {
@@ -54,7 +46,7 @@ namespace Integracao.ControlID.PoC.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Validate()
         {
-            if (!TryGetSession(out string deviceAddress, out string sessionString))
+            if (!_officialApi.TryGetConnection(out string deviceAddress, out _))
             {
                 TempData["StatusMessage"] = "Não há uma sessão ativa para validar.";
                 TempData["StatusType"] = "warning";
@@ -104,10 +96,13 @@ namespace Integracao.ControlID.PoC.Controllers
         [ValidateAntiForgeryToken]
         public IActionResult Clear()
         {
-            var hadSession = TryGetSession(out _, out _);
+            var hadSession = _officialApi.TryGetConnection(out _, out _);
             _officialApi.ClearDeviceSession();
             HttpContext.Session.Remove(SessionDeviceAddressKey);
             HttpContext.Session.Remove(SessionConnectionOriginKey);
+            HttpContext.Session.Remove("ControlID_DeviceName");
+            HttpContext.Session.Remove("ControlID_DeviceSerial");
+            HttpContext.Session.Remove("ControlID_DeviceFirmware");
 
             TempData["StatusMessage"] = hadSession
                 ? "Conexão com o equipamento removida da PoC. Sua conta local continua conectada."
@@ -154,11 +149,15 @@ namespace Integracao.ControlID.PoC.Controllers
                     case JsonValueKind.Number:
                         if (property.TryGetInt32(out var numericValue))
                         {
-                            value = numericValue != 0;
+                            value = numericValue == 1;
                             return true;
                         }
                         break;
                 }
+
+                // Um campo prioritário malformado não pode ser substituído por um alias positivo.
+                value = false;
+                return false;
             }
 
             value = false;

@@ -126,6 +126,16 @@ try {
     if ($StrictContract) {
         $probe = Join-Path $PSScriptRoot "contract-controlid-device.ps1"
         $syntheticPassword = [Guid]::NewGuid().ToString("N")
+        foreach ($invalidDeadline in @(0, -1)) {
+            try {
+                & $probe -DeviceUrl $StubUrl -Username "fixture" -Password $syntheticPassword -TimeoutSec $invalidDeadline
+                throw "Expected a parameter binding error for TimeoutSec."
+            }
+            catch [System.Management.Automation.ParameterBindingException] {
+                if ($_.Exception.ParameterName -ne "TimeoutSec") { throw }
+            }
+        }
+        $checks.Add("TimeoutSec zero e negativo recusados antes da execucao.")
         $probeRun = [Guid]::NewGuid().ToString("N")
         $probeCases = [ordered]@{
             "normal" = ""
@@ -150,6 +160,9 @@ try {
             & powershell -NoProfile -ExecutionPolicy Bypass -File $probe -DeviceUrl $StubUrl -Username "fixture" -Password $syntheticPassword -ReportPath $probeReport -TimeoutSec $deadline
             $expectedExit = if ($failedStep) { 1 } else { 0 }
             if ($LASTEXITCODE -ne $expectedExit) { throw "Unexpected probe status: $probeCase" }
+            if (-not (Select-String -LiteralPath $probeReport -SimpleMatch "Origem: loopback. Nao comprova homologacao fisica." -Quiet)) {
+                throw "Missing loopback evidence label: $probeCase"
+            }
             $expected = foreach ($step in @("login.fcgi", "session_is_valid.fcgi", "system_information.fcgi", "logout.fcgi")) {
                 if ($step -eq $failedStep) {
                     "[FAIL] $step"

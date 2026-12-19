@@ -67,9 +67,8 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
         {
             var session = _httpContextAccessor.HttpContext?.Session;
             var origin = session?.GetString(SessionDeviceOriginKey);
-            if (origin == null ||
-                !IsSameOrigin(GetDeviceAddress(), origin) ||
-                !IsSameOrigin(deviceAddress, origin))
+            if (!_inputSanitizer.IsSameOrigin(GetDeviceAddress(), origin) ||
+                !_inputSanitizer.IsSameOrigin(deviceAddress, origin))
             {
                 return string.Empty;
             }
@@ -84,7 +83,7 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
             var token = _inputSanitizer.NormalizeSessionString(sessionString);
             var session = _httpContextAccessor.HttpContext?.Session
                 ?? throw new InvalidOperationException("A sessao HTTP nao esta disponivel.");
-            if (token.Length == 0 || !IsSameOrigin(GetDeviceAddress(), origin))
+            if (token.Length == 0 || !_inputSanitizer.IsSameOrigin(GetDeviceAddress(), origin))
                 throw new InvalidOperationException("A sessao oficial nao corresponde ao equipamento conectado.");
 
             session.SetString(SessionDeviceOriginKey, origin);
@@ -102,12 +101,6 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
         {
             if (string.IsNullOrWhiteSpace(GetSessionStringForDevice(deviceAddress)))
                 ClearDeviceSession();
-        }
-
-        private bool IsSameOrigin(string deviceAddress, string normalizedOrigin)
-        {
-            return _inputSanitizer.TryNormalizeBaseAddress(deviceAddress, "http", null, out var normalizedAddress, out _) &&
-                string.Equals(normalizedAddress, normalizedOrigin, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>

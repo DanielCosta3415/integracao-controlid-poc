@@ -9,6 +9,10 @@ public class SessionResponseTests
 {
     [Theory]
     [InlineData("""{"session_is_valid":true}""", true)]
+    [InlineData("""{"session_is_valid":-1}""", false)]
+    [InlineData("""{"session_is_valid":2}""", false)]
+    [InlineData("""{"session_is_valid":null,"valid":true}""", false)]
+    [InlineData("""{"sessionIsValid":"unknown","valid":1}""", false)]
     [InlineData("""{"session_is_valid":false,"valid":true}""", false)]
     [InlineData("""{"sessionIsValid":"True"}""", true)]
     [InlineData("""{"sessionIsValid":"false"}""", false)]

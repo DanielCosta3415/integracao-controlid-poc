@@ -3,6 +3,7 @@ param(
     [string]$DeviceUrl = $env:CONTROLID_DEVICE_URL,
     [string]$Username = $env:CONTROLID_USERNAME,
     [string]$Password = $env:CONTROLID_PASSWORD,
+    [ValidateRange(1, 2147483647)]
     [int]$TimeoutSec = 10,
     [string]$ReportPath = ".\artifacts\reports\controlid-device-contract-latest.md"
 )
@@ -96,6 +97,11 @@ function Write-Report {
 
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add("# Control iD device contract check")
+    if ($deviceBaseUri.IsLoopback) {
+        $lines.Add("Origem: loopback. Nao comprova homologacao fisica.")
+    } else {
+        $lines.Add("Origem: rede. Identidade e compatibilidade fisica exigem verificacao independente.")
+    }
     $lines.Add("")
     $lines.Add("Data: $(Get-Date -Format "yyyy-MM-dd HH:mm:ss zzz")")
     $lines.Add("DeviceUrl: configurado; host omitido por seguranca.")
