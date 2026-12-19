@@ -9,12 +9,23 @@ public sealed class RuntimeCapacityMetricsBackgroundService : BackgroundService
     private readonly IServiceProvider _services;
     private readonly ILogger<RuntimeCapacityMetricsBackgroundService> _logger;
     private readonly TimeSpan _interval;
+    private readonly TimeProvider _clock;
 
     public RuntimeCapacityMetricsBackgroundService(
         IServiceProvider services,
         IConfiguration configuration,
         ILogger<RuntimeCapacityMetricsBackgroundService> logger)
+        : this(services, configuration, logger, TimeProvider.System)
     {
+    }
+
+    internal RuntimeCapacityMetricsBackgroundService(
+        IServiceProvider services,
+        IConfiguration configuration,
+        ILogger<RuntimeCapacityMetricsBackgroundService> logger,
+        TimeProvider clock)
+    {
+        _clock = clock;
         _services = services;
         _logger = logger;
         var configuredSeconds = configuration.GetValue<int?>("Observability:CapacitySnapshotIntervalSeconds") ?? 300;
@@ -24,7 +35,7 @@ public sealed class RuntimeCapacityMetricsBackgroundService : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         RecordSnapshot();
-        using var timer = new PeriodicTimer(_interval);
+        using var timer = new PeriodicTimer(_interval, _clock);
 
         while (await timer.WaitForNextTickAsync(stoppingToken))
             RecordSnapshot();

@@ -587,11 +587,6 @@ namespace Integracao.ControlID.PoC.Controllers
                 : fallback;
         }
 
-        private static string GetContentType(string? contentType, string fallback)
-        {
-            return string.IsNullOrWhiteSpace(contentType) ? fallback : contentType;
-        }
-
         private static string GetUploadImageContentType(string fileName)
         {
             return fileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase)

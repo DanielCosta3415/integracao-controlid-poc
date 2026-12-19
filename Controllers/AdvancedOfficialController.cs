@@ -415,11 +415,6 @@ namespace Integracao.ControlID.PoC.Controllers
             return OfficialApiResultPresentationService.FormatJsonPayload(rawJson, document);
         }
 
-        private static string GetContentType(string contentType, string fallback)
-        {
-            return string.IsNullOrWhiteSpace(contentType) ? fallback : contentType;
-        }
-
         private static string GetSafeImageContentType(string contentType)
         {
             if (contentType.Equals("image/jpeg", StringComparison.OrdinalIgnoreCase) ||

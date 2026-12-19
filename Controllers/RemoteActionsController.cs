@@ -259,13 +259,6 @@ namespace Integracao.ControlID.PoC.Controllers
             return View(model);
         }
 
-        // Helper para nome de exibição de cada ação
-        private string GetActionDisplayName(string action)
-        {
-            var found = AvailableActions.Find(a => a.Action == action);
-            return found?.DisplayName ?? "Ação desconhecida";
-        }
-
         private static string BuildErrorMessage(OfficialApiInvocationResult result)
         {
             return SecurityTextHelper.BuildApiFailureMessage(result, "Falha ao executar a acao remota");
