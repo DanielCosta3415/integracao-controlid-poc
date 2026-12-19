@@ -258,13 +258,44 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
             CancellationToken cancellationToken = default)
             => await ReadJsonAsync(endpointId, deviceAddress, sessionString, payload, additionalQuery, cancellationToken);
 
-        internal static void RequireObjectArray(JsonElement root, string name)
+        internal static void RequireObjectArray(JsonElement root, string name, bool requireId = false)
         {
             if (root.ValueKind != JsonValueKind.Object ||
                 root.TryGetProperty("error", out _) ||
                 root.EnumerateObject().Count(field => field.NameEquals(name)) != 1 ||
                 root.GetProperty(name).ValueKind != JsonValueKind.Array)
                 throw new JsonException("Coleção de registros inválida.");
+
+            // Verifique também o registro extra da paginação antes de escolher uma linha por ID.
+            var seen = new HashSet<long>();
+            foreach (var row in root.GetProperty(name).EnumerateArray())
+            {
+                var id = ReadIdentity(row, requireId);
+                if (id.HasValue ? !seen.Add(id.Value) : requireId)
+                    throw new JsonException("Identidade de registro inválida.");
+            }
+        }
+
+        private static long? ReadIdentity(JsonElement row, bool requireCanonicalName)
+        {
+            if (row.ValueKind != JsonValueKind.Object)
+                return null;
+
+            JsonElement value = default;
+            foreach (var field in row.EnumerateObject())
+            {
+                if (!field.Name.Equals("id", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (value.ValueKind != JsonValueKind.Undefined || (requireCanonicalName && !field.NameEquals("id")))
+                    throw new JsonException("Campo de identificação ambíguo.");
+                value = field.Value;
+            }
+
+            if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number))
+                return number;
+            if (value.ValueKind == JsonValueKind.String && long.TryParse(value.GetString(), out number))
+                return number;
+            return null;
         }
 
         internal async Task<(OfficialApiInvocationResult Result, JsonElement Rows)> LoadValidatedObjectsAsync(

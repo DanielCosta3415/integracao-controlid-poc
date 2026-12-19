@@ -272,17 +272,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         private static string ValidateTemplates(JsonElement root)
         {
-            OfficialControlIdApiService.RequireObjectArray(root, "templates");
-
-            // Não publique uma página parcial nem escolha arbitrariamente um ID duplicado.
-            var seen = new HashSet<long>();
-            foreach (var row in root.GetProperty("templates").EnumerateArray())
-            {
-                if (row.ValueKind != JsonValueKind.Object ||
-                    row.EnumerateObject().Count(field => field.NameEquals("id")) != 1 ||
-                    GetNullableInt64(row, "id") is not long key || !seen.Add(key))
-                    throw new JsonException("Identidade de template inválida.");
-            }
+            OfficialControlIdApiService.RequireObjectArray(root, "templates", requireId: true);
             return "templates";
         }
 

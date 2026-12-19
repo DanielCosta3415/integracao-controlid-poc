@@ -56,6 +56,12 @@ firmware, sem guardar identificadores pessoais. Verifique também a recuperaçã
 após restabelecer a sessão. Registre separadamente os casos sem suporte e os
 não executados. A simulação de falhas não comprova compatibilidade física.
 
+Com dados sintéticos já autorizados, compare o ID do registro na listagem
+com o retornado na consulta individual. Quando houver mais de 100 registros,
+confira a transição entre as páginas em uma base estável. Registre apenas
+contagens e divergências, sem copiar IDs. Não provoque duplicatas no aparelho:
+o teste de respostas ambíguas pertence ao ambiente simulado.
+
 Na leitura biométrica, compare uma página válida sem registros com uma
 consulta indisponível. Quando houver mais de 100 registros de teste, confira
 a transição para a página seguinte. A validação de identidade inclui o

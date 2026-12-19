@@ -129,6 +129,11 @@ Verifique se a coleção solicitada está presente uma única vez, sem registrar
 o corpo da resposta. Recarregue a página após corrigir a causa. Não recrie
 registros com base em uma leitura inconclusiva.
 
+Se a lista estiver indisponível e a consulta individual retornar 404, confira
+também a unicidade dos IDs na resposta, inclusive no registro extra. O 404
+isolado não prova que o registro foi excluído. Não envie gravações para
+resolver uma divergência de leitura.
+
 ### Usuário ou dispositivo sem confirmação
 
 Se a preparação da senha falhar, a PoC pode ter consultado o equipamento,

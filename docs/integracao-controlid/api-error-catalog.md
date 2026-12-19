@@ -69,7 +69,13 @@ regras de acesso, a PoC exige HTTP 200 e um objeto JSON sem a chave `error`,
 com uma única ocorrência da propriedade solicitada, do tipo matriz.
 Uma matriz vazia confirma uma página vazia. Corpo ausente, coleção nula,
 duplicada ou de tipo incorreto não confirmam a consulta. Essa validação
-precede a paginação e não certifica os campos individuais de cada registro.
+precede a paginação e não certifica todos os campos individuais.
+
+Nesses cadastros e em templates biométricos, IDs numéricos repetidos na mesma
+resposta (inclusive `1` e `"01"`) ou propriedades de identificação repetidas
+na mesma linha (inclusive `id` e `ID`) tornam a leitura inconclusiva.
+Templates exigem ainda a chave exata `id` com valor inteiro válido.
+A verificação não compara páginas obtidas em requisições distintas.
 
 ## Respostas HTTP locais
 

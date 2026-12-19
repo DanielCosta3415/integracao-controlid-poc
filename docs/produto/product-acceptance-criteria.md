@@ -496,6 +496,14 @@ vazia ou ações por registro. Ao recarregar com resposta válida, deve apresent
 os registros da página ou o estado vazio, sem manter o alerta anterior.
 Teste HTTP: `Catalog_read_failure_never_reports_empty_and_recovers`.
 
+**Identidade ambígua.** Nos seis cadastros acima e em templates biométricos,
+se a resposta trouxer duas linhas com o mesmo ID numérico ou duas chaves de
+identificação na mesma linha, a lista deve ficar indisponível. As consultas
+GET de detalhes, edição e exclusão devem retornar HTTP 404 sem abrir o registro.
+Isso inclui duplicatas no registro extra da paginação. Uma nova leitura válida
+deve permitir abrir o registro novamente.
+Teste HTTP: `Ambiguous_identity_never_opens_a_record_or_publishes_a_partial_page`.
+
 - Em Templates biométricos, somente uma consulta concluída com uma coleção
   válida e vazia deve apresentar o estado vazio da página. Se a resposta for
   inconclusiva, exibir “Consulta indisponível”, sem contagem, registros parciais

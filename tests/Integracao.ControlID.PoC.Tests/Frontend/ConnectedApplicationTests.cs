@@ -21,12 +21,55 @@ public sealed partial class ConnectedApplicationTests
 {
     private readonly CancellationToken _token = TestContext.Current.CancellationToken;
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> _devicePosts = new();
+    private string? _loadResponse;
 
     private WebApplicationFactory<Program> WithDevice(PocWebApplicationFactory factory, Stub runtime,
         Action<HttpRequest, byte[]>? observe = null, Func<Task>? delayValidation = null, string? loseResponseAt = null) =>
         factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
             services.AddHttpClient(OfficialApiInvokerService.HttpClientName)
-                .ConfigurePrimaryHttpMessageHandler(sp => new DeviceHandler(runtime, sp, _devicePosts, observe, delayValidation, loseResponseAt))));
+                .ConfigurePrimaryHttpMessageHandler(sp => new DeviceHandler(runtime, sp, _devicePosts, observe, delayValidation, loseResponseAt, () => _loadResponse))));
+
+    [Theory]
+    [InlineData("Groups", "groups")]
+    [InlineData("Users", "users")]
+    [InlineData("Cards", "cards")]
+    [InlineData("Devices", "devices")]
+    [InlineData("QRCodes", "qrcodes")]
+    [InlineData("AccessRules", "access_rules")]
+    [InlineData("BiometricTemplates", "templates")]
+    public async Task Ambiguous_identity_never_opens_a_record_or_publishes_a_partial_page(string module, string collection)
+    {
+        using var factory = new PocWebApplicationFactory();
+        using var app = WithDevice(factory, new Stub());
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        var path = "/" + module;
+        var page = string.Join(",", Enumerable.Range(1, 100).Select(id => $$"""{"id":{{id}}}"""));
+        foreach (var rows in new[] { page + """,{"id":1}""", """{"id":2,"id":1}""", """{"ID":2,"id":1}""", """{"id":1},{"id":"01"}""" })
+        {
+            _loadResponse = $$"""{"{{collection}}":[{{rows}}]}""";
+            var html = WebUtility.HtmlDecode(await Page(client, path));
+            Assert.Contains("Consulta indisponível", html);
+            Assert.DoesNotContain(path + "/Details/", html);
+            Assert.DoesNotContain("rel=\"next\"", html);
+            foreach (var action in new[] { "Details", "Edit", "Delete" })
+            {
+                using var result = await client.GetAsync($"{path}/{action}/1", _token);
+                Assert.Equal(HttpStatusCode.NotFound, result.StatusCode);
+            }
+        }
+
+        _loadResponse = $$"""{"{{collection}}":[{{page}},{"id":101}]}""";
+        var recovered = await Page(client, path);
+        Assert.Contains("rel=\"next\"", recovered);
+        Assert.Contains(path + "/Details/100\"", recovered);
+        Assert.DoesNotContain(path + "/Details/101\"", recovered);
+
+        _loadResponse = null;
+        await Page(client, path + "/Details/1");
+        Assert.DoesNotContain("/modify_objects.fcgi", _devicePosts);
+        Assert.DoesNotContain("/destroy_objects.fcgi", _devicePosts);
+    }
 
     private async Task<string> ConnectAdministratorAsync(HttpClient client)
     {
@@ -316,7 +359,7 @@ public sealed partial class ConnectedApplicationTests
 
     private sealed class DeviceHandler(Stub runtime, IServiceProvider services,
         System.Collections.Concurrent.ConcurrentQueue<string> posts, Action<HttpRequest, byte[]>? observe,
-        Func<Task>? delayValidation, string? loseResponseAt) : HttpMessageHandler
+        Func<Task>? delayValidation, string? loseResponseAt, Func<string?> loadResponse) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -350,7 +393,9 @@ public sealed partial class ConnectedApplicationTests
                     throw new InvalidOperationException("private-transport-marker");
                 throw new HttpRequestException("private-transport-marker");
             }
-            var content = new ByteArrayContent(output.ToArray());
+            var content = new ByteArrayContent(uri.AbsolutePath == "/load_objects.fcgi" && loadResponse() is string responseBody
+                ? System.Text.Encoding.UTF8.GetBytes(responseBody)
+                : output.ToArray());
             content.Headers.TryAddWithoutValidation("Content-Type", context.Response.ContentType);
             return new HttpResponseMessage((HttpStatusCode)context.Response.StatusCode) { Content = content };
         }
