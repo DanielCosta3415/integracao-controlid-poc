@@ -25,8 +25,14 @@ item nulo, escalar ou outra lista em vez de um objeto resulta em HTTP 400
 com código `invalid_body`. Mesmo que o primeiro item seja válido, o lote
 recusado não inclui nem atualiza registros e não consome IDs. Um objeto
 vazio ainda é um item válido para a geração de IDs. Essa verificação não
-valida todos os campos de cada coleção, não garante atomicidade para
-outros erros nem descreve o firmware real.
+valida todos os campos de cada coleção nem descreve o firmware real.
+
+Se ocorrer uma exceção durante o processamento dos itens em memória, o
+simulador remove as inclusões do lote e restaura os registros originais
+alterados pela criação com atualização. A exceção continua sendo propagada.
+Essa reversão não abrange outras operações, a interrupção do processo nem
+a perda da resposta HTTP após a conclusão do lote. Antes de repetir uma
+operação sem confirmação, consulte o estado atual.
 
 No modo permissivo, `/make_sip_call.fcgi` exige um objeto com `target`
 textual não vazio. Destinos inválidos recebem HTTP 400 sem alterar a chamada

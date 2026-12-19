@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-sealed class StubState
+sealed partial class StubState
 {
     public string Session { get; } = "stub-session";
     public long Timestamp { get; } = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -678,71 +678,6 @@ sealed class StubState
         };
     }
 
-    public object CreateObjects(JsonNode? body)
-    {
-        var objectName = body?["object"]?.GetValue<string>() ?? string.Empty;
-        var values = body?["values"];
-        var ids = new List<long>();
-        var array = GetObjectArray(objectName);
-        var allocateId = CreateIdAllocator(array, values);
-
-        foreach (var node in EnumerateNodes(values))
-        {
-            var clone = (node?.DeepClone() as JsonObject) ?? new JsonObject();
-            var id = allocateId(TryGetInt64(clone["id"]));
-            clone["id"] = id;
-            ids.Add(id);
-            array.Add(clone);
-        }
-
-        return new { ids };
-    }
-
-    public object CreateOrModifyObjects(JsonNode? body)
-    {
-        var objectName = body?["object"]?.GetValue<string>() ?? string.Empty;
-        var values = body?["values"];
-        var array = GetObjectArray(objectName);
-        var changes = 0;
-        var matchKeys = GetMatchKeys(objectName);
-        var existingByKey = array
-            .OfType<JsonObject>()
-            .GroupBy(item => BuildMatchKey(item, matchKeys), StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-        // Upserts are sequential: a later row may update a generated ID.
-        var allocateId = UsesNumericIdentity(objectName) ? CreateIdAllocator(array, null) : null;
-
-        foreach (var node in EnumerateNodes(values))
-        {
-            var incoming = (node?.DeepClone() as JsonObject) ?? new JsonObject();
-            if (allocateId != null && TryGetInt64(incoming["id"]) is long numericId)
-                incoming["id"] = numericId;
-            var matchKey = BuildMatchKey(incoming, matchKeys);
-            existingByKey.TryGetValue(matchKey, out var existing);
-
-            if (existing != null)
-            {
-                Merge(existing, incoming);
-                changes++;
-                continue;
-            }
-
-            if (allocateId != null)
-            {
-                var supplied = TryGetInt64(incoming["id"]);
-                var assigned = allocateId(supplied);
-                if (!supplied.HasValue)
-                    incoming["id"] = assigned;
-            }
-
-            array.Add(incoming);
-            existingByKey[BuildMatchKey(incoming, matchKeys)] = incoming;
-            changes++;
-        }
-
-        return new { changes };
-    }
-
     public object ModifyObjects(JsonNode? body)
     {
         var objectName = body?["object"]?.GetValue<string>() ?? string.Empty;
@@ -893,17 +828,6 @@ sealed class StubState
             : objectName;
     }
 
-    private static IEnumerable<JsonNode?> EnumerateNodes(JsonNode? node)
-    {
-        return node switch
-        {
-            JsonArray array => array,
-            // A JsonArray would try to take ownership of the request's child node.
-            JsonObject obj => new JsonNode?[] { obj },
-            _ => Array.Empty<JsonNode?>()
-        };
-    }
-
     private static long? TryGetInt64(JsonNode? node)
     {
         if (node == null)
@@ -915,75 +839,6 @@ sealed class StubState
             JsonValue value when value.TryGetValue<int>(out var int32Value) => int32Value,
             JsonValue value when value.TryGetValue<string>(out var stringValue) && long.TryParse(stringValue, out var parsed) => parsed,
             _ => null
-        };
-    }
-
-    private static Func<long?, long> CreateIdAllocator(JsonArray array, JsonNode? values)
-    {
-        static IEnumerable<long> Ids(IEnumerable<JsonNode?> rows) =>
-            rows.OfType<JsonObject>().Select(row => TryGetInt64(row["id"])).OfType<long>();
-
-        // Reserve future explicit IDs without changing the order of ordinary batches.
-        var reserved = Ids(EnumerateNodes(values)).ToHashSet();
-        var cursor = Math.Max(0, Ids(array).DefaultIfEmpty(0).Max());
-        return supplied =>
-        {
-            if (supplied is long id)
-            {
-                cursor = Math.Max(cursor, id);
-                return id;
-            }
-
-            do
-            {
-                if (cursor == long.MaxValue)
-                {
-                    reserved.UnionWith(Ids(array));
-                    cursor = 0;
-                }
-                cursor++;
-            } while (reserved.Contains(cursor));
-
-            return cursor;
-        };
-    }
-
-    private static string BuildMatchKey(JsonObject item, IReadOnlyList<string> matchKeys)
-    {
-        if (matchKeys is ["id"] && TryGetInt64(item["id"]) is long id)
-            return id.ToString(System.Globalization.CultureInfo.InvariantCulture);
-
-        return string.Join('\u001f', matchKeys.Select(key => item[key]?.ToJsonString() ?? string.Empty));
-    }
-
-    private static bool UsesNumericIdentity(string objectName)
-    {
-        return GetMatchKeys(objectName).Contains("id", StringComparer.OrdinalIgnoreCase);
-    }
-
-    private static IReadOnlyList<string> GetMatchKeys(string objectName)
-    {
-        return objectName.ToLowerInvariant() switch
-        {
-            "user_roles" => ["user_id"],
-            "user_groups" => ["user_id", "group_id"],
-            "actions" => ["group_id"],
-            "portal_actions" => ["portal_id", "action_id"],
-            "portal_access_rules" => ["portal_id", "access_rule_id"],
-            "group_access_rules" => ["group_id", "access_rule_id"],
-            "scheduled_unlock_access_rules" => ["scheduled_unlock_id", "access_rule_id"],
-            "alarm_zones" => ["zone"],
-            "alarm_zone_time_zones" => ["alarm_zone_id", "time_zone_id"],
-            "access_rule_time_zones" => ["access_rule_id", "time_zone_id"],
-            "contingency_card_access_rules" => ["access_rule_id"],
-            "user_access_rules" => ["user_id", "access_rule_id"],
-            "area_access_rules" => ["area_id", "access_rule_id"],
-            "sec_boxs" => ["id"],
-            "custom_thresholds" => ["user_id"],
-            "network_interlocking_rules" => ["id"],
-            "pins" => ["id"],
-            "uhf_tags" => ["id"],
-            _ => ["id"]
         };
     }
 

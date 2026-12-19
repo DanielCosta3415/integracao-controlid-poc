@@ -89,6 +89,13 @@ estrito e permissivo:
    A gravação deve retornar o ID 2 da massa anterior. A nova deve manter
    os IDs de 1 a 100 e os contadores zerados antes da consulta.
 
+Separadamente, os testes em
+`tests/Integracao.ControlID.PoC.Tests/Tools/StubStateBoundaryTests.cs`
+provocam uma exceção ao copiar o último item de um lote em memória.
+Comparam os registros antes e depois, verificam o próximo ID e repetem
+uma atualização de vínculos com chave composta após retirar o item inválido.
+Essa falha é produzida no teste unitário, não por uma requisição ao equipamento.
+
 O modo permissivo também verifica se o simulador permanece sem chamada SIP
 após receber JSON inválido ou um ramal ausente ou de tipo incorreto.
 Para grupos fictícios, testa a rejeição de filtros de escrita vazios ou

@@ -10,6 +10,66 @@ namespace Integracao.ControlID.PoC.Tests.Tools;
 
 public sealed class StubStateBoundaryTests
 {
+    private sealed class UncopyableValue
+    {
+        public int Value => throw new InvalidOperationException("synthetic copy failure");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Late_copy_failure_restores_original_rows_and_next_id(bool upsert)
+    {
+        var state = new StubState();
+        var query = JsonNode.Parse("""{"object":"sample"}""");
+        state.CreateObjects(JsonNode.Parse("""{"object":"sample","values":{"name":"original","nested":{"keep":true}}}"""));
+        var before = JsonSerializer.SerializeToNode(state.LoadObjects(query));
+        var rows = new JsonArray(new JsonObject { ["name"] = "new" });
+        if (upsert)
+        {
+            rows.Add(JsonNode.Parse("""{"id":1,"name":"first","nested":null}"""));
+            rows.Add(JsonNode.Parse("""{"id":"1","name":"second","added":true}"""));
+            rows.Add(JsonNode.Parse("""{"id":2,"name":"updated new row"}"""));
+        }
+        rows.Add(new JsonObject { ["invalid"] = JsonValue.Create(new UncopyableValue()) });
+        var batch = new JsonObject { ["object"] = "sample", ["values"] = rows };
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            upsert ? state.CreateOrModifyObjects(batch) : state.CreateObjects(batch));
+
+        Assert.Equal("synthetic copy failure", error.Message);
+        Assert.True(JsonNode.DeepEquals(before, JsonSerializer.SerializeToNode(state.LoadObjects(query))));
+        AssertJson("""{"ids":[2]}""", state.CreateObjects(JsonNode.Parse("""{"object":"sample","values":{}}""")));
+    }
+
+    [Fact]
+    public void Failed_composite_upsert_restores_multiple_links_and_allows_retry()
+    {
+        var state = new StubState();
+        var query = JsonNode.Parse("""{"object":"user_groups"}""");
+        state.CreateOrModifyObjects(JsonNode.Parse("""
+            {"object":"user_groups","values":{"user_id":1,"group_id":2,"label":"original"}}
+            """));
+        var before = JsonSerializer.SerializeToNode(state.LoadObjects(query));
+        var batch = JsonNode.Parse("""
+            {"object":"user_groups","values":[
+              {"user_id":1,"group_id":1,"label":"first"},
+              {"user_id":1,"group_id":2,"label":"second"},
+              {"user_id":2,"group_id":1,"label":"third"}
+            ]}
+            """)!;
+        var rows = batch["values"]!.AsArray();
+        rows.Add(new JsonObject { ["invalid"] = JsonValue.Create(new UncopyableValue()) });
+
+        Assert.Throws<InvalidOperationException>(() => state.CreateOrModifyObjects(batch));
+        Assert.True(JsonNode.DeepEquals(before, JsonSerializer.SerializeToNode(state.LoadObjects(query))));
+
+        rows.RemoveAt(rows.Count - 1);
+        AssertJson("""{"changes":3}""", state.CreateOrModifyObjects(batch));
+        var links = Assert.IsType<JsonObject>(state.LoadObjects(query))["user_groups"];
+        Assert.True(JsonNode.DeepEquals(rows, links));
+    }
+
     [Fact]
     public void Numeric_upsert_finds_an_existing_id_changed_to_text_by_modify()
     {
