@@ -50,7 +50,7 @@ e não substitua o chaveiro existente. Veja as
 | Sintoma | Causa provável | Evidência | Próxima ação |
 | --- | --- | --- | --- |
 | “Nenhum dispositivo conectado” | URL ainda não foi validada e armazenada na sessão | Painel mostra “Sem equipamento” | Testar host/protocolo/porta e conectar pelo painel. |
-| Nome/serial ausentes | `system_information.fcgi` retornou corpo inesperado | Status e tamanho da resposta, sem corpo integral | Comparar firmware e contrato oficial; registrar variação. |
+| Identificação não confirmada | `system_information.fcgi` sem nome e série utilizáveis, com erro, campos repetidos ou status diferente de 200 | Status e tamanho da resposta, sem corpo integral | Comparar firmware e contrato oficial; registrar variação. |
 | Tempo limite excedido | Rota, firewall, porta, dispositivo lento ou indisponível | `Test-NetConnection`, duração e log correlacionado | Corrigir rede/serviço; não repetir escrita automaticamente. |
 | Circuito aberto | Falhas transitórias repetidas atingiram o limite | Métricas/logs por referência de endpoint | Aguardar a janela, corrigir causa e testar leitura segura. |
 | Host bloqueado | Lista de permissões de saída não contém o equipamento | Configuração `AllowedDeviceHosts` | Adicionar somente host aprovado; não desligar proteção contra SSRF. |

@@ -87,6 +87,30 @@ public class HomeConnectionTests
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.Accepted, """{"product_name":"fixture"}""")]
+    [InlineData(HttpStatusCode.OK, """{"product_name":"fixture","error":null}""")]
+    [InlineData(HttpStatusCode.OK, """{"product_name":"a","product_name":"b"}""")]
+    [InlineData(HttpStatusCode.OK, """{"serial":"123","version":"a","version":"b"}""")]
+    [InlineData(HttpStatusCode.OK, """{"version":"1"}""")]
+    [InlineData(HttpStatusCode.OK, "[]")]
+    [InlineData(HttpStatusCode.OK, "not-json")]
+    public async Task Ambiguous_information_never_confirms_communication_or_changes_the_connection(HttpStatusCode status, string json)
+    {
+        using var controller = Create();
+        foreach (var probe in new[] { true, false })
+        {
+            controller.TempData.Clear();
+            _handler.EnqueueJson(json, status);
+            var result = probe ? await controller.TestDeviceConnectivity(_panel) : await controller.ConnectToDevice(_panel);
+            Assert.Equal(_panel.ReturnUrl, Assert.IsType<RedirectResult>(result).Url);
+            Assert.Equal("warning", controller.TempData["StatusType"]);
+            Assert.DoesNotContain("fixture", Assert.IsType<string>(controller.TempData["StatusMessage"]));
+            Assert.Equal(Previous, controller.HttpContext.Session.GetString("ControlID_DeviceAddress"));
+        }
+        Assert.Equal(2, _handler.Requests.Count);
+    }
+
+    [Theory]
     [InlineData(true, HttpStatusCode.OK, "success")]
     [InlineData(true, HttpStatusCode.BadRequest, "warning")]
     [InlineData(false, HttpStatusCode.BadRequest, "danger")]
@@ -105,6 +129,8 @@ public class HomeConnectionTests
     [Theory]
     [InlineData("""{"serial":0,"device_serial":" ","sn":"19001","firmware_version":"v1"}""", "iDFace", "19001", "v1", "physical-unverified")]
     [InlineData("""{"name":"Local Stub"}""", "Local Stub", "", "", "simulated")]
+    [InlineData("""{"name":"other","sn":"11","firmware_version":"old","product_name":"Fixture","serial":"22","version":"new","meta":{"error":null}}""",
+        "Fixture", "22", "new", "physical-unverified")]
     [InlineData("""{"device_name":"Teste","serial":"120","version":"v2"}""", "Teste", "120", "v2", "physical-unverified")]
     public async Task Connection_resolves_aliases_and_marks_origin_without_certifying_hardware(
         string json, string name, string serial, string firmware, string origin)

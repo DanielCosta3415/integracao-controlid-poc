@@ -205,9 +205,9 @@ namespace Integracao.ControlID.PoC.Controllers
                     return RedirectToLocal(connection.ReturnUrl);
                 }
 
-                if (document == null)
+                if (!TryIdentify(result, document, out var serial, out var version, out var deviceName))
                 {
-                    TempData["StatusMessage"] = "Conexão realizada, mas não foi possível processar os dados do equipamento (resposta inválida da API).";
+                    TempData["StatusMessage"] = "Não foi possível identificar o equipamento (resposta inválida da API).";
                     TempData["StatusType"] = "warning";
                     _logger.LogWarning(
                         "Resposta inesperada ou inválida ao conectar ao equipamento {DeviceRef}. Status: {StatusCode}. ResponseLength: {ResponseLength} bytes.",
@@ -217,42 +217,26 @@ namespace Integracao.ControlID.PoC.Controllers
                     return RedirectToLocal(connection.ReturnUrl);
                 }
 
-                var serial = GetString(document.RootElement, "serial", "device_serial", "sn");
-                var version = GetString(document.RootElement, "version", "firmware_version");
-                var deviceName = GetString(document.RootElement, "product_name", "device_name", "name");
+                if (string.IsNullOrWhiteSpace(deviceName))
+                    deviceName = DeviceModelMapper.GetDeviceNameBySerial(serial);
 
-                if (string.IsNullOrWhiteSpace(serial) && string.IsNullOrWhiteSpace(deviceName))
-                {
-                    TempData["StatusMessage"] = "Conexão realizada, mas não foi possível identificar o equipamento (número de série ausente).";
-                    TempData["StatusType"] = "warning";
-                    _logger.LogWarning(
-                        "Conexão ao equipamento retornou resposta inesperada. Status: {StatusCode}. ResponseLength: {ResponseLength} bytes.",
-                        result.StatusCode,
-                        result.ResponseBodyLength);
-                }
-                else
-                {
-                    if (string.IsNullOrWhiteSpace(deviceName))
-                        deviceName = DeviceModelMapper.GetDeviceNameBySerial(serial);
+                _officialApi.InvalidateDeviceSessionOnDestinationChange(baseUrl);
+                HttpContext.Session.SetString(SessionDeviceAddressKey, baseUrl);
+                HttpContext.Session.SetString(SessionDeviceNameKey, deviceName);
+                HttpContext.Session.SetString(SessionDeviceSerialKey, serial ?? string.Empty);
+                HttpContext.Session.SetString(SessionDeviceFirmwareKey, version ?? string.Empty);
+                HttpContext.Session.SetString(
+                    SessionConnectionOriginKey,
+                    deviceName.Contains("Stub", StringComparison.OrdinalIgnoreCase)
+                        ? "simulated"
+                        : "physical-unverified");
 
-                    _officialApi.InvalidateDeviceSessionOnDestinationChange(baseUrl);
-                    HttpContext.Session.SetString(SessionDeviceAddressKey, baseUrl);
-                    HttpContext.Session.SetString(SessionDeviceNameKey, deviceName);
-                    HttpContext.Session.SetString(SessionDeviceSerialKey, serial ?? string.Empty);
-                    HttpContext.Session.SetString(SessionDeviceFirmwareKey, version ?? string.Empty);
-                    HttpContext.Session.SetString(
-                        SessionConnectionOriginKey,
-                        deviceName.Contains("Stub", StringComparison.OrdinalIgnoreCase)
-                            ? "simulated"
-                            : "physical-unverified");
-
-                    TempData["StatusMessage"] = $"Conectado com sucesso ao equipamento: {deviceName} (Serial: {serial ?? "n/d"})";
-                    TempData["StatusType"] = "success";
-                    _logger.LogInformation(
-                        "Conexão bem-sucedida com o equipamento {DeviceRef}, Firmware: {Version}",
-                        PrivacyLogHelper.Pseudonymize(serial ?? baseUrl, "device:unknown"),
-                        version);
-                }
+                TempData["StatusMessage"] = $"Conectado com sucesso ao equipamento: {deviceName} (Serial: {serial ?? "n/d"})";
+                TempData["StatusType"] = "success";
+                _logger.LogInformation(
+                    "Conexão bem-sucedida com o equipamento {DeviceRef}, Firmware: {Version}",
+                    PrivacyLogHelper.Pseudonymize(serial ?? baseUrl, "device:unknown"),
+                    version);
             }
             catch (HttpRequestException ex)
             {
@@ -298,10 +282,17 @@ namespace Integracao.ControlID.PoC.Controllers
 
             try
             {
-                var (result, _) = await _officialApi.InvokeJsonDirectAsync("system-information", baseUrl);
+                var (result, document) = await _officialApi.InvokeJsonDirectAsync("system-information", baseUrl);
                 if (!result.Success)
                 {
                     TempData["StatusMessage"] = BuildErrorMessage("Comunicação testada, mas o equipamento não respondeu corretamente", result);
+                    TempData["StatusType"] = "warning";
+                    return RedirectToLocal(connection.ReturnUrl);
+                }
+
+                if (!TryIdentify(result, document, out _, out _, out _))
+                {
+                    TempData["StatusMessage"] = "O endereço respondeu, mas não foi possível identificar o equipamento. Confira o endereço e a resposta da API.";
                     TempData["StatusType"] = "warning";
                     return RedirectToLocal(connection.ReturnUrl);
                 }
@@ -322,6 +313,30 @@ namespace Integracao.ControlID.PoC.Controllers
         private static string BuildErrorMessage(string prefix, OfficialApiInvocationResult result)
         {
             return SecurityTextHelper.BuildApiFailureMessage(result, prefix);
+        }
+
+        private static bool TryIdentify(OfficialApiInvocationResult result, OfficialApiJsonPayload? document,
+            out string? serial, out string? version, out string? deviceName)
+        {
+            serial = version = deviceName = null;
+            if (result.StatusCode != 200 || document?.RootElement.ValueKind != JsonValueKind.Object)
+                return false;
+
+            var root = document.RootElement;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var field in root.EnumerateObject())
+            {
+                if (field.NameEquals("error"))
+                    return false;
+                if (field.Name is "serial" or "device_serial" or "sn" or "version" or "firmware_version"
+                    or "product_name" or "device_name" or "name" && !seen.Add(field.Name))
+                    return false;
+            }
+
+            serial = GetString(root, "serial", "device_serial", "sn");
+            version = GetString(root, "version", "firmware_version");
+            deviceName = GetString(root, "product_name", "device_name", "name");
+            return serial != null || deviceName != null;
         }
 
         private static string? GetString(JsonElement element, params string[] propertyNames)

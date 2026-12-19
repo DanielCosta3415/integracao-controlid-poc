@@ -38,6 +38,10 @@ não são enviados ao equipamento. Um valor explícito `false` é válido.
 Os painéis técnicos da VPN apresentam apenas os indicadores interpretados,
 o estado e o resumo da operação, sem reproduzir o corpo bruto das respostas.
 
+No painel de conexão, “não foi possível identificar o equipamento” indica
+que a resposta não confirmou a identidade esperada. O endereço anterior
+permanece selecionado, se houver. HTTP 202 não confirma uma conexão.
+
 No login e no logout do equipamento, a mensagem “verifique a conexão e a
 sessão do equipamento” indica uma falha de estado na PoC. Não é um código
 oficial da Control iD nem comprova senha incorreta. O diagnóstico registra

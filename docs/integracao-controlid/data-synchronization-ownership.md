@@ -22,7 +22,7 @@ toda a base Control iD em segundo plano.
 | Dado | Fonte de verdade | Cópia/visão local | Regra de reconciliação |
 | --- | --- | --- | --- |
 | Conta e papel da PoC | SQLite `Users` | Claims do cookie | Novo login recarrega o papel; não confundir com usuário do equipamento. |
-| Equipamento selecionado | Sessão ASP.NET | Painel de conexão | Expira com a sessão; não representa inventário multiusuário compartilhado. |
+| Equipamento selecionado | Sessão ASP.NET | Painel de conexão | Testar a comunicação ou receber uma identificação inválida preserva o destino e a sessão anteriores. Expira com a sessão; não representa inventário multiusuário compartilhado. |
 | Sessão oficial | Equipamento | `ControlID_SessionString` na sessão ASP.NET | Na validação manual pela tela de sessão ou pelo painel de modos, uma resposta negativa explícita de `session_is_valid.fcgi` remove o token e o vínculo de origem. Uma falha de comunicação não confirma expiração. A limpeza local não confirma revogação remota. |
 | Modo de operação | Configuração do equipamento | Tela de modos | Sempre reler após escrita; não há tabela local de modo atual. |
 | Usuários e credenciais de acesso | Equipamento ou sistema mestre definido pelo projeto real | Entidades/telas locais podem ser auxiliares | O dono real precisa ser decidido antes de sincronização bidirecional. |

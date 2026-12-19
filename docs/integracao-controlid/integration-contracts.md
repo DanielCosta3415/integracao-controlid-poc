@@ -336,6 +336,14 @@ Não há loader `.env` configurado. Use `appsettings.json`, User Secrets ou vari
   usar outro formato, revise o contrato antes de interpretar o resultado.
   O teste não comprova licenciamento nem efeito físico.
 - Finalidade: validar `login.fcgi`, `session_is_valid.fcgi` e `system_information.fcgi` contra equipamento real sem versionar credenciais.
+- A sonda exige produto e versão. No painel, **Testar comunicação** e **Conectar**
+  aceitam uma identificação parcial: HTTP 200 com objeto JSON sem `error` na
+  raiz e ao menos um texto não vazio de série (`serial`, `device_serial`, `sn`)
+  ou nome (`product_name`, `device_name`, `name`). A versão (`version`,
+  `firmware_version`) é opcional. Repetir a mesma chave de qualquer desses
+  grupos na raiz invalida a resposta. Entre nomes alternativos distintos,
+  prevalece o primeiro texto não vazio na ordem indicada. O teste de
+  comunicação não altera a sessão.
 - Ambiente: local/laboratório; exige `CONTROLID_DEVICE_URL`, `CONTROLID_USERNAME` e `CONTROLID_PASSWORD`.
 - Persistência: gera relatório em `artifacts/reports/controlid-device-contract-latest.md` por padrão, fora do Git, omitindo host, credenciais e token. A origem indica apenas se o endereço é de loopback ou de rede. Nenhum desses rótulos comprova a identidade do equipamento.
 - O prazo `TimeoutSec` deve ser positivo (padrão: 10 segundos por chamada). O ensaio estrito no simulador verifica a rejeição de zero e de valores negativos antes do envio.
