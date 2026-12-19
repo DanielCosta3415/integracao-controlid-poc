@@ -78,14 +78,16 @@ public sealed class InvokerEdgeTests : IDisposable
         Assert.Equal(Body, Assert.Single(_handler.Requests).Body);
     }
 
-    [Fact]
-    public async Task TimeoutWhileReadingResponse_ReportsUnconfirmedPostAndOpensCircuit()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TimeoutWhileReadingResponse_ReportsUnconfirmedPostAndRespectsCircuitPolicy(bool enabled)
     {
         _handler.EnqueueResponse(new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StreamContent(new StalledStream())
         });
-        var invoker = CreateInvoker();
+        var invoker = CreateInvoker(enableBreaker: enabled);
         var token = TestContext.Current.CancellationToken;
 
         var result = await invoker.InvokeAsync(Load, Device, Session, "", Body, token)
@@ -96,9 +98,11 @@ public sealed class InvokerEdgeTests : IDisposable
         Assert.Contains("Tempo limite excedido", result.ErrorMessage);
         Assert.Contains("antes de repetir", result.ErrorMessage);
         Assert.Empty(result.ResponseBody);
-        var retry = await invoker.InvokeAsync(Load, Device, Session, "", Body, token);
-        Assert.Equal(StatusCodes.Status503ServiceUnavailable, retry.StatusCode);
         Assert.Equal(Body, Assert.Single(_handler.Requests).Body);
+        var retry = await invoker.InvokeAsync(Load, Device, Session, "", Body, token);
+        Assert.Equal(enabled ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status200OK, retry.StatusCode);
+        Assert.Equal(!enabled, retry.Success);
+        Assert.Equal(enabled ? 1 : 2, _handler.Requests.Count);
     }
 
     [Fact]
@@ -117,6 +121,15 @@ public sealed class InvokerEdgeTests : IDisposable
         var result = await invoker.InvokeAsync(Load, Device, Session, "", Body, caller.Token);
         Assert.True(result.Success);
         Assert.Single(_handler.Requests);
+    }
+
+    [Fact]
+    public async Task Background_call_without_request_or_token_masks_session_in_display_url()
+    {
+        var result = await CreateInvoker().InvokeAsync(Load, Device, Session, "", Body, CancellationToken.None);
+        Assert.True(result.Success);
+        Assert.Equal($"{Device}/load_objects.fcgi?session=***", result.RequestUrl);
+        Assert.Equal($"{Device}/load_objects.fcgi?session={Session}", Assert.Single(_handler.Requests).Url);
     }
 
     [Fact]
@@ -178,6 +191,27 @@ public sealed class InvokerEdgeTests : IDisposable
             Assert.Contains("excedeu o limite", result.ErrorMessage);
             Assert.True(destination.Length < size);
         }
+    }
+
+    [Fact]
+    public async Task No_content_stream_reports_status_without_copying_or_enforcing_a_body_length()
+    {
+        _handler.EnqueueResponse(new HttpResponseMessage(HttpStatusCode.NoContent)
+        {
+            Content = new ByteArrayContent([42]) { Headers = { ContentLength = 65537 } }
+        });
+        await using var destination = new MemoryStream();
+        OfficialApiStreamMetadata? headers = null;
+        var result = await CreateInvoker(enableBreaker: false).InvokeToStreamAsync(
+            Load, Device, Session, "", Body, destination, (metadata, _) =>
+            {
+                headers = metadata;
+                return ValueTask.CompletedTask;
+            }, TestContext.Current.CancellationToken);
+        Assert.True(result.Success);
+        Assert.Equal(StatusCodes.Status204NoContent, headers?.StatusCode);
+        Assert.Equal(0, destination.Length);
+        Assert.Single(_handler.Requests);
     }
 
     [Fact]

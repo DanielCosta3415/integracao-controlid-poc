@@ -16,6 +16,50 @@ public sealed class ErrorPageTests : IClassFixture<PocWebApplicationFactory>
     public ErrorPageTests(PocWebApplicationFactory factory) => _factory = factory;
 
     [Theory]
+    [InlineData("not-found", 404)]
+    [InlineData("denied", 403)]
+    [InlineData("general", 500)]
+    [InlineData("server", 500)]
+    public void Without_activity_error_pages_use_request_trace_and_omit_query(string route, int status)
+    {
+        var previous = Activity.Current;
+        try
+        {
+            Activity.Current = null;
+            var context = new DefaultHttpContext { TraceIdentifier = "fixture-trace" };
+            context.Request.Path = "/fixture";
+            context.Request.QueryString = new QueryString("?detail=private-marker");
+            context.Features.Set<IExceptionHandlerPathFeature>(new ExceptionHandlerFeature
+            {
+                Path = "/fixture",
+                Error = new InvalidOperationException("private-marker")
+            });
+            using var controller = new ErrorsController(NullLogger<ErrorsController>.Instance)
+            {
+                ControllerContext = new ControllerContext { HttpContext = context }
+            };
+            var result = route switch
+            {
+                "not-found" => controller.NotFoundPage(),
+                "denied" => controller.AccessDenied(),
+                "general" => controller.General(),
+                "server" => controller.ServerError(),
+                _ => throw new ArgumentOutOfRangeException(nameof(route))
+            };
+            var model = Assert.IsType<ErrorViewModel>(Assert.IsType<ViewResult>(result).Model);
+            Assert.Equal(status, context.Response.StatusCode);
+            Assert.Equal("fixture-trace", model.RequestId);
+            Assert.Equal("/fixture", model.Path);
+            Assert.DoesNotContain("private-marker", model.Message);
+            Assert.Empty(model.StackTrace);
+        }
+        finally
+        {
+            Activity.Current = previous;
+        }
+    }
+
+    [Theory]
     [InlineData("NotFound", 404, "Página não encontrada (404)")]
     [InlineData("AccessDenied", 403, "Acesso Negado (403)")]
     [InlineData("ServerError", 500, "Erro Interno do Servidor (500)")]

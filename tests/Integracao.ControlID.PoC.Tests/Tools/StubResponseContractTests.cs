@@ -14,6 +14,24 @@ namespace Integracao.ControlID.PoC.Tests.Tools;
 public sealed class StubResponseContractTests : IDisposable
 {
     private const string Path = "/load_objects.fcgi";
+
+    [Fact]
+    public void Published_scenarios_are_unique_sorted_and_selectable_without_changing_the_device()
+    {
+        string[] names = ["bad-request", "conflict", "feature-unavailable", "forbidden", "invalid-json",
+            "network-drop", "normal", "not-found", "oversized-response", "rate-limited", "server-error",
+            "session-expired", "slow", "timeout", "truncated-json", "unauthorized", "unexpected-json", "wrong-content-type"];
+        Assert.Equal(names, Scenario.Names);
+        var device = _runtime.Device;
+        foreach (var name in names)
+        {
+            _runtime.ConfigureScenario($" {name.ToUpperInvariant()} ");
+            Assert.Equal(name, _runtime.Scenario.Name);
+            Assert.Same(device, _runtime.Device);
+        }
+        Assert.Throws<ArgumentOutOfRangeException>(() => _runtime.ConfigureScenario("not-supported"));
+        Assert.Equal(names[^1], _runtime.Scenario.Name);
+    }
     private readonly Runtime _runtime = new();
     private readonly ServiceProvider _services = new ServiceCollection().AddLogging()
         .ConfigureHttpJsonOptions(static _ => { }).BuildServiceProvider();

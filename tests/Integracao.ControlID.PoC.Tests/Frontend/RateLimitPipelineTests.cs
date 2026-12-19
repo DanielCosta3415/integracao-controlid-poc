@@ -1,13 +1,60 @@
 using System.Net;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Integracao.ControlID.PoC.Tests.Frontend;
 
 public sealed class RateLimitPipelineTests
 {
+    [Fact]
+    public async Task Interactive_policy_partitions_by_name_then_address_then_unknown()
+    {
+        using var root = new PocWebApplicationFactory();
+        using var app = root.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Security:InteractiveRateLimit:PermitLimit", "1");
+            builder.UseSetting("Security:InteractiveRateLimit:WindowSeconds", "300");
+            // Isolate the named policy so a global rejection cannot satisfy the assertions.
+            builder.ConfigureServices(services =>
+                services.PostConfigure<RateLimiterOptions>(options => options.GlobalLimiter = null));
+        });
+        // Use a test-only endpoint: production routes rely on the global limiter.
+        var pipeline = new ApplicationBuilder(app.Services);
+        pipeline.UseRateLimiter();
+        pipeline.Run(context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status204NoContent;
+            return Task.CompletedTask;
+        });
+        var dispatch = pipeline.Build();
+        async Task<int> Probe(string? name, IPAddress? address)
+        {
+            var context = new DefaultHttpContext { RequestServices = app.Services };
+            context.SetEndpoint(new Endpoint(null,
+                new EndpointMetadataCollection(new EnableRateLimitingAttribute("InteractiveUi")), "fixture"));
+            context.Connection.RemoteIpAddress = address;
+            context.User = name is null ? new ClaimsPrincipal() :
+                new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, name)], "fixture"));
+            await dispatch(context);
+            return context.Response.StatusCode;
+        }
+
+        Assert.Equal(204, await Probe("first", IPAddress.Loopback));
+        Assert.Equal(429, await Probe("first", IPAddress.IPv6Loopback));
+        Assert.Equal(204, await Probe("second", IPAddress.Loopback));
+        Assert.Equal(204, await Probe(null, IPAddress.Loopback));
+        Assert.Equal(429, await Probe(null, IPAddress.Loopback));
+        Assert.Equal(204, await Probe(null, IPAddress.IPv6Loopback));
+        Assert.Equal(429, await Probe(null, IPAddress.IPv6Loopback));
+        Assert.Equal(204, await Probe(null, null));
+        Assert.Equal(429, await Probe(null, null));
+    }
+
     [Theory]
     [InlineData("/push", "GET", "CallbackSecurity:RateLimit", 403, 200)]
     [InlineData("/Auth/LocalLogin", "POST", "Auth:RateLimit", 400, 400)]
