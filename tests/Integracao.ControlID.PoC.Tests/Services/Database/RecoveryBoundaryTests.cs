@@ -8,12 +8,36 @@ using Integracao.ControlID.PoC.Services.Database;
 using Integracao.ControlID.PoC.Tests.TestSupport;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Integracao.ControlID.PoC.Tests.Services.Database;
 
 public sealed class RecoveryBoundaryTests
 {
+    // Substitute only provider identification; this is not a second database engine.
+    private sealed class OtherProvider : IDatabaseProvider
+    {
+        public string Name => "Fixture.OtherProvider";
+        public bool IsConfigured(IDbContextOptions options) => true;
+    }
+
+    [Fact]
+    public void NonSqliteProvider_DoesNotInspectOrOpenTheConnectionDuringConstruction()
+    {
+        using var connection = new UnsupportedConnection();
+        var options = new DbContextOptionsBuilder<IntegracaoControlIDContext>()
+            .UseSqlite(connection)
+            .ReplaceService<IDatabaseProvider, OtherProvider>()
+            .Options;
+        using var context = new IntegracaoControlIDContext(options, TestDataProtection.CreateSensitiveDataProtector());
+
+        Assert.Equal("Fixture.OtherProvider", context.Database.ProviderName);
+        Assert.Equal(0, connection.StateReads);
+        Assert.Equal(0, connection.OpenAttempts);
+    }
+
     [Fact]
     public void Identity_interceptor_leaves_other_providers_untouched()
     {
@@ -50,7 +74,15 @@ public sealed class RecoveryBoundaryTests
         public override string Database => "fixture";
         public override string DataSource => ":memory:";
         public override string ServerVersion => "1.0";
-        public override ConnectionState State => ConnectionState.Closed;
+        public int StateReads { get; private set; }
+        public override ConnectionState State
+        {
+            get
+            {
+                StateReads++;
+                return ConnectionState.Closed;
+            }
+        }
         public int OpenAttempts { get; private set; }
         public override void Open()
         {

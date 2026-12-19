@@ -28,7 +28,8 @@ public sealed partial class RazorComponentTests(PocWebApplicationFactory factory
 {
     private async Task<string> RenderAsync(string path, object model,
         Action<ViewDataDictionary, ITempDataDictionary>? configure = null, ISession? session = null,
-        RouteData? routeData = null, IServiceProvider? hostServices = null, bool includeLayout = false)
+        RouteData? routeData = null, IServiceProvider? hostServices = null, bool includeLayout = false,
+        HtmlHelperOptions? htmlOptions = null)
     {
         await using var scope = (hostServices ?? factory.Services).CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -56,7 +57,7 @@ public sealed partial class RazorComponentTests(PocWebApplicationFactory factory
         var temp = services.GetRequiredService<ITempDataDictionaryFactory>().GetTempData(http);
         configure?.Invoke(data, temp);
         using var writer = new StringWriter();
-        await view.RenderAsync(new ViewContext(action, view, data, temp, writer, new HtmlHelperOptions()));
+        await view.RenderAsync(new ViewContext(action, view, data, temp, writer, htmlOptions ?? new HtmlHelperOptions()));
         return writer.ToString();
     }
 

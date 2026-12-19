@@ -6,6 +6,66 @@ namespace Integracao.ControlID.PoC.Tests.Frontend;
 public sealed partial class RazorComponentTests
 {
     [Theory]
+    [InlineData(true, "DeviceAddress")]
+    [InlineData(false, "DeviceAddress")]
+    [InlineData(true, "AdditionalQuery")]
+    [InlineData(false, "AdditionalQuery")]
+    public async Task Invocation_FieldErrorStaysWithItsInputAndOutOfModelSummary(bool clientValidation, string field)
+    {
+        var model = new OfficialApiInvokeViewModel
+        {
+            Endpoint = new() { Id = "fixture", Direction = "device-request", Invokable = true }
+        };
+        var html = await RenderAsync("OfficialApi/Invoke", model,
+            (data, _) => data.ModelState.AddModelError(field, "Invalid <field>"),
+            htmlOptions: new() { ClientValidationEnabled = clientValidation });
+
+        const string encoded = "Invalid &lt;field&gt;";
+        var input = html.IndexOf($"id=\"{field}\"", StringComparison.Ordinal);
+        Assert.True(input >= 0);
+        var end = html.IndexOf("</div>", input, StringComparison.Ordinal);
+        Assert.True(end > input);
+        var group = html[input..end];
+        Assert.Contains("field-validation-error", group);
+        Assert.Contains(encoded, group);
+        Assert.Equal(clientValidation, group.Contains($"data-valmsg-for=\"{field}\""));
+        Assert.DoesNotContain(encoded, html[..input]);
+        Assert.DoesNotContain(encoded, html[end..]);
+        Assert.DoesNotContain("Invalid <field>", html);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Invocation_ServerValidationPreservesEncodedInputAndAssociatesErrors(bool invalid)
+    {
+        var model = new OfficialApiInvokeViewModel
+        {
+            Endpoint = new() { Id = "fixture", Direction = "device-request", Invokable = true },
+            RequestBody = "original-fixture"
+        };
+        const string posted = "<edited-fixture>";
+        var html = await RenderAsync("OfficialApi/Invoke", model, (data, _) =>
+        {
+            data.ModelState.SetModelValue(nameof(model.RequestBody), posted, posted);
+            if (invalid)
+            {
+                data.ModelState.AddModelError("", "Invalid <request>");
+                data.ModelState.AddModelError(nameof(model.DeviceAddress), "Invalid <address>");
+            }
+        }, htmlOptions: new() { ClientValidationEnabled = false });
+
+        Assert.Contains("for=\"RequestBody\"", html);
+        Assert.Contains("id=\"RequestBody\"", html);
+        Assert.Contains("&lt;edited-fixture&gt;", html);
+        Assert.DoesNotContain(posted, html);
+        Assert.DoesNotContain("original-fixture", html);
+        Assert.Equal(invalid, html.Contains("Invalid &lt;request&gt;"));
+        Assert.Equal(invalid, html.Contains("Invalid &lt;address&gt;"));
+        Assert.Contains("__RequestVerificationToken", html);
+    }
+
+    [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(false, true)]
