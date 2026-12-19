@@ -82,21 +82,38 @@ namespace Integracao.ControlID.PoC.Controllers
                 return View(model);
             }
 
-            var logoValidation = UploadedFileValidation.Png("Envie um arquivo PNG valido de ate 2 MB.");
+            const string invalidLogo = "Envie um arquivo PNG válido de até 2 MB.";
+            const string unconfirmed = "Envio não confirmado. Confira o slot do logo antes de repetir.";
+            var logoValidation = UploadedFileValidation.Png(invalidLogo);
             if (model.LogoFile.Length > 2 * 1024 * 1024)
             {
-                ModelState.AddModelError(string.Empty, "Envie um arquivo PNG de até 2MB.");
+                ModelState.AddModelError(string.Empty, invalidLogo);
+                return View(model);
+            }
+
+            string base64Logo;
+            try
+            {
+                base64Logo = await _fileEncoder.EncodeValidatedAsync(
+                    model.LogoFile,
+                    "Selecione um arquivo PNG de logo para enviar.",
+                    2L * 1024 * 1024,
+                    logoValidation);
+            }
+            catch (InvalidOperationException)
+            {
+                ModelState.AddModelError(string.Empty, invalidLogo);
+                return View(model);
+            }
+            catch (Exception ex)
+            {
+                ModelState.AddModelError(string.Empty, "Erro de leitura do arquivo selecionado. Tente novamente.");
+                _logger.LogError("Erro de leitura do logo ({ExceptionType}).", ex.GetType().Name);
                 return View(model);
             }
 
             try
             {
-                var base64Logo = await _fileEncoder.EncodeValidatedAsync(
-                    model.LogoFile,
-                    "Selecione um arquivo PNG de logo para enviar.",
-                    2L * 1024 * 1024,
-                    logoValidation);
-
                 var result = await _officialApi.InvokeAsync(
                     "logo-change",
                     base64Logo,
@@ -109,17 +126,12 @@ namespace Integracao.ControlID.PoC.Controllers
                     return RedirectToAction(nameof(Index));
                 }
 
-                ModelState.AddModelError(string.Empty, BuildErrorMessage("Erro ao enviar logo", result));
-            }
-            catch (IOException ioex)
-            {
-                ModelState.AddModelError(string.Empty, "Erro de leitura do arquivo selecionado. Tente novamente.");
-                _logger.LogError(ioex, "Erro de IO ao enviar o logo do slot {SlotId}.", model.Id);
+                ModelState.AddModelError(string.Empty, unconfirmed);
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError(string.Empty, SecurityTextHelper.BuildSafeUserMessage("Erro ao enviar logo", ex));
-                _logger.LogError(ex, "Erro ao enviar o logo do slot {SlotId}.", model.Id);
+                ModelState.AddModelError(string.Empty, unconfirmed);
+                _logger.LogError("Erro ao enviar logo ({ExceptionType}).", ex.GetType().Name);
             }
 
             return View(model);
@@ -179,14 +191,14 @@ namespace Integracao.ControlID.PoC.Controllers
 
                 TempData["StatusMessage"] = result.Success
                     ? $"Logo do slot {id} excluído com sucesso!"
-                    : BuildErrorMessage("Erro ao excluir logo", result);
+                    : "Exclusão não confirmada. Confira o slot do logo antes de repetir.";
                 TempData["StatusType"] = result.Success ? "success" : "danger";
             }
             catch (Exception ex)
             {
-                TempData["StatusMessage"] = SecurityTextHelper.BuildSafeUserMessage("Erro ao excluir logo", ex);
+                TempData["StatusMessage"] = "Erro ao excluir logo. Confira o slot do logo antes de repetir.";
                 TempData["StatusType"] = "danger";
-                _logger.LogError(ex, "Erro ao excluir o logo do slot {SlotId}.", id);
+                _logger.LogError("Erro ao excluir logo ({ExceptionType}).", ex.GetType().Name);
             }
 
             return RedirectToAction(nameof(Index));
@@ -240,11 +252,6 @@ namespace Integracao.ControlID.PoC.Controllers
                 ContentType = "image/png",
                 HasImage = false
             };
-        }
-
-        private static string BuildErrorMessage(string prefix, OfficialApiInvocationResult result)
-        {
-            return SecurityTextHelper.BuildApiFailureMessage(result, prefix);
         }
 
         private static string GetFileExtension(string? contentType)

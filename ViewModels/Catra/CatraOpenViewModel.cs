@@ -9,10 +9,10 @@ namespace Integracao.ControlID.PoC.ViewModels.Catra
     {
         [Required(ErrorMessage = "Tipo de comando obrigatório.")]
         [Display(Name = "Tipo de comando")]
-        public string ActionType { get; set; } = "allow";
+        public string ActionType { get; set; } = string.Empty;
 
         [Display(Name = "Sentido liberado")]
-        public string AllowDirection { get; set; } = "clockwise";
+        public string? AllowDirection { get; set; }
 
         [Display(Name = "Relé da catraca")]
         [Range(1, 2, ErrorMessage = "O relé da catraca deve ser 1 ou 2.")]

@@ -64,6 +64,10 @@ não a quantidade de caracteres do texto. O aviso não reproduz o corpo.
 
 ## Respostas HTTP locais
 
+Na catraca, o redirecionamento pode ocorrer inclusive após uma entrada
+inválida, sem envio. Em caso de confirmação incerta, consulte o
+[procedimento para catraca, logotipo e biometria](../operacao/troubleshooting-controlid.md#catraca-logotipo-ou-biometria-sem-confirmação).
+
 Em Usuários, Dispositivos, Grupos, Regras de Acesso, Cartões e QR Codes,
 a perda da resposta após uma gravação pode resultar em um
 formulário com aviso (HTTP 200 na criação ou edição) ou em redirecionamento

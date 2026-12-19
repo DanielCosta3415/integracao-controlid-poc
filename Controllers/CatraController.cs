@@ -26,7 +26,7 @@ namespace Integracao.ControlID.PoC.Controllers
         {
             var model = new CatraEventListViewModel
             {
-                OpenCommand = new CatraOpenViewModel()
+                OpenCommand = new CatraOpenViewModel { ActionType = "allow", AllowDirection = "clockwise" }
             };
 
             if (!_officialApi.TryGetConnection(out var deviceAddress, out var sessionString))
@@ -128,9 +128,9 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                TempData["StatusMessage"] = SecurityTextHelper.BuildSafeUserMessage("Erro ao excluir evento da catraca", ex);
+                TempData["StatusMessage"] = "Exclusão não confirmada. Confira os eventos da catraca antes de repetir.";
                 TempData["StatusType"] = "danger";
-                _logger.LogError(ex, "Erro ao excluir evento da catraca {EventId}.", id);
+                _logger.LogError("Erro ao excluir evento da catraca ({ExceptionType}).", ex.GetType().Name);
             }
 
             return RedirectToAction(nameof(Index));
@@ -147,9 +147,21 @@ namespace Integracao.ControlID.PoC.Controllers
                 return RedirectToAction(nameof(Index));
             }
 
+            if (!ModelState.IsValid)
+                return InvalidCommand();
+
+            string action, parameters;
             try
             {
-                var (action, parameters) = BuildCommand(model);
+                (action, parameters) = BuildCommand(model);
+            }
+            catch (InvalidOperationException)
+            {
+                return InvalidCommand();
+            }
+
+            try
+            {
                 var result = await _officialApi.InvokeAsync("execute-actions", new
                 {
                     actions = new[]
@@ -164,14 +176,14 @@ namespace Integracao.ControlID.PoC.Controllers
 
                 EnsureSuccess(result, "Erro ao enviar comando para a catraca");
 
-                TempData["StatusMessage"] = "Comando da catraca enviado com sucesso!";
+                TempData["StatusMessage"] = "Comando enviado com sucesso. Confira o resultado na catraca.";
                 TempData["StatusType"] = "success";
             }
             catch (Exception ex)
             {
-                TempData["StatusMessage"] = SecurityTextHelper.BuildSafeUserMessage("Erro ao enviar comando da catraca", ex);
+                TempData["StatusMessage"] = "Resultado não confirmado. Confira a catraca e os eventos antes de repetir.";
                 TempData["StatusType"] = "danger";
-                _logger.LogError(ex, "Erro ao executar comando da catraca.");
+                _logger.LogError("Erro ao executar comando da catraca ({ExceptionType}).", ex.GetType().Name);
             }
 
             return RedirectToAction(nameof(Index));
@@ -226,6 +238,13 @@ namespace Integracao.ControlID.PoC.Controllers
             model.ExitTurns = GetNullableInt64(root, "exit_turns", "exitTurns");
             model.TotalTurns = GetNullableInt64(root, "total_turns", "totalTurns");
             model.CatraInfoRawJson = result.ResponseBody;
+        }
+
+        private RedirectToActionResult InvalidCommand()
+        {
+            TempData["StatusMessage"] = "Comando não enviado. Confira a ação, o sentido de giro ou o relé selecionado.";
+            TempData["StatusType"] = "danger";
+            return RedirectToAction(nameof(Index));
         }
 
         private static (string action, string parameters) BuildCommand(CatraOpenViewModel model)

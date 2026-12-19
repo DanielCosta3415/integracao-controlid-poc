@@ -10,6 +10,36 @@ namespace Integracao.ControlID.PoC.Tests.Frontend;
 public sealed partial class ConnectedApplicationTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Logo_upload_distinguishes_invalid_file_from_missing_confirmation(bool valid, bool lost)
+    {
+        const string path = "/Logo/Upload";
+        const string endpoint = "/logo_change.fcgi";
+        using var factory = new PocWebApplicationFactory();
+        var runtime = new Stub();
+        using var app = WithDevice(factory, runtime, loseResponseAt: lost ? endpoint : null);
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        var form = PostForm(await Page(client, path), path);
+        using var body = new MultipartFormDataContent();
+        body.Add(new StringContent(AntiforgeryToken(form)), "__RequestVerificationToken");
+        body.Add(new StringContent("2"), "Id");
+        var file = new ByteArrayContent(valid ? runtime.Device.PngBytes : [1, 2, 3]);
+        file.Headers.ContentType = new("image/png");
+        body.Add(file, "LogoFile", "synthetic.png");
+        using var response = await client.PostAsync(FormAction(form), body, _token);
+        var accepted = valid && !lost;
+        Assert.Equal(accepted ? HttpStatusCode.Redirect : HttpStatusCode.OK, response.StatusCode);
+        var html = WebUtility.HtmlDecode(accepted ? await Page(client, "/Logo") : await response.Content.ReadAsStringAsync(_token));
+        Assert.Contains(accepted ? "slot 2 enviado com sucesso" : lost ? "Envio não confirmado" : "PNG válido", html);
+        Assert.DoesNotContain("private-transport-marker", html);
+        Assert.DoesNotContain("slot 2 enviado com sucesso", await Page(client, "/Logo"));
+        Assert.Equal(valid ? 1 : 0, _devicePosts.Count(post => post == endpoint));
+    }
+
+    [Theory]
     [InlineData(null, "false", false)]
     [InlineData("false", null, false)]
     [InlineData("invalid", "false", false)]

@@ -24,7 +24,7 @@
     <section class="app-surface-card app-stack">
         <div class="app-page-section__heading"><div><strong>Dados biométricos</strong><p>Preencha o template e os metadados confirmados pelo fluxo oficial.</p></div></div>
         <form asp-action="Create" method="post" autocomplete="off" class="form-section">
-            <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+            <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
             <div class="app-form-grid">
                 <div><label asp-for="UserId" class="form-label"></label><input asp-for="UserId" class="form-control" /><span asp-validation-for="UserId" class="text-danger"></span></div>
                 <div><label asp-for="Type" class="form-label"></label><input asp-for="Type" class="form-control" /><span asp-validation-for="Type" class="text-danger"></span></div>

@@ -107,6 +107,16 @@ cabeçalhos, a PoC tenta expirar o cookie de avisos anterior uma única vez.
 Se a limpeza também falhar ou a resposta não chegar ao navegador, um aviso
 antigo poderá reaparecer. Confira o estado atual antes de agir.
 
+### Catraca, logotipo ou biometria sem confirmação
+
+Se o comando não foi enviado, revise a ação e os campos correspondentes.
+Se o resultado for incerto, não repita a ação. Peça ao responsável pela
+bancada que confirme a movimentação e confira os eventos. Para logotipos,
+releia a posição selecionada. Para biometria, compare apenas os metadados
+do registro, sem copiar o template para o chamado. O campo é limpo após
+erro e precisa ser preenchido novamente se houver novo envio autorizado.
+Uma consulta indisponível não comprova exclusão.
+
 ### Usuário ou dispositivo sem confirmação
 
 Se a preparação da senha falhar, a PoC pode ter consultado o equipamento,

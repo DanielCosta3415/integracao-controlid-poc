@@ -489,6 +489,19 @@ dispara o segundo clique ao observar o primeiro aviso. A área de transferência
 
 ## Falhas sem confirmação de resultado
 
+- Em Templates biométricos, testar também as seis combinações de criação,
+  edição e exclusão com e sem confirmação. Conferir o registro por metadados
+  e preservar outro registro de controle. Não devolver o template em erro.
+  Teste: `Biometric_write_reconciles_by_metadata_without_echoing_template`.
+- Na catraca, sem ação explícita, sem sentido para a liberação ou com relé
+  inválido, não enviar comandos. Os valores sugeridos na tela não devem
+  completar uma requisição incompleta. Teste:
+  `Incomplete_turnstile_form_never_defaults_to_a_movement`.
+- Para comando de catraca, exclusão de evento e envio ou exclusão de logo,
+  distinguir confirmação de resposta perdida. Não repetir automaticamente.
+  Arquivo inválido não deve chegar ao equipamento. Testes:
+  `Peripheral_write_shows_one_outcome_without_replay` e
+  `Logo_upload_distinguishes_invalid_file_from_missing_confirmation`.
 - A matriz de `ConnectedApplicationTests.Writes.cs` combina seis cadastros
   (usuários do equipamento, dispositivos, grupos, regras de acesso, cartões e
   QR Codes), três operações (criar, editar e excluir) e duas respostas

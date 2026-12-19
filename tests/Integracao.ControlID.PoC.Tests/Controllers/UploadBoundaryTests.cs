@@ -170,6 +170,21 @@ public class UploadBoundaryTests
     }
 
     [Fact]
+    public async Task Logo_upload_context_failure_after_file_validation_does_not_expose_details()
+    {
+        var scenario = new DeviceScenario();
+        using var controller = ControllerFor(scenario);
+        scenario.Context.Features.Set<IHttpRequestLifetimeFeature>(new UnavailableLifetime());
+        using var stream = new MemoryStream([137, 80, 78, 71, 13, 10, 26, 10]);
+        var model = new LogoUploadViewModel { LogoFile = Upload(stream, "fixture.png", "image/png") };
+        Assert.Same(model, DeviceScenario.Model<LogoUploadViewModel>(await controller.Upload(model)));
+        var message = Assert.Single(controller.ModelState[string.Empty]!.Errors).ErrorMessage;
+        Assert.Contains("Envio não confirmado", message);
+        Assert.DoesNotContain("internal-marker", message);
+        Assert.Empty(scenario.Handler.Requests);
+    }
+
+    [Fact]
     public async Task Delete_context_failure_redirects_with_safe_error_before_dispatch()
     {
         var scenario = new DeviceScenario();

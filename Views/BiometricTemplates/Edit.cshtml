@@ -25,7 +25,7 @@
         <div class="app-page-section__heading"><div><strong>Atualizar template</strong><p>Revise os campos biométricos antes de salvar a nova versão do registro.</p></div></div>
         <form asp-action="Edit" method="post" autocomplete="off" class="form-section">
             <input type="hidden" asp-for="Id" />
-            <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+            <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
             <div class="app-form-grid">
                 <div><label asp-for="UserId" class="form-label"></label><input asp-for="UserId" class="form-control" /><span asp-validation-for="UserId" class="text-danger"></span></div>
                 <div><label asp-for="Type" class="form-label"></label><input asp-for="Type" class="form-control" /><span asp-validation-for="Type" class="text-danger"></span></div>

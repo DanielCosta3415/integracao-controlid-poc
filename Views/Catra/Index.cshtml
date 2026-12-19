@@ -14,6 +14,7 @@
 
 <div class="container mt-5 app-stack">
     @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
+    @{ await Html.RenderPartialAsync("_DeviceWriteStatus"); }
 
     @if (Model.TotalTurns.HasValue || Model.LeftTurns.HasValue || Model.RightTurns.HasValue || Model.EntranceTurns.HasValue || Model.ExitTurns.HasValue)
     {

@@ -12,6 +12,7 @@ namespace Integracao.ControlID.PoC.Controllers
     [Authorize(Roles = AppSecurityRoles.Administrator)]
     public class BiometricTemplatesController : Controller
     {
+        private const string UnconfirmedWrite = "Confira a lista de templates antes de repetir.";
         private readonly OfficialControlIdApiService _officialApi;
         private readonly ILogger<BiometricTemplatesController> _logger;
 
@@ -44,8 +45,8 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                model.ErrorMessage = SecurityTextHelper.BuildSafeUserMessage("Erro ao consultar templates biométricos", ex);
-                _logger.LogError(ex, "Erro ao consultar templates biométricos.");
+                model.ErrorMessage = "Erro ao consultar templates biométricos. Verifique a conexão antes de tentar novamente.";
+                _logger.LogError("Erro ao consultar templates biométricos ({ExceptionType}).", ex.GetType().Name);
             }
 
             return View(model);
@@ -67,7 +68,7 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Erro ao consultar detalhes do template biométrico {TemplateRef}.", PrivacyLogHelper.PseudonymizeIdentifier(id.Value));
+                _logger.LogError("Erro ao consultar detalhes do template biométrico ({ExceptionType}).", ex.GetType().Name);
             }
 
             return NotFound();
@@ -83,12 +84,12 @@ namespace Integracao.ControlID.PoC.Controllers
         public async Task<IActionResult> Create(BiometricTemplateEditViewModel model)
         {
             if (!ModelState.IsValid)
-                return View(model);
+                return RedisplayWithoutTemplate(model);
 
             if (!_officialApi.TryGetConnection(out _, out _))
             {
                 ModelState.AddModelError(string.Empty, "É necessário conectar-se e autenticar com um equipamento Control iD.");
-                return View(model);
+                return RedisplayWithoutTemplate(model);
             }
 
             try
@@ -102,8 +103,8 @@ namespace Integracao.ControlID.PoC.Controllers
 
                 if (!result.Success)
                 {
-                    ModelState.AddModelError(string.Empty, BuildErrorMessage("Erro ao criar template biométrico", result));
-                    return View(model);
+                    ModelState.AddModelError(string.Empty, "Erro ao criar template biométrico. " + UnconfirmedWrite);
+                    return RedisplayWithoutTemplate(model);
                 }
 
                 TempData["StatusMessage"] = "Template biométrico criado com sucesso!";
@@ -112,9 +113,9 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError(string.Empty, SecurityTextHelper.BuildSafeUserMessage("Erro ao criar template biométrico", ex));
-                _logger.LogError(ex, "Erro ao criar template biométrico.");
-                return View(model);
+                ModelState.AddModelError(string.Empty, "Erro ao criar template biométrico. " + UnconfirmedWrite);
+                _logger.LogError("Erro ao criar template biométrico ({ExceptionType}).", ex.GetType().Name);
+                return RedisplayWithoutTemplate(model);
             }
         }
 
@@ -134,7 +135,7 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Erro ao buscar template {TemplateRef} para edição.", PrivacyLogHelper.PseudonymizeIdentifier(id.Value));
+                _logger.LogError("Erro ao buscar template para edição ({ExceptionType}).", ex.GetType().Name);
             }
 
             return NotFound();
@@ -148,12 +149,12 @@ namespace Integracao.ControlID.PoC.Controllers
                 return NotFound();
 
             if (!ModelState.IsValid)
-                return View(model);
+                return RedisplayWithoutTemplate(model);
 
             if (!_officialApi.TryGetConnection(out _, out _))
             {
                 ModelState.AddModelError(string.Empty, "É necessário conectar-se e autenticar com um equipamento Control iD.");
-                return View(model);
+                return RedisplayWithoutTemplate(model);
             }
 
             try
@@ -168,8 +169,8 @@ namespace Integracao.ControlID.PoC.Controllers
 
                 if (!result.Success)
                 {
-                    ModelState.AddModelError(string.Empty, BuildErrorMessage("Erro ao atualizar template biométrico", result));
-                    return View(model);
+                    ModelState.AddModelError(string.Empty, "Erro ao atualizar template biométrico. " + UnconfirmedWrite);
+                    return RedisplayWithoutTemplate(model);
                 }
 
                 TempData["StatusMessage"] = "Template biométrico atualizado com sucesso!";
@@ -178,9 +179,9 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError(string.Empty, SecurityTextHelper.BuildSafeUserMessage("Erro ao atualizar template biométrico", ex));
-                _logger.LogError(ex, "Erro ao atualizar template biométrico {TemplateRef}.", PrivacyLogHelper.PseudonymizeIdentifier(id));
-                return View(model);
+                ModelState.AddModelError(string.Empty, "Erro ao atualizar template biométrico. " + UnconfirmedWrite);
+                _logger.LogError("Erro ao atualizar template biométrico ({ExceptionType}).", ex.GetType().Name);
+                return RedisplayWithoutTemplate(model);
             }
         }
 
@@ -206,7 +207,7 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Erro ao buscar template {TemplateRef} para exclusão.", PrivacyLogHelper.PseudonymizeIdentifier(id.Value));
+                _logger.LogError("Erro ao buscar template para exclusão ({ExceptionType}).", ex.GetType().Name);
             }
 
             return NotFound();
@@ -233,17 +234,25 @@ namespace Integracao.ControlID.PoC.Controllers
 
                 TempData["StatusMessage"] = result.Success
                     ? "Template biométrico excluído com sucesso!"
-                    : BuildErrorMessage("Erro ao excluir template biométrico", result);
+                    : "Erro ao excluir template biométrico. " + UnconfirmedWrite;
                 TempData["StatusType"] = result.Success ? "success" : "danger";
             }
             catch (Exception ex)
             {
-                TempData["StatusMessage"] = SecurityTextHelper.BuildSafeUserMessage("Erro ao excluir template biométrico", ex);
+                TempData["StatusMessage"] = "Erro ao excluir template biométrico. " + UnconfirmedWrite;
                 TempData["StatusType"] = "danger";
-                _logger.LogError(ex, "Erro ao excluir template biométrico {TemplateRef}.", PrivacyLogHelper.PseudonymizeIdentifier(id));
+                _logger.LogError("Erro ao excluir template biométrico ({ExceptionType}).", ex.GetType().Name);
             }
 
             return RedirectToAction(nameof(Index));
+        }
+
+        private ViewResult RedisplayWithoutTemplate(BiometricTemplateEditViewModel model)
+        {
+            // Razor prioriza o valor enviado sobre o modelo. Preserve os erros, não o conteúdo.
+            model.Template = string.Empty;
+            ModelState.SetModelValue(nameof(model.Template), string.Empty, string.Empty);
+            return View(model);
         }
 
         private async Task<List<BiometricTemplateRecord>> LoadTemplatesAsync(long? id = null)

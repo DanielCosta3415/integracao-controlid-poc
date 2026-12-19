@@ -50,6 +50,14 @@ nem comprova o formato da imagem recebida.
 
 Antes da bancada, execute o [ensaio sintético](../primeiros-passos/validation-without-device.md).
 
+Na catraca, registre separadamente a aceitação do comando, o efeito
+observado pelo responsável e o evento correspondente. Não deduza movimento
+de uma resposta HTTP. Uma confirmação perdida exige interromper o ensaio,
+sem repetir o acionamento. O simulador não movimenta mecanismos e o retorno
+de uma imagem de exemplo não comprova que o equipamento gravou o logotipo.
+Para biometria, as amostras fictícias verificam o transporte e a interface,
+não a capacidade de reconhecimento.
+
 Para usuários, dispositivos, grupos, regras, cartões e QR Codes, use somente registros sintéticos em bancada
 autorizada, isolada de portas e usuários reais. Mantenha um segundo registro
 inalterado como controle. Compare a lista e a leitura direta no equipamento

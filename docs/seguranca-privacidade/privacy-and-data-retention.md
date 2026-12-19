@@ -153,7 +153,10 @@ Procedimento mínimo recomendado para incidente:
 
 - A tela de detalhes de biometria informa se o template está presente, sem
   incluir seu conteúdo no HTML. Esse controle não se estende ao formulário
-  de edição, que manipula o valor do template.
+  de edição, que manipula o valor do template no carregamento inicial
+  autorizado. A resposta deve usar `no-store`. Após erro no envio, limpar
+  o valor no modelo e no estado do formulário, preservando as mensagens de
+  validação. Não anexar a exceção ou o conteúdo biométrico ao log do controlador.
 - Fluxo que grava payload bruto documenta tabela, finalidade e forma de limpeza local.
 - Tela que apaga histórico local exige confirmação textual.
 - Mensagem ao usuário não expõe stack trace, secret, sessão, IP interno sensível ou payload completo.
