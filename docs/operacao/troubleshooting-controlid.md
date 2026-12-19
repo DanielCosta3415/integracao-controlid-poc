@@ -94,9 +94,18 @@ isolado não atende ao contrato. Registre apenas o tipo da raiz e o status,
 sem copiar o conteúdo. Se o login falhar antes de qualquer chamada remota,
 confira também se a aplicação conseguiu carregar as mensagens temporárias.
 O carregamento prévio não garante a gravação posterior nem a entrega da
-mensagem ao navegador. Se faltar a confirmação após o envio, consulte o
-estado da sessão antes de repetir o login. A falta de mensagem não prova
-que o equipamento recusou o pedido.
+mensagem ao navegador. Se faltar a confirmação, consulte o estado da sessão
+antes de repetir o login. Não repita uma operação física com base apenas
+na ausência de um aviso.
+
+Se houver um registro de “Falha ao gravar aviso temporário”, confira o tipo
+de falha e o identificador de correlação. Verifique a disponibilidade do
+chaveiro e a possibilidade de gravar os cabeçalhos sem copiar cookies para
+o chamado. O MVC mantém o resultado da ação quando falha apenas a gravação
+do aviso por erro de E/S, criptografia ou estado inválido. Antes do envio dos
+cabeçalhos, a PoC tenta expirar o cookie de avisos anterior uma única vez.
+Se a limpeza também falhar ou a resposta não chegar ao navegador, um aviso
+antigo poderá reaparecer. Confira o estado atual antes de agir.
 
 No painel de modos, **Aguardando autenticação** indica que o endereço já
 está disponível. Use **Entrar no equipamento**. Se aparecer **Aguardando

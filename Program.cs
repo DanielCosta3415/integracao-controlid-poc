@@ -23,6 +23,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc.Authorization;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
@@ -153,6 +154,10 @@ builder.Services.AddControllersWithViews(options =>
     options.Filters.Add(new AuthorizeFilter(authenticatedUserPolicy));
 });
 builder.Services.AddRazorPages();
+builder.Services.AddSingleton<CookieTempDataProvider>();
+builder.Services.AddSingleton<ITempDataProvider>(services => new StatusTempDataProvider(
+    services.GetRequiredService<CookieTempDataProvider>(),
+    services.GetRequiredService<ILogger<StatusTempDataProvider>>()));
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
