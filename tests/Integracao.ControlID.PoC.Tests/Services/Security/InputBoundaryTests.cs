@@ -30,6 +30,44 @@ public class InputBoundaryTests
     }
 
     [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void Host_policy_rejects_missing_host_even_without_configured_restrictions(string host)
+    {
+        Assert.False(_sut.IsAllowedDeviceHost(host));
+    }
+
+    [Fact]
+    public void Global_wildcard_neither_authorizes_other_hosts_nor_masks_an_exact_entry()
+    {
+        var options = new ControlIdEgressOptions { AllowedDeviceHosts = ["*", "device.invalid"] };
+        var sanitizer = new ControlIdInputSanitizer(Microsoft.Extensions.Options.Options.Create(options));
+        Assert.True(sanitizer.TryNormalizeBaseAddress("device.invalid", "https", null, out _, out _));
+        Assert.False(sanitizer.TryNormalizeBaseAddress("other.invalid", "https", null, out var url, out _));
+        Assert.Empty(url);
+    }
+
+    [Theory]
+    [InlineData(false, " ", true)]
+    [InlineData(true, " ", false)]
+    [InlineData(false, "*", false)]
+    [InlineData(false, "unrelated.invalid", false)]
+    [InlineData(false, "  DEVICE.invalid  ", true)]
+    public void Optional_host_policy_is_open_only_when_no_nonblank_rule_exists(bool required, string entry, bool expected)
+    {
+        var options = new ControlIdEgressOptions { RequireAllowedDeviceHosts = required, AllowedDeviceHosts = ["", entry] };
+        var sanitizer = new ControlIdInputSanitizer(Microsoft.Extensions.Options.Options.Create(options));
+        Assert.Equal(expected, sanitizer.TryNormalizeBaseAddress("device.invalid", "https", null, out var url, out var error));
+        if (expected)
+            Assert.Equal("device.invalid", new Uri(url).Host);
+        else
+        {
+            Assert.Empty(url);
+            Assert.Contains("allowlist", error);
+        }
+    }
+
+    [Theory]
     [InlineData(" device.invalid ", "DEVICE.invalid", true)]
     [InlineData("*.lab.invalid", "a.lab.invalid", true)]
     [InlineData("*.lab.invalid", "lab.invalid", false)]
@@ -111,6 +149,10 @@ public class InputBoundaryTests
     [InlineData("image/png", "image/png")]
     [InlineData("image/bmp", "image/bmp")]
     [InlineData("image/gif", "image/gif")]
+    [InlineData("IMAGE/JPEG; name=example", "image/jpeg")]
+    [InlineData("image/png; invalid", "image/png")]
+    [InlineData("image/png; =", "application/octet-stream")]
+    [InlineData("image/png-extra", "application/octet-stream")]
     [InlineData("application/octet-stream", "application/octet-stream")]
     [InlineData("text/plain", "application/octet-stream")]
     public async Task Multipart_restricts_types_and_uses_safe_name_without_changing_bytes(string contentType, string expected)
@@ -123,6 +165,7 @@ public class InputBoundaryTests
         using var content = Assert.IsType<MultipartFormDataContent>(Body("multipart", raw));
         var file = Assert.Single(content);
         Assert.Equal(expected, file.Headers.ContentType?.MediaType);
+        Assert.Empty(file.Headers.ContentType!.Parameters);
         Assert.Equal("payload.bin", file.Headers.ContentDisposition?.FileName?.Trim('"'));
         Assert.Equal(new byte[] { 0, 1, 255 }, await file.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
     }

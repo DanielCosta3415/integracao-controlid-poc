@@ -394,19 +394,34 @@ public class OperationModesControllerTests
         Assert.Equal(3, model.Readiness.Count(item => item.LastReceivedAt is null && item.Tone == "neutral"));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task Index_BlankEventTypeDoesNotCountAsCallback(string eventType)
+    {
+        using var db = new SqliteTestDatabase();
+        db.Context.MonitorEvents.Add(new() { EventId = Guid.NewGuid(), EventType = eventType, ReceivedAt = DateTime.UnixEpoch });
+        await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var result = await Create(db, Device("{}")).Index();
+        var model = Assert.IsType<OperationModesViewModel>(Assert.IsType<ViewResult>(result).Model);
+        Assert.Empty(model.RecentSignals);
+        Assert.Equal(5, model.Readiness.Count);
+        Assert.All(model.Readiness, item => Assert.Null(item.LastReceivedAt));
+    }
+
     [Fact]
     public async Task Index_ReportsLatestPerCallbackAndSixNewestRelevantSignals()
     {
         using var db = new SqliteTestDatabase();
         string[] paths = ["/new_card.fcgi", "/new_card.fcgi", "/device_is_alive.fcgi",
             "/new_biometric_image.fcgi", "/new_user_identified.fcgi", "/NEW_CARD.FCGI",
-            "/api/notifications/operation_mode", "/unrelated"];
+            "/api/notifications/operation_mode", "/unrelated", ""];
         for (var index = 0; index < paths.Length; index++)
         {
             db.Context.MonitorEvents.Add(new()
             {
                 EventId = Guid.NewGuid(),
-                EventType = "POST " + paths[index],
+                EventType = paths[index].Length == 0 ? string.Empty : "POST " + paths[index],
                 ReceivedAt = DateTime.UnixEpoch.AddMinutes(index),
                 DeviceId = index == 6 ? "" : "fixture"
             });

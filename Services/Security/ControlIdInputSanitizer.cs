@@ -324,25 +324,17 @@ namespace Integracao.ControlID.PoC.Services.Security
             }
         }
 
-        private static string NormalizeContentType(string? contentType)
-        {
-            return MediaTypeHeaderValue.TryParse(contentType, out var parsedContentType)
-                ? parsedContentType.MediaType ?? "application/octet-stream"
-                : "application/octet-stream";
-        }
-
         private static string NormalizeMultipartContentType(string? contentType)
         {
-            var normalized = NormalizeContentType(contentType).ToLowerInvariant();
-            return normalized switch
+            if (MediaTypeHeaderValue.TryParse(contentType, out var parsed))
             {
-                "application/octet-stream" => normalized,
-                "image/bmp" => normalized,
-                "image/gif" => normalized,
-                "image/jpeg" => normalized,
-                "image/png" => normalized,
-                _ => "application/octet-stream"
-            };
+                var type = parsed.MediaType.AsSpan();
+                if (type.Equals("image/bmp", StringComparison.OrdinalIgnoreCase)) return "image/bmp";
+                if (type.Equals("image/gif", StringComparison.OrdinalIgnoreCase)) return "image/gif";
+                if (type.Equals("image/jpeg", StringComparison.OrdinalIgnoreCase)) return "image/jpeg";
+                if (type.Equals("image/png", StringComparison.OrdinalIgnoreCase)) return "image/png";
+            }
+            return "application/octet-stream";
         }
 
         private string NormalizeToken(string? value, string label)
@@ -389,21 +381,20 @@ namespace Integracao.ControlID.PoC.Services.Security
                    string.Equals(scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
         }
 
-        private bool IsAllowedDeviceHost(string host)
+        internal bool IsAllowedDeviceHost(string host)
         {
-            var allowedHosts = _egressOptions.AllowedDeviceHosts
-                .Where(static value => !string.IsNullOrWhiteSpace(value))
-                .Select(static value => value.Trim())
-                .ToList();
-
-            if (!_egressOptions.RequireAllowedDeviceHosts && allowedHosts.Count == 0)
-                return true;
-
-            if (string.IsNullOrWhiteSpace(host) || allowedHosts.Count == 0)
+            if (string.IsNullOrWhiteSpace(host))
                 return false;
 
-            foreach (var allowedHost in allowedHosts)
+            var requiresMatch = _egressOptions.RequireAllowedDeviceHosts;
+            foreach (var entry in _egressOptions.AllowedDeviceHosts)
             {
+                if (string.IsNullOrWhiteSpace(entry))
+                    continue;
+
+                // Mesmo um curinga global recusado torna a lista restritiva.
+                requiresMatch = true;
+                var allowedHost = entry.Trim();
                 if (allowedHost == "*")
                     continue;
 
@@ -418,7 +409,7 @@ namespace Integracao.ControlID.PoC.Services.Security
                 }
             }
 
-            return false;
+            return !requiresMatch;
         }
 
         private static string ConvertElementToString(JsonElement element)

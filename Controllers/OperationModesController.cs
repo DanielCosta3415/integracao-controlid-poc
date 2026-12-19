@@ -560,7 +560,10 @@ namespace Integracao.ControlID.PoC.Controllers
             // e continue procurando callbacks raros mesmo após preencher os seis sinais.
             foreach (var evt in events)
             {
-                var eventType = evt.EventType ?? string.Empty;
+                var eventType = evt.EventType;
+                if (string.IsNullOrWhiteSpace(eventType))
+                    continue;
+
                 var callback = Array.Find(Callbacks, item =>
                     eventType.EndsWith(item.Path, StringComparison.OrdinalIgnoreCase));
                 if (callback is null)
