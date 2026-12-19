@@ -19,9 +19,9 @@ public sealed class StubResponseContractTests : IDisposable
     public void Published_scenarios_are_unique_sorted_and_selectable_without_changing_the_device()
     {
         string[] names = ["accepted-pending", "bad-request", "binary-empty-object", "binary-information", "binary-login", "binary-validity",
-            "conflict", "duplicate-session", "duplicate-validity", "empty-success", "error-envelope",
-            "feature-unavailable", "forbidden", "invalid-json",
-            "network-drop", "normal", "not-found", "oversized-response", "rate-limited", "server-error",
+            "conflict", "duplicate-serial", "duplicate-session", "duplicate-validity", "empty-success", "error-envelope",
+            "feature-unavailable", "forbidden", "information-error", "invalid-json",
+            "nested-information", "network-drop", "normal", "not-found", "oversized-response", "rate-limited", "server-error",
             "session-expired", "slow", "timeout", "truncated-json", "unauthorized", "unexpected-json", "validity-error", "wrong-content-type"];
         Assert.Equal(names, Scenario.Names);
         var device = _runtime.Device;
@@ -133,6 +133,16 @@ public sealed class StubResponseContractTests : IDisposable
         Assert.Equal(200, response.StatusCode);
         Assert.Equal(named ? "application/octet-stream; name=response.json" : "application/octet-stream", response.ContentType);
         Assert.Equal(body, Encoding.UTF8.GetString(_body.ToArray()));
+    }
+
+    [Fact]
+    public async Task Identification_fixture_preserves_both_serials_in_the_wire_response()
+    {
+        var response = await ExecuteAsync("duplicate-serial", "/system_information.fcgi");
+        Assert.Equal(200, response.StatusCode);
+        using var json = JsonDocument.Parse(_body.ToArray());
+        Assert.Equal(new[] { "first", "second" }, json.RootElement.EnumerateObject()
+            .Where(field => field.NameEquals("serial")).Select(field => field.Value.GetString()));
     }
 
     [Fact]

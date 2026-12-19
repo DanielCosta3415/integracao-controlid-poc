@@ -185,16 +185,40 @@ public sealed partial class CriticalJourneysTests
         await CaptureAsync();
         if (!string.IsNullOrEmpty(directory))
             await File.WriteAllTextAsync(Path.Combine(directory, "snapshots.json"), JsonSerializer.Serialize(snapshots), cancellationToken);
-        async Task SetValidationScenarioAsync(string name)
+        async Task SetScenarioAsync(string name, string endpoint = "/session_is_valid.fcgi")
         {
             using var response = await stubClient.PostAsJsonAsync("/__stub/scenario",
-                new { name, endpoint = "/session_is_valid.fcgi" }, cancellationToken);
+                new { name, endpoint }, cancellationToken);
             response.EnsureSuccessStatusCode();
         }
 
         await GoToExpectedPageAsync(page, "/Session/Status");
+        var probe = page.Locator("#connectionPanel button[formaction$='/Home/TestDeviceConnectivity']");
+        var active = page.Locator("#connectionPanelState");
+        var original = await active.InnerTextAsync();
+        const string information = "/system_information.fcgi";
+        try
+        {
+            await SetScenarioAsync("duplicate-serial", information);
+            await probe.PressAsync("Enter");
+            await Assertions.Expect(page.Locator("main .alert-warning[role=status]"))
+                .ToContainTextAsync("não foi possível identificar o equipamento");
+            await Assertions.Expect(active).ToHaveTextAsync(original, new() { UseInnerText = true });
+            await AssertAccessibilityAsync(page, "/Session/Status");
+
+            await SetScenarioAsync("nested-information", information);
+            await probe.PressAsync("Enter");
+            await Assertions.Expect(page.Locator("main .alert-success[role=status]"))
+                .ToContainTextAsync("Comunicação OK");
+            await Assertions.Expect(active).ToHaveTextAsync(original, new() { UseInnerText = true });
+        }
+        finally
+        {
+            await SetScenarioAsync("normal", information);
+        }
+
         var validate = page.GetByRole(AriaRole.Button, new() { Name = "Validar sessão", Exact = true });
-        await SetValidationScenarioAsync("validity-error");
+        await SetScenarioAsync("validity-error");
         try
         {
             await validate.ClickAsync();
@@ -205,12 +229,12 @@ public sealed partial class CriticalJourneysTests
         }
         finally
         {
-            await SetValidationScenarioAsync("normal");
+            await SetScenarioAsync("normal");
         }
         await validate.PressAsync("Enter");
         await Assertions.Expect(page.Locator("main .alert-success[role=status]")).ToContainTextAsync("Sessão válida!");
         await GoToExpectedPageAsync(page, "/OperationModes");
-        await SetValidationScenarioAsync("session-expired");
+        await SetScenarioAsync("session-expired");
         try
         {
             await page.GetByRole(AriaRole.Button, new() { Name = "Validar sessão oficial agora" }).PressAsync("Enter");
@@ -221,7 +245,7 @@ public sealed partial class CriticalJourneysTests
         }
         finally
         {
-            await SetValidationScenarioAsync("normal");
+            await SetScenarioAsync("normal");
         }
         await page.GetByRole(AriaRole.Link, new() { Name = "Entrar no equipamento", Exact = true }).PressAsync("Enter");
         await page.WaitForURLAsync(url => new Uri(url).AbsolutePath == "/Auth/Login");

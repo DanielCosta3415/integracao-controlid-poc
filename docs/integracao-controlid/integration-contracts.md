@@ -341,7 +341,9 @@ Não há loader `.env` configurado. Use `appsettings.json`, User Secrets ou vari
   raiz e ao menos um texto não vazio de série (`serial`, `device_serial`, `sn`)
   ou nome (`product_name`, `device_name`, `name`). A versão (`version`,
   `firmware_version`) é opcional. Repetir a mesma chave de qualquer desses
-  grupos na raiz invalida a resposta. Entre nomes alternativos distintos,
+  grupos na raiz invalida a resposta tanto no painel quanto na sonda.
+  Um campo de mesmo nome dentro de metadados não é uma repetição na raiz.
+  A sonda não exige número de série. Entre nomes alternativos distintos no painel,
   prevalece o primeiro texto não vazio na ordem indicada. O teste de
   comunicação não altera a sessão.
 - Ambiente: local/laboratório; exige `CONTROLID_DEVICE_URL`, `CONTROLID_USERNAME` e `CONTROLID_PASSWORD`.

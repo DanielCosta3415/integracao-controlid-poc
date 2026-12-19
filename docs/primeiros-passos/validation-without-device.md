@@ -29,7 +29,7 @@ pwsh -NoProfile -File tools/contract-controlid-stub.ps1 -StubUrl http://127.0.0.
 ```
 
 O simulador exercita o mesmo script usado na bancada. O ensaio compara o código
-de saída e a sequência de etapas relatadas em 23 cenários. Após cada ensaio,
+de saída e a sequência de etapas relatadas em 26 cenários. Após cada ensaio,
 confere também a ordem de chegada e a quantidade de chamadas por rota no
 simulador. Cada etapa prevista deve ocorrer uma única vez. A sonda usa
 Windows PowerShell por padrão. Para repetir com PowerShell 7, acrescente
@@ -39,6 +39,8 @@ os relatórios, que incluem o nome do executável e o hash da sonda.
 | Condição simulada | Resultado esperado |
 | --- | --- |
 | Sucesso | Login, validação, informações do sistema e logout, nessa ordem |
+| Produto e versão válidos, mas série duplicada ou `error` na raiz | Falha na identificação e tentativa de logout |
+| Produto e versão válidos com `error` e outra versão apenas nos metadados | Sucesso; os campos aninhados não substituem os da raiz |
 | JSON válido declarado como binário no login, na validação ou na identificação | Falha na etapa correspondente. Sem logout no primeiro caso; nos demais, tentativa de logout com a sessão obtida no login |
 | Login recusado (HTTP 401 ou 429) ou dois tokens na mesma resposta | Interrupção sem logout nem nova tentativa: não há token inequívoco para enviar |
 | Acesso negado (HTTP 403), sessão expirada, JSON inesperado, campo de validade duplicado ou validade positiva com erro | Falha de validação, sem consulta ao sistema, seguida de tentativa de logout |

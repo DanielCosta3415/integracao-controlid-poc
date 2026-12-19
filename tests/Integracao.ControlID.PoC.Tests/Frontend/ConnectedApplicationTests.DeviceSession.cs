@@ -182,7 +182,31 @@ public sealed partial class ConnectedApplicationTests
     }
 
     [Fact]
-    public async Task BinaryIdentification_DoesNotReplaceTheConnectedDeviceOrItsSession()
+    public async Task NestedInformation_ConnectsAndDisplaysTheRootFirmwareVersion()
+    {
+        using var factory = new PocWebApplicationFactory();
+        var runtime = new Stub();
+        using var app = WithDevice(factory, runtime);
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        runtime.ConfigureScenario("nested-information", endpoint: "/system_information.fcgi");
+        await Post(client, "/", "/Home/ConnectToDevice", new()
+        {
+            ["Scheme"] = "http",
+            ["Host"] = "127.0.0.1",
+            ["Port"] = "6601"
+        });
+        var home = WebUtility.HtmlDecode(await Page(client, "/"));
+        Assert.Contains("127.0.0.1:6601", home);
+        Assert.Matches(@"<span>Firmware</span>\s*<strong>1</strong>", home);
+        Assert.Contains("Sessão ausente", WebUtility.HtmlDecode(await Page(client, "/Session/Status")));
+    }
+
+    [Theory]
+    [InlineData("binary-information")]
+    [InlineData("duplicate-serial")]
+    [InlineData("information-error")]
+    public async Task InvalidIdentification_DoesNotReplaceTheConnectedDeviceOrItsSession(string scenario)
     {
         using var factory = new PocWebApplicationFactory();
         var runtime = new Stub();
@@ -194,7 +218,7 @@ public sealed partial class ConnectedApplicationTests
         });
         using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         await ConnectAdministratorAsync(client);
-        runtime.ConfigureScenario("binary-information", endpoint: "/system_information.fcgi");
+        runtime.ConfigureScenario(scenario, endpoint: "/system_information.fcgi");
         _devicePosts.Clear();
         await Post(client, "/", "/Home/ConnectToDevice", new()
         {
@@ -205,6 +229,7 @@ public sealed partial class ConnectedApplicationTests
         Assert.Contains("/system_information.fcgi", _devicePosts);
         var status = WebUtility.HtmlDecode(await Page(client, "/Session/Status"));
         Assert.Contains("resposta inválida da API", status);
+        Assert.DoesNotContain("synthetic_failure", status);
         Assert.Contains("127.0.0.1:6600", status);
         Assert.DoesNotContain("127.0.0.1:6601", status);
         await Post(client, "/Session/Status", "/Session/Validate", new());

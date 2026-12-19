@@ -52,6 +52,10 @@ internal static class StubScenarioResponder
             ["binary-login"] = static (_, _) => Results.Bytes("""{"session":"fixture-first"}"""u8.ToArray(), "application/octet-stream; name=response.json"),
             ["binary-validity"] = static (_, _) => Results.Bytes("""{"session_is_valid":true}"""u8.ToArray(), "application/octet-stream"),
             ["binary-information"] = static (_, _) => Results.Bytes("""{"product_name":"fixture","version":"1"}"""u8.ToArray(), "application/octet-stream"),
+            ["duplicate-serial"] = static (_, _) => Results.Text(
+                """{"product_name":"fixture","version":"1","serial":"first","serial":"second"}""", "application/json"),
+            ["information-error"] = static (_, _) => Results.Json(new { product_name = "fixture", version = "1", error = "synthetic_failure" }),
+            ["nested-information"] = static (_, _) => Results.Json(new { product_name = "fixture", version = "1", meta = new { error = "ignored", version = "2" } }),
             ["empty-success"] = static (_, _) => Results.NoContent(),
             ["invalid-json"] = static (_, _) => Results.Text("not-json", "application/json", Encoding.UTF8),
             ["truncated-json"] = static (_, _) => Results.Text("{\"success\":", "application/json", Encoding.UTF8),

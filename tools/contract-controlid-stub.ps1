@@ -150,6 +150,9 @@ try {
             "binary-login" = "login.fcgi"
             "binary-validity" = "session_is_valid.fcgi"
             "binary-information" = "system_information.fcgi"
+            "duplicate-serial" = "system_information.fcgi"
+            "information-error" = "system_information.fcgi"
+            "nested-information" = ""
             "empty-success" = ""
             "unauthorized" = "login.fcgi"
             "rate-limited" = "login.fcgi"
@@ -166,7 +169,11 @@ try {
         foreach ($probeCase in $probeCases.Keys) {
             $failedStep = $probeCases[$probeCase]
             Invoke-Fixture "/__stub/reset" -Body @{} | Out-Null
-            $targetStep = if ($probeCase -eq "empty-success") { "logout.fcgi" } else { $failedStep }
+            $targetStep = switch ($probeCase) {
+                "empty-success" { "logout.fcgi" }
+                "nested-information" { "system_information.fcgi" }
+                default { $failedStep }
+            }
             if ($targetStep) {
                 $delay = if ($probeCase -eq "slow") { 5000 } else { 10 }
                 Invoke-Fixture "/__stub/scenario" -Body @{ name = $probeCase; endpoint = "/$targetStep"; delayMs = $delay } | Out-Null

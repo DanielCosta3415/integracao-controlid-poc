@@ -59,6 +59,9 @@ mesmo controle somente em `Development` e para administrador local.
 | `binary-login` | Token sintético em corpo binário com nome de arquivo terminado em `.json` | Não usar o token nem substituir o vínculo anterior |
 | `binary-validity` | Indicador positivo em corpo binário | Não confirmar validade nem descartar a sessão por expiração |
 | `binary-information` | Produto e versão fictícios em corpo binário | Recusar a identificação e tentar encerrar a sessão da sonda |
+| `duplicate-serial` | Produto e versão com duas ocorrências de `serial` na raiz | Recusar a identificação sem escolher uma das séries |
+| `information-error` | Produto e versão acompanhados de `error` na raiz | Recusar a identificação e preservar a conexão anterior |
+| `nested-information` | Produto e versão com `meta.error` e `meta.version` | Aceitar a identificação pelos campos da raiz |
 | `accepted-pending` | HTTP 202 sem corpo | Não confundir aceite com conclusão |
 | `error-envelope` | HTTP 200 com campo de erro | Não tratar erro funcional como sucesso |
 | `invalid-json` | Conteúdo não JSON com tipo JSON | Parsing defensivo |

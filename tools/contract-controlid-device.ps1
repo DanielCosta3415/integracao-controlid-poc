@@ -187,6 +187,12 @@ try {
     foreach ($field in @("product_name", "version")) {
         Read-RequiredField $systemInformation $field | Out-Null
     }
+    # Match the connection panel without making optional aliases mandatory.
+    foreach ($field in @("serial", "device_serial", "sn", "device_name", "name", "firmware_version")) {
+        if ($systemInformation.SelectNodes("./$field").Count -gt 1) {
+            throw "Duplicate device identification field."
+        }
+    }
     Add-Result $step "PASS" "Produto e versao informados. Compatibilidade fisica nao comprovada."
 }
 catch {
