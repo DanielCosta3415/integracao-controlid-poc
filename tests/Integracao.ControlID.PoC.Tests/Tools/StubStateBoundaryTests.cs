@@ -36,10 +36,11 @@ public sealed class StubStateBoundaryTests
     public void Status_groups_unrecognized_paths_without_storing_request_identifiers()
     {
         var runtime = new ControlIdDeviceStub::StubRuntimeState();
-        foreach (var path in new[] { "/login.fcgi", "/sample/123", "/sample/456" })
+        foreach (var path in new[] { "/login.fcgi", "/get_configuration.fcgi", "/sample/123", "/sample/456" })
             runtime.RecordRequest(ControlIdDeviceStub::StubContract.MetricLabel(path), TimeSpan.Zero);
         var requests = JsonSerializer.SerializeToElement(runtime.CreateStatus()).GetProperty("requests");
-        Assert.Equal(2, requests.EnumerateObject().Count());
+        Assert.Equal(3, requests.EnumerateObject().Count());
+        Assert.Equal(1, requests.GetProperty("/get_configuration.fcgi").GetProperty("count").GetInt32());
         Assert.Equal(2, requests.GetProperty("/other").GetProperty("count").GetInt32());
         Assert.Equal(1, requests.GetProperty("/login.fcgi").GetProperty("count").GetInt32());
     }

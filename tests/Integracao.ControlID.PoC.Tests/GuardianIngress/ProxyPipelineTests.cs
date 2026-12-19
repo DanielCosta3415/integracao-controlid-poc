@@ -13,6 +13,20 @@ namespace Integracao.ControlID.PoC.Tests.GuardianIngress;
 
 public class ProxyPipelineTests
 {
+    private sealed class CanceledResponse : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            ValueTask.FromException<int>(new OperationCanceledException());
+    }
+
+    private sealed class ChunkedResponse(int size) : MemoryStream(new byte[size])
+    {
+        public override bool CanSeek => false;
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            base.ReadAsync(buffer[..Math.Min(buffer.Length, 127)], cancellationToken);
+    }
+
     [Fact]
     public async Task Proxy_filters_ingress_resigns_requests_and_bounds_responses()
     {
@@ -30,10 +44,11 @@ public class ProxyPipelineTests
             builder.UseSetting("Proxy:AllowedPathPrefixes:0", "/notify");
             builder.UseSetting("Proxy:MaxBodyBytes", "1024");
             builder.UseSetting("Proxy:MaxResponseBytes", "1024");
+            builder.UseSetting("Proxy:ForwardTimeoutSeconds", "1");
             builder.ConfigureServices(services =>
                 services.AddHttpClient("forwarder").ConfigurePrimaryHttpMessageHandler(() => handler));
         });
-        async Task<int> Send(string path = "/notify", bool local = true, bool authorized = true, int? size = null, bool knownLength = true)
+        async Task<int> Send(string path = "/notify", bool local = true, bool authorized = true, int? size = null, bool knownLength = true, string query = "?page=1")
         {
             var result = await app.Server.SendAsync(context =>
             {
@@ -48,7 +63,7 @@ public class ProxyPipelineTests
                     request.Headers["X-ControlID-Proxy-Key"] = inbound;
                 if (size.HasValue)
                 {
-                    request.QueryString = new QueryString("?page=1");
+                    request.QueryString = new QueryString(query);
                     request.Body = new MemoryStream(new byte[size.Value]);
                     request.ContentType = "application/octet-stream";
                     if (knownLength)
@@ -86,6 +101,13 @@ public class ProxyPipelineTests
         Assert.Null(streamed.Headers.ContentLength);
         handler.EnqueueResponse(new HttpResponseMessage(HttpStatusCode.OK) { Content = streamed });
         Assert.Equal(502, await Send());
+        foreach (var size in new[] { 1024, 1025 })
+        {
+            var chunks = new ChunkedResponse(size);
+            handler.EnqueueResponse(new HttpResponseMessage(HttpStatusCode.Accepted) { Content = new StreamContent(chunks) });
+            Assert.Equal(size == 1024 ? 202 : 502, await Send());
+            Assert.False(chunks.CanRead);
+        }
         Assert.Equal(200, await Send());
         Assert.Empty(handler.Requests.Last().BodyBytes);
         Assert.NotEqual(nonce, handler.Requests.Last().Headers["X-ControlID-Nonce"]);
@@ -106,5 +128,26 @@ public class ProxyPipelineTests
         using var body = new MemoryStream();
         await forwarded.Response.Body.CopyToAsync(body, TestContext.Current.CancellationToken);
         Assert.Equal(new byte[] { 1, 2, 3 }, body.ToArray());
+
+        Assert.Equal(200, await Send(size: 0, query: "??page=1"));
+        var repeated = handler.Requests.Last();
+        Assert.Equal("https://example.invalid/notify??page=1", repeated.Url);
+        Assert.Equal(CallbackSignatureCanonicalizer.ComputeSignature(key, "POST", "/notify", "??page=1",
+            repeated.Headers["X-ControlID-Timestamp"], repeated.Headers["X-ControlID-Nonce"], repeated.BodyBytes),
+            repeated.Headers["X-ControlID-Signature"]);
+
+        handler.EnqueueResponse(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new CanceledResponse()) });
+        Assert.Equal(502, await Send());
+
+        var stalled = new System.IO.Pipelines.Pipe();
+        handler.EnqueueResponse(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(stalled.Reader.AsStream()) });
+        try
+        {
+            Assert.Equal(504, await Send().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            await stalled.Writer.CompleteAsync();
+        }
     }
 }

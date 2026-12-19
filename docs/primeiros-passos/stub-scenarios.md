@@ -10,7 +10,8 @@ como contrato do fabricante.
 ## Administração
 
 Em `GET /__stub/status`, as métricas identificam individualmente as rotas do
-contrato estrito. Nos dois modos, as demais rotas entram em `/other`, sem
+simulador, inclusive as exclusivas do modo permissivo. Nos dois modos,
+os caminhos desconhecidos entram em `/other`, sem
 armazenar caminhos arbitrários nas estatísticas. Isso não altera o roteamento.
 
 | Método e rota | Finalidade |

@@ -477,10 +477,6 @@ using (var scope = app.Services.CreateScope())
         // ser tratado como configuracao insegura para evitar falsa sensacao de protecao.
         Log.Error("SECURITY: CallbackSecurity.RequireSharedKey esta habilitado, mas nenhum SharedKey foi configurado.");
     }
-    else if (!callbackSecurityOptions.RequireSharedKey && !app.Environment.IsDevelopment())
-    {
-        Log.Warning("SECURITY: Callback ingress esta sem shared key fora de Development. Restrinja IPs ou habilite chave compartilhada.");
-    }
 }
 
 // Mensagem de inicialização no log

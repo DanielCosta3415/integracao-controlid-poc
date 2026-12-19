@@ -173,6 +173,13 @@ Sem uma lista personalizada, o proxy usa os prefixos padrão. Se configurar
 `Proxy:AllowedPathPrefixes:0` com o valor `/api/notifications`. Uma entrada
 vazia ou composta apenas de espaços impede a inicialização do proxy.
 
+O prazo de `Proxy:ForwardTimeoutSeconds` (padrão de 15 segundos, entre 1 e 120)
+abrange o encaminhamento e a leitura da resposta. O proxy devolve HTTP 504
+quando esse prazo expira e HTTP 502 se a resposta excede o limite de bytes
+ou se o encaminhamento é cancelado internamente antes do prazo.
+Não há repetição automática: um atraso não prova que o destino deixou de
+processar a operação.
+
 Para eventos assinados gravados pelo `CallbackIngressService`, a chave primária
 do evento deriva do nonce por HMAC com finalidade própria. A gravação do evento
 é também o recibo. A reutilização do nonce, mesmo com outro corpo válido, retorna

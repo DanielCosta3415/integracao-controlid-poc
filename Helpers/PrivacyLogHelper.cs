@@ -23,9 +23,6 @@ public static class PrivacyLogHelper
             .Replace('\t', ' ')
             .Trim();
 
-        if (normalized.Length == 0)
-            return emptyValue;
-
         return normalized.Length <= MaxSafeLogValueLength
             ? normalized
             : normalized[..MaxSafeLogValueLength];

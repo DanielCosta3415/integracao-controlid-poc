@@ -26,7 +26,9 @@ app.MapMethods(
         IHttpClientFactory httpClientFactory,
         CancellationToken cancellationToken) =>
     {
-        if (!options.IsPathAllowed(context.Request.Path))
+        var path = context.Request.Path;
+        var query = context.Request.QueryString;
+        if (!options.IsPathAllowed(path))
             return Results.NotFound();
 
         if (!options.IsRemoteAddressAllowed(context.Connection.RemoteIpAddress))
@@ -39,7 +41,7 @@ app.MapMethods(
         if (bodyBytes == null)
             return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
 
-        var targetUri = options.BuildTargetUri(context.Request);
+        var targetUri = options.BuildTargetUri(path, query);
         using var forwardRequest = new HttpRequestMessage(new HttpMethod(context.Request.Method), targetUri)
         {
             Content = RequestHasBody(context.Request.Method)
@@ -68,8 +70,8 @@ app.MapMethods(
         var signature = CallbackSignatureCanonicalizer.ComputeSignature(
             options.SharedKey,
             context.Request.Method,
-            context.Request.Path.Value ?? string.Empty,
-            context.Request.QueryString.HasValue ? context.Request.QueryString.Value : string.Empty,
+            path.Value!,
+            targetUri.Query,
             timestamp,
             nonce,
             bodyBytes);
@@ -79,18 +81,29 @@ app.MapMethods(
         forwardRequest.Headers.TryAddWithoutValidation(options.TimestampHeaderName, timestamp);
         forwardRequest.Headers.TryAddWithoutValidation(options.NonceHeaderName, nonce);
 
-        using var response = await httpClientFactory
-            .CreateClient("forwarder")
-            .SendAsync(forwardRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        using var client = httpClientFactory.CreateClient("forwarder");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(client.Timeout);
+        // One deadline covers both headers and body, without a competing client timer.
+        client.Timeout = Timeout.InfiniteTimeSpan;
+        try
+        {
+            using var response = await client.SendAsync(forwardRequest, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+            var responseBody = await ReadResponseBodyAsync(response.Content, options.MaxResponseBytes, deadline.Token);
+            if (responseBody == null)
+                return Results.StatusCode(StatusCodes.Status502BadGateway);
 
-        var responseBody = await ReadResponseBodyAsync(response.Content, options.MaxResponseBytes, cancellationToken);
-        if (responseBody == null)
-            return Results.StatusCode(StatusCodes.Status502BadGateway);
-
-        return new ProxyResponseResult(
-            (int)response.StatusCode,
-            response.Content.Headers.ContentType?.ToString(),
-            responseBody);
+            return new ProxyResponseResult(
+                (int)response.StatusCode,
+                response.Content.Headers.ContentType?.ToString(),
+                responseBody);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Results.StatusCode(deadline.IsCancellationRequested
+                ? StatusCodes.Status504GatewayTimeout
+                : StatusCodes.Status502BadGateway);
+        }
     });
 
 app.Run();
@@ -103,20 +116,7 @@ static async Task<byte[]?> ReadBodyAsync(HttpRequest request, int maxBodyBytes, 
     if (request.ContentLength > maxBodyBytes)
         return null;
 
-    using var memoryStream = new MemoryStream();
-    var buffer = new byte[81920];
-    var totalBytes = 0;
-    int read;
-    while ((read = await request.Body.ReadAsync(buffer, cancellationToken)) > 0)
-    {
-        totalBytes += read;
-        if (totalBytes > maxBodyBytes)
-            return null;
-
-        await memoryStream.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-    }
-
-    return memoryStream.ToArray();
+    return await ReadBoundedAsync(request.Body, maxBodyBytes, cancellationToken);
 }
 
 static async Task<byte[]?> ReadResponseBodyAsync(HttpContent content, int maxBodyBytes, CancellationToken cancellationToken)
@@ -124,15 +124,19 @@ static async Task<byte[]?> ReadResponseBodyAsync(HttpContent content, int maxBod
     if (content.Headers.ContentLength > maxBodyBytes)
         return null;
 
-    await using var stream = await content.ReadAsStreamAsync(cancellationToken);
+    // HttpResponseMessage owns the content stream, including on early rejection.
+    var stream = await content.ReadAsStreamAsync(cancellationToken);
+    return await ReadBoundedAsync(stream, maxBodyBytes, cancellationToken);
+}
+
+static async Task<byte[]?> ReadBoundedAsync(Stream stream, int maxBodyBytes, CancellationToken cancellationToken)
+{
     using var memoryStream = new MemoryStream();
-    var buffer = new byte[81920];
-    var totalBytes = 0;
+    var buffer = new byte[Math.Min(maxBodyBytes, 81920)];
     int read;
     while ((read = await stream.ReadAsync(buffer, cancellationToken)) > 0)
     {
-        totalBytes += read;
-        if (totalBytes > maxBodyBytes)
+        if (memoryStream.Length + read > maxBodyBytes)
             return null;
 
         await memoryStream.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
@@ -313,14 +317,14 @@ internal sealed class SigningProxyOptions
                CryptographicOperations.FixedTimeEquals(providedBytes, expectedBytes);
     }
 
-    public Uri BuildTargetUri(HttpRequest request)
+    public Uri BuildTargetUri(HttpRequest request) => BuildTargetUri(request.Path, request.QueryString);
+
+    internal Uri BuildTargetUri(PathString path, QueryString query)
     {
         var builder = new UriBuilder(ForwardBaseUrl)
         {
-            Path = request.Path.Value ?? string.Empty,
-            Query = request.QueryString.HasValue
-                ? request.QueryString.Value!.TrimStart('?')
-                : string.Empty
+            Path = path.Value ?? string.Empty,
+            Query = query.Value
         };
 
         return builder.Uri;
