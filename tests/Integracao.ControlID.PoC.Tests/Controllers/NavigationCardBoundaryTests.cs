@@ -86,25 +86,37 @@ public class NavigationCardBoundaryTests
     public async Task Client_setup_failure_preserves_form_without_exposing_diagnostics(bool edit, string prefix)
     {
         var device = new DeviceScenario();
-        using var controller = device.Attach(new CardsController(FailingApi(device), NullLogger<CardsController>.Instance));
+        var log = new RecordingLog<CardsController>(Microsoft.Extensions.Logging.LogLevel.Error);
+        using var controller = device.Attach(new CardsController(FailingApi(device), log));
         var form = new CardEditViewModel { Id = edit ? 7 : null, UserId = 12, Value = "123", Type = "RFID" };
 
         var result = edit ? await controller.Edit(7, form) : await controller.Create(form);
 
+        AssertSafeCardLog(log);
         Assert.Same(form, Model<CardEditViewModel>(result));
         var message = Assert.Single(controller.ModelState[string.Empty]!.Errors).ErrorMessage;
         Assert.Contains(prefix, message);
         Assert.DoesNotContain("internal-detail", message);
     }
 
+    private static void AssertSafeCardLog(RecordingLog<CardsController> log)
+    {
+        Assert.Empty(log.Exceptions);
+        var entry = Assert.Single(log.Messages);
+        Assert.Contains(nameof(FormatException), entry);
+        Assert.DoesNotContain("internal-detail", entry);
+    }
+
     [Fact]
     public async Task Failed_delete_returns_to_list_with_safe_danger_feedback()
     {
         var device = new DeviceScenario();
-        using var controller = device.Attach(new CardsController(FailingApi(device), NullLogger<CardsController>.Instance));
+        var log = new RecordingLog<CardsController>(Microsoft.Extensions.Logging.LogLevel.Error);
+        using var controller = device.Attach(new CardsController(FailingApi(device), log));
 
         var result = await controller.DeleteConfirmed(7);
 
+        AssertSafeCardLog(log);
         Assert.Equal("Index", Assert.IsType<RedirectToActionResult>(result).ActionName);
         Assert.Equal("danger", controller.TempData["StatusType"]);
         var message = Assert.IsType<string>(controller.TempData["StatusMessage"]);

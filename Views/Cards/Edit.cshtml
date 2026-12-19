@@ -36,7 +36,7 @@
 
         <form asp-action="Edit" method="post" autocomplete="off" class="form-section">
             <input type="hidden" asp-for="Id" />
-            <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+            <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
             <div class="app-form-grid">
                 <div>
                     <label asp-for="UserId" class="form-label"></label>

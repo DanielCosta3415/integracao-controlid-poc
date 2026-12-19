@@ -64,10 +64,11 @@ não a quantidade de caracteres do texto. O aviso não reproduz o corpo.
 
 ## Respostas HTTP locais
 
-Em Grupos, a perda da resposta após uma gravação pode resultar em um
+Em Grupos, Regras de Acesso, Cartões e QR Codes, a perda da resposta após uma gravação pode resultar em um
 formulário com aviso (HTTP 200 na criação ou edição) ou em redirecionamento
 com aviso na lista (exclusão). Nenhum desses retornos confirma o efeito no
-equipamento. [Confira o grupo antes de repetir](../operacao/troubleshooting-controlid.md#grupo-sem-confirmação-após-uma-alteração).
+equipamento. Confira [o grupo](../operacao/troubleshooting-controlid.md#grupo-sem-confirmação-após-uma-alteração)
+ou [a regra e o cartão](../operacao/troubleshooting-controlid.md#regras-de-acesso-e-cartões-sem-confirmação) antes de repetir.
 
 | Status | Significado provável na PoC | Conduta |
 | ---: | --- | --- |

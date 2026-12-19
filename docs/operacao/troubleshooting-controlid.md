@@ -107,6 +107,14 @@ cabeçalhos, a PoC tenta expirar o cookie de avisos anterior uma única vez.
 Se a limpeza também falhar ou a resposta não chegar ao navegador, um aviso
 antigo poderá reaparecer. Confira o estado atual antes de agir.
 
+### Regras de acesso e cartões sem confirmação
+
+Se houver aviso após salvar ou excluir, volte à lista por meio do menu.
+Compare o ID, o tipo e a prioridade da regra ou o vínculo do cartão ou do QR Code com
+o usuário de teste. Se a consulta falhar, não interprete a lista vazia como
+prova de exclusão. Suspenda novas gravações até verificar o equipamento.
+Não anexe o valor do cartão nem dados do titular ao chamado.
+
 ### Grupo sem confirmação após uma alteração
 
 Se o formulário ou a lista pedir uma conferência, abra **Grupos** novamente

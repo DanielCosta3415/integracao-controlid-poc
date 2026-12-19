@@ -14,6 +14,11 @@ namespace Integracao.ControlID.PoC.Controllers
     [Authorize(Roles = AppSecurityRoles.Administrator)]
     public class QRCodesController : Controller
     {
+        private static string UnconfirmedWrite(int status)
+        {
+            var detail = status > 0 ? $" (HTTP {status})" : string.Empty;
+            return $"Não foi possível confirmar a operação{detail}. Confira a lista de QR Codes antes de repetir.";
+        }
         private readonly OfficialControlIdApiService _apiService;
         private readonly ILogger<QRCodesController> _logger;
 
@@ -89,6 +94,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 return View(model);
             }
 
+            var status = 0;
             try
             {
                 var result = await _apiService.InvokeAsync("create-objects", new
@@ -104,16 +110,17 @@ namespace Integracao.ControlID.PoC.Controllers
                     }
                 });
 
+                status = result.StatusCode;
                 EnsureSuccess(result, "Erro ao criar QRCode");
 
-                TempData["StatusMessage"] = "QRCode criado com sucesso.";
+                TempData["StatusMessage"] = "QR Code criado com sucesso.";
                 TempData["StatusType"] = "success";
                 return RedirectToAction(nameof(Index));
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError(string.Empty, SecurityTextHelper.BuildSafeUserMessage("A operação não pôde ser concluída", ex));
-                _logger.LogError(ex, "Erro ao criar QRCode.");
+                ModelState.AddModelError(string.Empty, UnconfirmedWrite(status));
+                _logger.LogError("Erro ao criar QR Code ({ExceptionType}).", ex.GetType().Name);
             }
 
             return View(model);
@@ -167,6 +174,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 return View(model);
             }
 
+            var status = 0;
             try
             {
                 var result = await _apiService.InvokeAsync("modify-objects", new
@@ -180,16 +188,17 @@ namespace Integracao.ControlID.PoC.Controllers
                     where = new { qrcodes = new { id } }
                 });
 
+                status = result.StatusCode;
                 EnsureSuccess(result, "Erro ao atualizar QRCode");
 
-                TempData["StatusMessage"] = "QRCode atualizado com sucesso.";
+                TempData["StatusMessage"] = "QR Code atualizado com sucesso.";
                 TempData["StatusType"] = "success";
                 return RedirectToAction(nameof(Index));
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError(string.Empty, SecurityTextHelper.BuildSafeUserMessage("A operação não pôde ser concluída", ex));
-                _logger.LogError(ex, "Erro ao atualizar QRCode {QRCodeRef}.", PrivacyLogHelper.PseudonymizeIdentifier(id));
+                ModelState.AddModelError(string.Empty, UnconfirmedWrite(status));
+                _logger.LogError("Erro ao atualizar QR Code ({ExceptionType}).", ex.GetType().Name);
             }
 
             return View(model);
@@ -237,6 +246,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 return RedirectToAction(nameof(Index));
             }
 
+            var status = 0;
             try
             {
                 var result = await _apiService.InvokeAsync("destroy-objects", new
@@ -245,16 +255,17 @@ namespace Integracao.ControlID.PoC.Controllers
                     where = new { qrcodes = new { id } }
                 });
 
+                status = result.StatusCode;
                 EnsureSuccess(result, "Erro ao excluir QRCode");
 
-                TempData["StatusMessage"] = "QRCode excluído com sucesso.";
+                TempData["StatusMessage"] = "QR Code excluído com sucesso.";
                 TempData["StatusType"] = "success";
             }
             catch (Exception ex)
             {
-                TempData["StatusMessage"] = SecurityTextHelper.BuildSafeUserMessage("A operação não pôde ser concluída", ex);
+                TempData["StatusMessage"] = UnconfirmedWrite(status);
                 TempData["StatusType"] = "danger";
-                _logger.LogError(ex, "Erro ao excluir QRCode {QRCodeRef}.", PrivacyLogHelper.PseudonymizeIdentifier(id));
+                _logger.LogError("Erro ao excluir QR Code ({ExceptionType}).", ex.GetType().Name);
             }
 
             return RedirectToAction(nameof(Index));

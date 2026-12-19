@@ -107,7 +107,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
                 if (!result.Success)
                 {
-                    ModelState.AddModelError(string.Empty, BuildErrorMessage(CreateCardErrorPrefix, result));
+                    ModelState.AddModelError(string.Empty, WriteFailure(CreateCardErrorPrefix, result.StatusCode));
                     return View(model);
                 }
 
@@ -117,8 +117,8 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError(string.Empty, SecurityTextHelper.BuildSafeUserMessage(CreateCardErrorPrefix, ex));
-                _logger.LogError(ex, "Erro ao criar cartão.");
+                ModelState.AddModelError(string.Empty, WriteFailure(CreateCardErrorPrefix));
+                _logger.LogError("Erro ao criar cartão ({ExceptionType}).", ex.GetType().Name);
                 return View(model);
             }
         }
@@ -173,7 +173,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
                 if (!result.Success)
                 {
-                    ModelState.AddModelError(string.Empty, BuildErrorMessage(UpdateCardErrorPrefix, result));
+                    ModelState.AddModelError(string.Empty, WriteFailure(UpdateCardErrorPrefix, result.StatusCode));
                     return View(model);
                 }
 
@@ -183,8 +183,8 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError(string.Empty, SecurityTextHelper.BuildSafeUserMessage(UpdateCardErrorPrefix, ex));
-                _logger.LogError(ex, "Erro ao atualizar cartão {CardRef}.", PrivacyLogHelper.PseudonymizeIdentifier(id));
+                ModelState.AddModelError(string.Empty, WriteFailure(UpdateCardErrorPrefix));
+                _logger.LogError("Erro ao atualizar cartão ({ExceptionType}).", ex.GetType().Name);
                 return View(model);
             }
         }
@@ -239,14 +239,14 @@ namespace Integracao.ControlID.PoC.Controllers
 
                 TempData["StatusMessage"] = result.Success
                     ? "Cartão excluído com sucesso!"
-                    : BuildErrorMessage(DeleteCardErrorPrefix, result);
+                    : WriteFailure(DeleteCardErrorPrefix, result.StatusCode);
                 TempData["StatusType"] = result.Success ? "success" : "danger";
             }
             catch (Exception ex)
             {
-                TempData["StatusMessage"] = SecurityTextHelper.BuildSafeUserMessage(DeleteCardErrorPrefix, ex);
+                TempData["StatusMessage"] = WriteFailure(DeleteCardErrorPrefix);
                 TempData["StatusType"] = "danger";
-                _logger.LogError(ex, "Erro ao excluir cartão {CardRef}.", PrivacyLogHelper.PseudonymizeIdentifier(id));
+                _logger.LogError("Erro ao excluir cartão ({ExceptionType}).", ex.GetType().Name);
             }
 
             return RedirectToAction(nameof(Index));
@@ -298,8 +298,8 @@ namespace Integracao.ControlID.PoC.Controllers
             {
                 Id = id,
                 UserId = GetInt64(element, "user_id", "userId"),
-                Value = GetString(element, "value") ?? string.Empty,
-                Type = GetString(element, "type") ?? string.Empty,
+                Value = ReadCardField(element, "value"),
+                Type = ReadCardField(element, "type"),
                 Status = GetString(element, "status"),
                 BeginTime = GetNullableInt64(element, "begin_time", "beginTime"),
                 EndTime = GetNullableInt64(element, "end_time", "endTime"),
@@ -344,9 +344,24 @@ namespace Integracao.ControlID.PoC.Controllers
             return [];
         }
 
+        private static string WriteFailure(string prefix, int status = 0)
+        {
+            var detail = status > 0 ? $" (HTTP {status})" : string.Empty;
+            return $"{prefix}{detail}. O efeito no equipamento não foi confirmado; verifique antes de repetir.";
+        }
+
         private static string BuildErrorMessage(string prefix, OfficialApiInvocationResult result)
         {
             return SecurityTextHelper.BuildApiFailureMessage(result, prefix);
+        }
+
+        private static string ReadCardField(JsonElement element, string name)
+        {
+            if (element.TryGetProperty(name, out var field) &&
+                field.ValueKind == JsonValueKind.Number && field.TryGetUInt64(out _))
+                return field.GetRawText();
+
+            return GetString(element, name) ?? string.Empty;
         }
 
         private static string? GetString(JsonElement element, params string[] propertyNames)

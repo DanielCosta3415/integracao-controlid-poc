@@ -19,6 +19,8 @@
 <div class="container mt-5 app-stack">
     @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
+    @{ await Html.RenderPartialAsync("_DeviceWriteStatus"); }
+
     @if (!string.IsNullOrEmpty(Model.ErrorMessage))
     {
         <div class="alert alert-danger">@Model.ErrorMessage</div>

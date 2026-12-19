@@ -1,0 +1,5 @@
+@if (TempData["StatusMessage"] is string message)
+{
+    var success = TempData["StatusType"] as string == "success";
+    <div class="alert @(success ? "alert-success" : "alert-danger")" role="@(success ? "status" : "alert")">@message</div>
+}

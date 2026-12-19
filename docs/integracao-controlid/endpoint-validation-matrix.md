@@ -49,6 +49,16 @@ nem comprova o formato da imagem recebida.
 ## Lacunas físicas atuais
 
 Antes da bancada, execute o [ensaio sintético](../primeiros-passos/validation-without-device.md).
+
+Para grupos, regras e cartões, use somente registros sintéticos em bancada
+autorizada, isolada de portas e usuários reais. Mantenha um segundo registro
+inalterado como controle. Compare a lista e a leitura direta no equipamento
+após cada operação autorizada. Confira tipo e prioridade da regra, vínculo
+e formato do cartão. Se a confirmação faltar, interrompa a sequência e
+reconcilie o estado sem reenviar. Uma leitura indisponível é inconclusiva.
+Registre modelo, firmware, licença, operação, resultado e divergências,
+sem identificadores pessoais ou credenciais. Os testes de perda de resposta
+no simulador não validam o comportamento do firmware.
 Em rede autorizada e isolada, repita o percurso de leitura por combinação de
 modelo, firmware e licença, com conta de teste e sem alterar a configuração.
 Compare a sequência relatada com os eventos do equipamento, quando disponíveis.

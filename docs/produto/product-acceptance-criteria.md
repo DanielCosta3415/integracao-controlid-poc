@@ -489,6 +489,17 @@ dispara o segundo clique ao observar o primeiro aviso. A área de transferência
 
 ## Falhas sem confirmação de resultado
 
+- Em Regras de Acesso, Cartões e QR Codes, dada uma criação, edição ou exclusão no
+  simulador, a confirmação deve aparecer uma única vez na lista. Se a resposta
+  se perder após a gravação, deve aparecer um aviso, sem sucesso nem reenvio.
+  A releitura deve mostrar a alteração e preservar outro registro independente.
+  Testes: `Rule_write_reports_confirmation_once_and_preserves_other_rules`,
+  `Qr_write_reports_confirmation_once_and_preserves_other_codes` e
+  `Card_write_reports_confirmation_once_and_preserves_other_cards`.
+- Na edição de cartões, preservar zeros iniciais recebidos como texto e ler
+  valores inteiros sem sinal de até 64 bits sem arredondamento. Não converter
+  números fracionários em identificadores. Teste:
+  `Card_edit_preserves_identifiers_without_rounding`.
 - Dado um administrador conectado, quando o simulador aplicar a criação,
   a edição ou a exclusão de um grupo e a resposta se perder, a PoC deve
   enviar uma única gravação e orientar a conferência da lista, sem anunciar

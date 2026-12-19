@@ -42,6 +42,21 @@ public sealed class CardAndQrFlowTests
         AssertRequest(Assert.Single(device.Handler.Requests), "load", "cards");
     }
 
+    [Theory]
+    [InlineData("18446744073709551615", "18446744073709551615")]
+    [InlineData("\"00071\"", "00071")]
+    [InlineData("1.5", "")]
+    [InlineData("null", "")]
+    public async Task Card_edit_preserves_identifiers_without_rounding(string json, string expected)
+    {
+        var device = new DeviceScenario();
+        using var controller = Cards(device);
+        device.Handler.EnqueueJson($$"""{"cards":[{"id":41,"user_id":9,"value":{{json}},"type":1}]}""");
+        var edit = Model<CardEditViewModel>(await controller.Edit(41));
+        Assert.Equal(expected, edit.Value);
+        Assert.Equal("1", edit.Type);
+    }
+
     [Fact]
     public async Task Edit_does_not_infer_a_status_when_the_device_omits_it()
     {
