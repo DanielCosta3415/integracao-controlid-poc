@@ -347,6 +347,16 @@ selecionado, mesmo que os valores coincidam. Apenas uma negativa explícita
 (`false`, `0` ou as formas textuais correspondentes) descarta o token local.
 Consulte os [limites de concorrência da sessão](../qualidade/performance-baseline.md).
 
+O [logout oficial](https://www.controlid.com.br/docs/access-api-en/session-management/do-logout/)
+não prevê retorno de dados. Como critério local conservador, a sonda aceita
+HTTP 200 ou 204 sem corpo e tolera um objeto JSON vazio, como o do simulador.
+HTTP 202, objetos não vazios (inclusive com `success`), respostas truncadas
+ou erros de transporte não confirmam o encerramento. Um resultado positivo
+não prova a revogação no equipamento. Se houver divergência, registre modelo,
+firmware e status, sem copiar o conteúdo da resposta. Os campos obrigatórios
+de login, validade e identificação devem aparecer uma única vez na raiz do
+objeto JSON. A sonda não escolhe entre tokens duplicados para fazer logout.
+
 ## Recuperação de alterações de modo
 
 Em Pro e Enterprise, a PoC consulta os servidores antes de criar um registro.

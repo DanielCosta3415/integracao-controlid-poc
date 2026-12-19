@@ -106,6 +106,7 @@ public sealed partial class ConnectedApplicationTests
     [Theory]
     [InlineData("session-expired", true)]
     [InlineData("unexpected-json", false)]
+    [InlineData("duplicate-validity", false)]
     [InlineData("server-error", false)]
     public async Task DeviceValidation_DiscardsOnlyConfirmedExpiredSessions(string scenario, bool expired)
     {
@@ -126,7 +127,7 @@ public sealed partial class ConnectedApplicationTests
         Assert.Contains("127.0.0.1", result);
         Assert.Contains(endpoint, _devicePosts);
         Assert.DoesNotContain("/logout.fcgi", _devicePosts);
-        if (scenario == "unexpected-json")
+        if (scenario is "unexpected-json" or "duplicate-validity")
             Assert.Contains("Não foi possível confirmar a validade da sessão.", result);
 
         runtime.ConfigureScenario("normal");

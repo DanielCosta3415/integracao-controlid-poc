@@ -18,7 +18,8 @@ public sealed class StubResponseContractTests : IDisposable
     [Fact]
     public void Published_scenarios_are_unique_sorted_and_selectable_without_changing_the_device()
     {
-        string[] names = ["bad-request", "conflict", "feature-unavailable", "forbidden", "invalid-json",
+        string[] names = ["accepted-pending", "bad-request", "conflict", "duplicate-validity", "empty-success", "error-envelope",
+            "feature-unavailable", "forbidden", "invalid-json",
             "network-drop", "normal", "not-found", "oversized-response", "rate-limited", "server-error",
             "session-expired", "slow", "timeout", "truncated-json", "unauthorized", "unexpected-json", "wrong-content-type"];
         Assert.Equal(names, Scenario.Names);
@@ -43,13 +44,14 @@ public sealed class StubResponseContractTests : IDisposable
         _services.Dispose();
     }
 
-    private async Task<HttpResponse> ExecuteAsync(string name)
+    private async Task<HttpResponse> ExecuteAsync(string name, string path = Path)
     {
         var context = new DefaultHttpContext { RequestServices = _services };
         context.Request.QueryString = new QueryString("?session=fixture");
         context.Response.Body = _body;
-        _runtime.ConfigureScenario(name, delayMs: 0, responseBytes: 1048577);
-        var result = await Responder.TryCreateAsync(context, _runtime, Path);
+        _runtime.ConfigureScenario(name, delayMs: 0, endpoint: path, responseBytes: 1048577);
+        Assert.Null(await Responder.TryCreateAsync(context, _runtime, "/login.fcgi"));
+        var result = await Responder.TryCreateAsync(context, _runtime, path);
         Assert.NotNull(result);
         await result.ExecuteAsync(context);
         return context.Response;
@@ -96,6 +98,31 @@ public sealed class StubResponseContractTests : IDisposable
         var context = new DefaultHttpContext { RequestAborted = source.Token };
         _runtime.ConfigureScenario("timeout", delayMs: 1000);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Responder.TryCreateAsync(context, _runtime, Path));
+    }
+
+    [Fact]
+    public async Task Duplicate_validity_preserves_both_values_in_wire_order()
+    {
+        var response = await ExecuteAsync("duplicate-validity", "/session_is_valid.fcgi");
+        Assert.Equal(200, response.StatusCode);
+        using var json = JsonDocument.Parse(_body.ToArray());
+        Assert.Equal(new[] { false, true }, json.RootElement.EnumerateObject()
+            .Where(field => field.NameEquals("session_is_valid")).Select(field => field.Value.GetBoolean()));
+    }
+
+    [Fact]
+    public async Task Logout_fixtures_distinguish_empty_success_from_application_error()
+    {
+        var pending = await ExecuteAsync("accepted-pending", "/logout.fcgi");
+        Assert.Equal(202, pending.StatusCode);
+        Assert.Empty(_body.ToArray());
+        var empty = await ExecuteAsync("empty-success", "/logout.fcgi");
+        Assert.Equal(204, empty.StatusCode);
+        Assert.Empty(_body.ToArray());
+        var error = await ExecuteAsync("error-envelope", "/logout.fcgi");
+        Assert.Equal(200, error.StatusCode);
+        using var json = JsonDocument.Parse(_body.ToArray());
+        Assert.Equal("synthetic_failure", json.RootElement.GetProperty("error").GetString());
     }
 
     [Theory]

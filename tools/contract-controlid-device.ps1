@@ -81,11 +81,54 @@ function Invoke-ControlIdPost {
         $uri = $builder.Uri.AbsoluteUri
     }
 
-    if ($null -eq $Body) {
-        return Invoke-RestMethod -Uri $uri -Method Post -TimeoutSec $TimeoutSec -MaximumRedirection 0
+    $request = @{
+        Uri = $uri
+        Method = "Post"
+        TimeoutSec = $TimeoutSec
+        MaximumRedirection = 0
+        UseBasicParsing = $true
     }
+    if ($null -ne $Body) {
+        $request.Body = [Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 10))
+        $request.ContentType = "application/json"
+    }
+    $response = Invoke-WebRequest @request
+    if ($response.StatusCode -notin @(200, 204)) { throw "Unexpected HTTP status." }
+    if ($Path -eq "/logout.fcgi" -and $response.RawContentLength -eq 0) { return }
 
-    return Invoke-RestMethod -Uri $uri -Method Post -Body ($Body | ConvertTo-Json -Depth 10) -ContentType "application/json" -TimeoutSec $TimeoutSec -MaximumRedirection 0
+    # Preserve duplicate JSON fields on Windows PowerShell, before object conversion.
+    $stream = $response.RawContentStream
+    $stream.Position = 0
+    $reader = [System.Runtime.Serialization.Json.JsonReaderWriterFactory]::CreateJsonReader(
+        $stream, [System.Xml.XmlDictionaryReaderQuotas]::new())
+    try {
+        $document = [xml]::new()
+        $document.Load($reader)
+    }
+    finally {
+        $reader.Dispose()
+    }
+    $rootElement = $document.DocumentElement
+    if ($rootElement.GetAttribute("type") -ne "object") { throw "Expected JSON object." }
+    if ($Path -eq "/logout.fcgi") {
+        if ($rootElement.HasChildNodes) { throw "Unexpected logout response." }
+        return
+    }
+    if ($rootElement.SelectSingleNode("./error")) { throw "Device returned an error." }
+    return $rootElement
+}
+
+function Read-RequiredField([System.Xml.XmlElement]$Element, [string]$Name) {
+    $fields = $Element.SelectNodes("./$Name")
+    if ($fields.Count -ne 1) { throw "Missing or duplicate field." }
+    $field = $fields.Item(0)
+    if ($Name -eq "session_is_valid") {
+        if ($field.GetAttribute("type") -notin @("boolean", "string", "number")) { throw "Invalid validity type." }
+    } elseif ($field.GetAttribute("type") -ne "string") {
+        throw "Expected text field."
+    }
+    if ([string]::IsNullOrWhiteSpace($field.InnerText)) { throw "Empty field." }
+    return $field.InnerText
 }
 
 function Write-Report {
@@ -115,6 +158,7 @@ function Write-Report {
 }
 
 Assert-Configured
+Add-Type -AssemblyName System.Runtime.Serialization
 $deviceBaseUri = Get-ControlIdBaseUri -RawUrl $DeviceUrl
 
 $session = ""
@@ -122,17 +166,13 @@ $failed = $false
 $step = "login.fcgi"
 try {
     $login = Invoke-ControlIdPost -Path "/login.fcgi" -Body @{ login = $Username; password = $Password }
-    if ($login.session -isnot [string]) { throw "Invalid session type." }
-    $session = $login.session
-    if ([string]::IsNullOrWhiteSpace($session)) {
-        throw "Empty session."
-    }
+    $session = Read-RequiredField $login "session"
 
     Add-Result "login.fcgi" "PASS" "Sessao retornada sem expor credencial."
 
     $step = "session_is_valid.fcgi"
     $validity = Invoke-ControlIdPost -Path "/session_is_valid.fcgi" -Session $session
-    if ($validity.session_is_valid -is [array] -or [string]$validity.session_is_valid -notin @("true", "1")) {
+    if ((Read-RequiredField $validity "session_is_valid") -notin @("true", "1")) {
         throw "Invalid session."
     }
     Add-Result $step "PASS" "Validade da sessao confirmada."
@@ -140,9 +180,7 @@ try {
     $step = "system_information.fcgi"
     $systemInformation = Invoke-ControlIdPost -Path "/system_information.fcgi"
     foreach ($field in @("product_name", "version")) {
-        if ($systemInformation.$field -isnot [string] -or [string]::IsNullOrWhiteSpace($systemInformation.$field)) {
-            throw "Missing device metadata."
-        }
+        Read-RequiredField $systemInformation $field | Out-Null
     }
     Add-Result $step "PASS" "Produto e versao informados. Compatibilidade fisica nao comprovada."
 }
@@ -154,7 +192,7 @@ finally {
     if (-not [string]::IsNullOrWhiteSpace($session)) {
         try {
             Invoke-ControlIdPost -Path "/logout.fcgi" -Session $session | Out-Null
-            Add-Result "logout.fcgi" "PASS" "Requisicao de logout concluida."
+            Add-Result "logout.fcgi" "PASS" "Resposta de logout aceita. Revogacao remota nao verificada."
         }
         catch {
             $failed = $true

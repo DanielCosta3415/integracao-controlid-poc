@@ -10,7 +10,8 @@ param(
     [string]$StubUrl = "http://127.0.0.1:6600",
     [string]$ReportPath = ".\artifacts\reports\controlid-stub-contract-latest.md",
     [ValidateRange(1, 300)][int]$TimeoutSec = 20,
-    [switch]$StrictContract
+    [switch]$StrictContract,
+    [ValidateSet("powershell", "pwsh")][string]$ProbeShell = "powershell"
 )
 
 Set-StrictMode -Version Latest
@@ -139,6 +140,11 @@ try {
         $probeRun = [Guid]::NewGuid().ToString("N")
         $probeCases = [ordered]@{
             "normal" = ""
+            "duplicate-validity" = "session_is_valid.fcgi"
+            "error-envelope" = "logout.fcgi"
+            "accepted-pending" = "logout.fcgi"
+            "wrong-content-type" = "logout.fcgi"
+            "empty-success" = ""
             "unauthorized" = "login.fcgi"
             "session-expired" = "session_is_valid.fcgi"
             "unexpected-json" = "session_is_valid.fcgi"
@@ -151,13 +157,14 @@ try {
         foreach ($probeCase in $probeCases.Keys) {
             $failedStep = $probeCases[$probeCase]
             Invoke-Fixture "/__stub/reset" -Body @{} | Out-Null
-            if ($failedStep) {
+            $targetStep = if ($probeCase -eq "empty-success") { "logout.fcgi" } else { $failedStep }
+            if ($targetStep) {
                 $delay = if ($probeCase -eq "slow") { 5000 } else { 10 }
-                Invoke-Fixture "/__stub/scenario" -Body @{ name = $probeCase; endpoint = "/$failedStep"; delayMs = $delay } | Out-Null
+                Invoke-Fixture "/__stub/scenario" -Body @{ name = $probeCase; endpoint = "/$targetStep"; delayMs = $delay } | Out-Null
             }
             $probeReport = "artifacts/reports/$probeRun/synthetic-device-$probeCase.md"
             $deadline = if ($probeCase -eq "slow") { 2 } else { 10 }
-            & powershell -NoProfile -ExecutionPolicy Bypass -File $probe -DeviceUrl $StubUrl -Username "fixture" -Password $syntheticPassword -ReportPath $probeReport -TimeoutSec $deadline
+            & $ProbeShell -NoProfile -ExecutionPolicy Bypass -File $probe -DeviceUrl $StubUrl -Username "fixture" -Password $syntheticPassword -ReportPath $probeReport -TimeoutSec $deadline
             $expectedExit = if ($failedStep) { 1 } else { 0 }
             if ($LASTEXITCODE -ne $expectedExit) { throw "Unexpected probe status: $probeCase" }
             if (-not (Select-String -LiteralPath $probeReport -SimpleMatch "Origem: loopback. Nao comprova homologacao fisica." -Quiet)) {
@@ -283,6 +290,9 @@ try {
         "Modo: $mode. Evidencia: exclusivamente sintetica (loopback)."
         "SHA-256 do binario: $((Get-FileHash -LiteralPath $stubDll -Algorithm SHA256).Hash)"
         "SHA-256 do consumidor PowerShell: $((Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash)"
+        if ($StrictContract) {
+            "SHA-256 da sonda de bancada ($ProbeShell): $((Get-FileHash -LiteralPath $probe -Algorithm SHA256).Hash)"
+        }
         "Nao verifica hardware, firmware, licencas reais ou autenticacao de producao."
         ""
     )

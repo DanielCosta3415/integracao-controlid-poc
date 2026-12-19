@@ -29,16 +29,20 @@ pwsh -NoProfile -File tools/contract-controlid-stub.ps1 -StubUrl http://127.0.0.
 ```
 
 O simulador exercita o mesmo script usado na bancada. O ensaio compara o código
-de saída e a sequência de etapas relatadas em nove cenários:
+de saída e a sequência de etapas relatadas em 14 cenários. A sonda usa
+Windows PowerShell por padrão. Para repetir com PowerShell 7, acrescente
+`-ProbeShell pwsh`. Use caminhos diferentes em `-ReportPath` para comparar
+os relatórios, que incluem o nome do executável e o hash da sonda.
 
 | Condição simulada | Resultado esperado |
 | --- | --- |
 | Sucesso | Login, validação, informações do sistema e logout, nessa ordem |
 | Login recusado | Interrupção sem logout |
-| Sessão expirada ou JSON inesperado | Falha de validação, sem consulta ao sistema, seguida de logout |
+| Sessão expirada, JSON inesperado ou campo de validade duplicado | Falha de validação, sem consulta ao sistema, seguida de logout |
 | JSON inválido, queda da conexão ou HTTP 504 | Falha na consulta ao sistema, seguida de logout |
 | Resposta atrasada em 5 s com prazo de 2 s no cliente | Interrupção da consulta pelo cliente, seguida de logout |
-| Erro do servidor no logout | Falha do ensaio individual mesmo após a leitura bem-sucedida |
+| Logout com HTTP 204 sem corpo | Sucesso do ensaio, sem comprovação de revogação remota |
+| Logout com erro HTTP, HTTP 202, erro no corpo ou objeto inesperado com tipo de conteúdo incorreto | Falha do ensaio individual mesmo após a leitura bem-sucedida |
 
 Uma falha esperada no relatório individual só conta como sucesso do conjunto
 se ocorrer na etapa prevista. HTTP 504 não comprova o tempo limite do cliente.

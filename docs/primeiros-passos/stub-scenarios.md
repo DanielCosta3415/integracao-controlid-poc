@@ -39,6 +39,10 @@ mesmo controle somente em `Development` e para administrador local.
 | `conflict` | `409` | Conflito de estado |
 | `rate-limited` | `429` com `Retry-After` | Limite de chamadas |
 | `server-error` | `503` | Falha transitória e circuito |
+| `duplicate-validity` | Campo de validade repetido com valores opostos | Evitar confirmação pelo último valor recebido |
+| `empty-success` | HTTP 204 sem corpo | Logout concluído no nível HTTP |
+| `accepted-pending` | HTTP 202 sem corpo | Não confundir aceite com conclusão |
+| `error-envelope` | HTTP 200 com campo de erro | Não tratar erro funcional como sucesso |
 | `invalid-json` | Conteúdo não JSON com tipo JSON | Parsing defensivo |
 | `truncated-json` | Documento JSON incompleto | Resposta interrompida |
 | `unexpected-json` | Estrutura válida inesperada | Contrato implícito |
