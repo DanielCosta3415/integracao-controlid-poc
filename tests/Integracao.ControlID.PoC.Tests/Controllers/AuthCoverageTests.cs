@@ -97,6 +97,25 @@ public sealed class AuthCoverageTests : IDisposable
     }
 
     [Fact]
+    public void Unresolvable_home_route_falls_back_to_site_root_for_external_return_url()
+    {
+        var routes = new Microsoft.AspNetCore.Routing.RouteData();
+        routes.Routers.Add(new MissingRoute());
+        var context = new ActionContext(_device.Context, routes, new Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor());
+        _controller.Url = new Microsoft.AspNetCore.Mvc.Routing.UrlHelper(context);
+        Identify();
+        var result = Assert.IsType<LocalRedirectResult>(_controller.LocalLogin("https://outside.invalid/"));
+        Assert.Equal("/", result.Url);
+        Assert.Empty(_device.Handler.Requests);
+    }
+
+    private sealed class MissingRoute : Microsoft.AspNetCore.Routing.IRouter
+    {
+        public Microsoft.AspNetCore.Routing.VirtualPathData? GetVirtualPath(Microsoft.AspNetCore.Routing.VirtualPathContext context) => null;
+        public Task RouteAsync(Microsoft.AspNetCore.Routing.RouteContext context) => Task.CompletedTask;
+    }
+
+    [Fact]
     public async Task InvalidForms_PreserveInputsWithoutWritesOrAuthentication()
     {
         _controller.ModelState.AddModelError("Username", "required");
@@ -197,6 +216,21 @@ public sealed class AuthCoverageTests : IDisposable
         Assert.Equal("http://device.local/login.fcgi", Assert.Single(_device.Handler.Requests).Url);
         Assert.Equal("test-session", _device.Api.GetSessionString());
         Assert.Null(_auth.Ticket);
+    }
+
+    [Fact]
+    public async Task Logout_clears_device_credentials_when_feedback_storage_fails()
+    {
+        _controller.TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(
+            _device.Context, new FeatureJourneyTests.FailFirstLoadProvider());
+        _device.Handler.EnqueueJson("{}");
+        var redirect = Assert.IsType<RedirectToActionResult>(await _controller.LogoutPost());
+        Assert.Equal("Home", redirect.ControllerName);
+        Assert.Equal("danger", _controller.TempData["StatusType"]);
+        Assert.DoesNotContain("fixture-private-detail", Assert.IsType<string>(_controller.TempData["StatusMessage"]));
+        Assert.Empty(_device.Api.GetSessionString());
+        Assert.False(_device.Api.TryGetConnection(out _, out _));
+        Assert.Single(_device.Handler.Requests);
     }
 
     [Fact]

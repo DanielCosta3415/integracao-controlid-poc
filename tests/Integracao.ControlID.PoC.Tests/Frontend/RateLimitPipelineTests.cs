@@ -6,11 +6,35 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Integracao.ControlID.PoC.Tests.Frontend;
 
 public sealed class RateLimitPipelineTests
 {
+    [Fact]
+    public async Task Recreating_rate_limit_options_does_not_share_permits_between_limiters()
+    {
+        using var root = new PocWebApplicationFactory();
+        using var app = root.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Security:InteractiveRateLimit:PermitLimit", "1");
+            builder.UseSetting("Security:InteractiveRateLimit:WindowSeconds", "300");
+        });
+        var factory = app.Services.GetRequiredService<IOptionsFactory<RateLimiterOptions>>();
+        using var first = factory.Create(Microsoft.Extensions.Options.Options.DefaultName).GlobalLimiter!;
+        using var second = factory.Create(Microsoft.Extensions.Options.Options.DefaultName).GlobalLimiter!;
+        var request = new DefaultHttpContext();
+        request.Connection.RemoteIpAddress = IPAddress.Loopback;
+        using var initial = first.AttemptAcquire(request);
+        using var rejected = first.AttemptAcquire(request);
+        using var fresh = second.AttemptAcquire(request);
+        Assert.True(initial.IsAcquired);
+        Assert.False(rejected.IsAcquired);
+        Assert.True(fresh.IsAcquired);
+        Assert.Equal(200, await Send(app, "/Auth/LocalLogin", "GET", IPAddress.Loopback));
+    }
+
     [Fact]
     public async Task Interactive_policy_partitions_by_name_then_address_then_unknown()
     {

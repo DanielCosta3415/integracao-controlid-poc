@@ -111,7 +111,7 @@ namespace Integracao.ControlID.PoC.Controllers
             {
                 var queueResult = await _pushWorkflowService.QueueAsync(model);
                 if (!queueResult.IsQueued)
-                    return View(nameof(Index), await BuildIndexViewModelAsync(model, queueResult.ErrorMessage ?? "Informe um payload JSON valido antes de enfileirar."));
+                    return View(nameof(Index), await BuildIndexViewModelAsync(model, queueResult.RejectionMessage));
 
                 TempData["StatusMessage"] = "Comando push enfileirado com sucesso.";
                 TempData["StatusType"] = "success";
@@ -229,15 +229,16 @@ namespace Integracao.ControlID.PoC.Controllers
                 if (command == null)
                     return Ok(new { });
 
+                var payload = string.IsNullOrWhiteSpace(command.Payload) ? "{}" : command.Payload;
                 _logger.LogInformation(
                     OperationalEventIds.PushDelivered,
                     "Push response prepared for command {CommandId} and device {DeviceRef}; receipt unconfirmed. PayloadBytes {PayloadBytes}.",
                     command.CommandId,
                     PrivacyLogHelper.PseudonymizeIdentifier(resolvedDeviceId),
-                    Encoding.UTF8.GetByteCount(command.Payload ?? string.Empty));
+                    Encoding.UTF8.GetByteCount(payload));
 
                 Response.Headers["X-ControlID-Command-Id"] = command.CommandId.ToString();
-                return Content(string.IsNullOrWhiteSpace(command.Payload) ? "{}" : command.Payload, "application/json", Encoding.UTF8);
+                return Content(payload, "application/json", Encoding.UTF8);
             }
             catch (Exception ex)
             {

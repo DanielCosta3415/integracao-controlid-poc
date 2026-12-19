@@ -209,10 +209,10 @@ namespace Integracao.ControlID.PoC.Controllers
                     TempData["StatusMessage"] = "Conexão realizada, mas não foi possível processar os dados do equipamento (resposta inválida da API).";
                     TempData["StatusType"] = "warning";
                     _logger.LogWarning(
-                        "Resposta inesperada ou invalida ao conectar no equipamento {DeviceRef}. Status: {StatusCode}. ResponseLength: {ResponseLength}.",
+                        "Resposta inesperada ou inválida ao conectar ao equipamento {DeviceRef}. Status: {StatusCode}. ResponseLength: {ResponseLength} bytes.",
                         PrivacyLogHelper.SanitizeForLog(PrivacyLogHelper.PseudonymizeEndpoint(baseUrl)),
                         result.StatusCode,
-                        result.ResponseBody?.Length ?? 0);
+                        result.ResponseBodyLength);
                     return RedirectToLocal(connection.ReturnUrl);
                 }
 
@@ -225,9 +225,9 @@ namespace Integracao.ControlID.PoC.Controllers
                     TempData["StatusMessage"] = "Conexão realizada, mas não foi possível identificar o equipamento (número de série ausente).";
                     TempData["StatusType"] = "warning";
                     _logger.LogWarning(
-                        "Conexao ao equipamento retornou resposta inesperada. Status: {StatusCode}. ResponseLength: {ResponseLength}.",
+                        "Conexão ao equipamento retornou resposta inesperada. Status: {StatusCode}. ResponseLength: {ResponseLength} bytes.",
                         result.StatusCode,
-                        result.ResponseBody?.Length ?? 0);
+                        result.ResponseBodyLength);
                 }
                 else
                 {

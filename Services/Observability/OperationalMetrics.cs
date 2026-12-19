@@ -74,25 +74,25 @@ public static class OperationalMetrics
 
     public static void RecordHttpRequest(string method, string path, int statusCode, double elapsedMilliseconds)
     {
-        var tags = CreateTags(
+        var (tags, snapshotTags) = CreateTags(
             ("method", NormalizeLabel(method)),
             ("path", NormalizePath(path)),
             ("status_group", BuildStatusGroup(statusCode)));
 
         HttpRequests.Add(1, tags);
         HttpRequestDurationMs.Record(elapsedMilliseconds, tags);
-        IncrementCounter(HttpRequestsMetricName, tags, 1);
-        RecordHistogram(HttpRequestDurationMetricName, tags, elapsedMilliseconds);
+        IncrementCounter(HttpRequestsMetricName, snapshotTags, 1);
+        RecordHistogram(HttpRequestDurationMetricName, snapshotTags, elapsedMilliseconds);
     }
 
     public static void RecordLocalAuth(string outcome, string role = "none")
     {
-        var tags = CreateTags(
+        var (tags, snapshotTags) = CreateTags(
             ("outcome", NormalizeLabel(outcome)),
             ("role", NormalizeLabel(role)));
 
         LocalAuthAttempts.Add(1, tags);
-        IncrementCounter(LocalAuthAttemptsMetricName, tags, 1);
+        IncrementCounter(LocalAuthAttemptsMetricName, snapshotTags, 1);
     }
 
     public static void RecordOfficialApiInvocation(
@@ -102,7 +102,7 @@ public static class OperationalMetrics
         int? statusCode,
         double elapsedMilliseconds)
     {
-        var tags = CreateTags(
+        var (tags, snapshotTags) = CreateTags(
             ("endpoint_id", NormalizeLabel(endpointId)),
             ("method", NormalizeLabel(method)),
             ("outcome", NormalizeLabel(outcome)),
@@ -110,30 +110,30 @@ public static class OperationalMetrics
 
         OfficialApiInvocations.Add(1, tags);
         OfficialApiDurationMs.Record(elapsedMilliseconds, tags);
-        IncrementCounter(OfficialApiInvocationsMetricName, tags, 1);
-        RecordHistogram(OfficialApiDurationMetricName, tags, elapsedMilliseconds);
+        IncrementCounter(OfficialApiInvocationsMetricName, snapshotTags, 1);
+        RecordHistogram(OfficialApiDurationMetricName, snapshotTags, elapsedMilliseconds);
     }
 
     public static void RecordCallbackIngress(string eventFamily, string path, string outcome, int statusCode)
     {
-        var tags = CreateTags(
+        var (tags, snapshotTags) = CreateTags(
             ("event_family", NormalizeLabel(eventFamily)),
             ("path", NormalizePath(path)),
             ("outcome", NormalizeLabel(outcome)),
             ("status_group", BuildStatusGroup(statusCode)));
 
         CallbackIngress.Add(1, tags);
-        IncrementCounter(CallbackIngressMetricName, tags, 1);
+        IncrementCounter(CallbackIngressMetricName, snapshotTags, 1);
     }
 
     public static void RecordPushOperation(string operation, string outcome)
     {
-        var tags = CreateTags(
+        var (tags, snapshotTags) = CreateTags(
             ("operation", NormalizeLabel(operation)),
             ("outcome", NormalizeLabel(outcome)));
 
         PushOperations.Add(1, tags);
-        IncrementCounter(PushOperationsMetricName, tags, 1);
+        IncrementCounter(PushOperationsMetricName, snapshotTags, 1);
     }
 
     public static void RecordProductFlow(
@@ -143,7 +143,7 @@ public static class OperationalMetrics
         int statusCode,
         double elapsedMilliseconds)
     {
-        var tags = CreateTags(
+        var (tags, snapshotTags) = CreateTags(
             ("flow", NormalizeLabel(flow)),
             ("event", NormalizeLabel(eventName)),
             ("action", NormalizeLabel(action)),
@@ -152,8 +152,8 @@ public static class OperationalMetrics
 
         ProductFlowEvents.Add(1, tags);
         ProductFlowDurationMs.Record(elapsedMilliseconds, tags);
-        IncrementCounter(ProductFlowEventsMetricName, tags, 1);
-        RecordHistogram(ProductFlowDurationMetricName, tags, elapsedMilliseconds);
+        IncrementCounter(ProductFlowEventsMetricName, snapshotTags, 1);
+        RecordHistogram(ProductFlowDurationMetricName, snapshotTags, elapsedMilliseconds);
     }
 
     public static OperationalMetricsSnapshot CaptureSnapshot()
@@ -202,9 +202,8 @@ public static class OperationalMetrics
         GaugeSnapshots.Clear();
     }
 
-    private static void IncrementCounter(string name, TagList tags, long amount)
+    private static void IncrementCounter(string name, KeyValuePair<string, string>[] normalizedTags, long amount)
     {
-        var normalizedTags = ToNormalizedTags(tags);
         var key = BuildSnapshotKey(name, normalizedTags);
         var accumulator = GetOrAddBounded(
             CounterSnapshots,
@@ -216,9 +215,8 @@ public static class OperationalMetrics
         accumulator.Add(amount);
     }
 
-    private static void RecordHistogram(string name, TagList tags, double value)
+    private static void RecordHistogram(string name, KeyValuePair<string, string>[] normalizedTags, double value)
     {
-        var normalizedTags = ToNormalizedTags(tags);
         var key = BuildSnapshotKey(name, normalizedTags);
         var accumulator = GetOrAddBounded(
             HistogramSnapshots,
@@ -230,29 +228,20 @@ public static class OperationalMetrics
         accumulator.Record(value);
     }
 
-    private static TagList CreateTags(params (string Name, string Value)[] values)
+    private static (TagList Tags, KeyValuePair<string, string>[] Snapshot) CreateTags(
+        params (string Name, string Value)[] values)
     {
+        // Preserve a ordem do Meter e compartilhe a mesma chave ordenada entre contador e histograma.
         var tags = new TagList();
-        foreach (var (name, value) in values)
-            tags.Add(name, value);
-
-        return tags;
-    }
-
-    private static KeyValuePair<string, string>[] ToNormalizedTags(TagList tags)
-    {
-        var normalized = new KeyValuePair<string, string>[tags.Count];
-        var index = 0;
-        foreach (var tag in tags)
+        var snapshot = new KeyValuePair<string, string>[values.Length];
+        for (var index = 0; index < values.Length; index++)
         {
-            normalized[index++] = new KeyValuePair<string, string>(
-                tag.Key,
-                Convert.ToString(tag.Value, CultureInfo.InvariantCulture) ?? "unknown");
+            var (name, value) = values[index];
+            tags.Add(name, value);
+            snapshot[index] = new(name, value);
         }
-
-        Array.Sort(normalized, static (left, right) => StringComparer.Ordinal.Compare(left.Key, right.Key));
-
-        return normalized;
+        Array.Sort(snapshot, static (left, right) => StringComparer.Ordinal.Compare(left.Key, right.Key));
+        return (tags, snapshot);
     }
 
     private static KeyValuePair<string, string>[] NormalizeTags((string Name, string Value)[] tags)

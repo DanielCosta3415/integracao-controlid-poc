@@ -1,4 +1,4 @@
-using System.Data.Common;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 
@@ -31,13 +31,15 @@ public static class RuntimeCapacityMetricsProvider
         OperationalMetrics.RecordGauge(ProcessMemoryMetric, Environment.WorkingSet, ("scope", "working_set"));
         OperationalMetrics.RecordGauge(ManagedHeapMetric, GC.GetTotalMemory(forceFullCollection: false), ("scope", "managed_heap"));
 
-        RecordStorageSize("sqlite", ResolveSqliteFileSet(configuration, contentRoot), maxFilesPerScope);
-        RecordStorageSize("logs", ResolvePath(contentRoot, configuration?["Logging:File:Path"] ?? "Logs"), maxFilesPerScope);
+        var dataSource = ResolveSqliteDataSource(configuration, contentRoot);
+        var logs = ResolvePath(contentRoot, configuration?["Logging:File:Path"] ?? "Logs");
+        RecordStorageSize("sqlite", ResolveSqliteFileSet(dataSource), maxFilesPerScope);
+        RecordStorageSize("logs", logs, maxFilesPerScope);
         RecordStorageSize("artifacts", ResolvePath(contentRoot, "artifacts"), maxFilesPerScope);
         RecordStorageSize("reports", ResolvePath(contentRoot, Path.Combine("docs", "historico", "relatorios")), maxFilesPerScope);
 
-        RecordDiskCapacity("data", ResolveSqliteDataSource(configuration, contentRoot));
-        RecordDiskCapacity("logs", ResolvePath(contentRoot, configuration?["Logging:File:Path"] ?? "Logs"));
+        RecordDiskCapacity("data", dataSource);
+        RecordDiskCapacity("logs", logs);
     }
 
     private static void RecordStorageSize(string scope, IEnumerable<string> paths, int maxFiles)
@@ -120,9 +122,8 @@ public static class RuntimeCapacityMetricsProvider
         return selected is null || !isReady(selected) ? null : measure(selected);
     }
 
-    private static IEnumerable<string> ResolveSqliteFileSet(IConfiguration? configuration, string contentRoot)
+    private static IEnumerable<string> ResolveSqliteFileSet(string dataSource)
     {
-        var dataSource = ResolveSqliteDataSource(configuration, contentRoot);
         yield return dataSource;
         yield return dataSource + "-wal";
         yield return dataSource + "-shm";
@@ -136,23 +137,13 @@ public static class RuntimeCapacityMetricsProvider
 
         try
         {
-            var builder = new DbConnectionStringBuilder
-            {
-                ConnectionString = connectionString
-            };
-
-            if (builder.TryGetValue("Data Source", out var dataSource) ||
-                builder.TryGetValue("DataSource", out dataSource))
-            {
-                return ResolvePath(contentRoot, Convert.ToString(dataSource) ?? "integracao_controlid.db");
-            }
+            var dataSource = new SqliteConnectionStringBuilder(connectionString).DataSource;
+            return ResolvePath(contentRoot, string.IsNullOrWhiteSpace(dataSource) ? "integracao_controlid.db" : dataSource);
         }
-        catch (ArgumentException)
+        catch (Exception error) when (error is ArgumentException or FormatException or OverflowException)
         {
             return ResolvePath(contentRoot, "integracao_controlid.db");
         }
-
-        return ResolvePath(contentRoot, "integracao_controlid.db");
     }
 
     private static string ResolvePath(string contentRoot, string path)

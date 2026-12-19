@@ -190,7 +190,7 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
                     : string.Empty;
                 var normalizedQuery = _inputSanitizer.NormalizeAdditionalQuery(additionalQuery);
                 requestUrl = BuildUrl(normalizedDeviceAddress, endpoint.Path, normalizedSessionString, normalizedQuery);
-                deviceTarget = BuildMonitoringTarget(normalizedDeviceAddress);
+                deviceTarget = PrivacyLogHelper.PseudonymizeEndpoint(normalizedDeviceAddress);
 
                 timeoutSource.Token.ThrowIfCancellationRequested();
                 using var concurrencyLease = await _concurrencyLimiter.AcquireAsync(
@@ -563,16 +563,5 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
             return string.Join("&", maskedItems);
         }
 
-        /// <summary>
-        /// Reduz o endereco do equipamento para um alvo seguro de log, sem caminho, sessao ou query string.
-        /// </summary>
-        /// <param name="deviceAddress">Endereco base normalizado.</param>
-        /// <returns>Alvo usado nos logs de observabilidade.</returns>
-        private static string BuildMonitoringTarget(string deviceAddress)
-        {
-            return Uri.TryCreate(deviceAddress, UriKind.Absolute, out var uri)
-                ? PrivacyLogHelper.PseudonymizeEndpoint($"{uri.Scheme}://{uri.Authority}")
-                : "invalid-device-address";
-        }
     }
 }

@@ -43,6 +43,10 @@ sessão do equipamento” indica uma falha de estado na PoC. Não é um código
 oficial da Control iD nem comprova senha incorreta. O diagnóstico registra
 o tipo da exceção e uma referência pseudonimizada do destino.
 
+Nos avisos de resposta inesperada durante a conexão ou o login no
+equipamento, `ResponseLength` indica o tamanho do corpo lido em bytes,
+não a quantidade de caracteres do texto. O aviso não reproduz o corpo.
+
 | Camada | Exemplos | Responsável inicial |
 | --- | --- | --- |
 | Interface/entrada | Campo obrigatório, JSON inválido, confirmação ausente | Usuário/Produto |

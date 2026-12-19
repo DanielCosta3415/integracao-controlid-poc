@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -60,6 +61,8 @@ public class PushCenterControllerTests
 
         var view = Assert.IsType<ViewResult>(result);
         Assert.Equal("Index", view.ViewName);
+        Assert.Equal("Informe um JSON válido antes de enfileirar o comando.",
+            Assert.IsType<PushEventListViewModel>(view.Model).ErrorMessage);
         Assert.Empty(await CreateRepository(database).GetAllPushCommandsAsync());
     }
 
@@ -158,6 +161,37 @@ public class PushCenterControllerTests
         bound.Request.Body = new MemoryStream("{}"u8.ToArray());
         Assert.IsType<OkResult>(await bound.Result(id));
         Assert.Equal(PushCommandStatuses.Completed, (await CreateRepository(database).GetPushCommandByIdAsync(id))!.Status);
+    }
+
+    [Fact]
+    public async Task Poll_returns_an_empty_object_for_a_blank_legacy_payload_without_redelivery()
+    {
+        using var database = new SqliteTestDatabase();
+        var command = CreateCommand("custom", "device-1", PushCommandStatuses.Queued);
+        command.RawJson = PushCommandStatuses.QueueOrigin;
+        command.Payload = " ";
+        await CreateRepository(database).AddPushCommandAsync(command);
+        var log = new RecordingLog<PushCenterController>(LogLevel.Information);
+        var controller = CreateController(database, bindOrigin: true, logger: log);
+        var response = Assert.IsType<ContentResult>(await controller.Poll(null, null));
+        Assert.Equal("{}", response.Content);
+        Assert.Contains("PayloadBytes 2.", Assert.Single(log.Messages));
+        Assert.Equal(command.CommandId.ToString(), controller.Response.Headers["X-ControlID-Command-Id"].ToString());
+        Assert.IsType<OkObjectResult>(await CreateController(database, bindOrigin: true).Poll(null, null));
+    }
+
+    [Fact]
+    public async Task Standalone_result_without_origin_or_claim_does_not_assume_a_device()
+    {
+        using var database = new SqliteTestDatabase();
+        var controller = CreateController(database);
+        controller.Request.Body = new MemoryStream("{}"u8.ToArray());
+        Assert.IsType<OkResult>(await controller.Result(null));
+        var command = Assert.Single(await CreateRepository(database).GetAllPushCommandsAsync());
+        Assert.Equal("result", command.CommandType);
+        Assert.Empty(command.DeviceId);
+        Assert.Empty(command.UserId);
+        Assert.Equal(PushCommandStatuses.Completed, command.Status);
     }
 
     [Fact]
@@ -299,7 +333,8 @@ public class PushCenterControllerTests
         SqliteTestDatabase database,
         Action<CallbackSecurityOptions>? configure = null,
         bool bindOrigin = false,
-        (string RemoteIp, string DeviceId)? additionalOrigin = null)
+        (string RemoteIp, string DeviceId)? additionalOrigin = null,
+        ILogger<PushCenterController>? logger = null)
     {
         var options = new CallbackSecurityOptions();
         configure?.Invoke(options);
@@ -326,7 +361,7 @@ public class PushCenterControllerTests
             new CallbackSignatureValidator(Microsoft.Extensions.Options.Options.Create(options), NullLogger<CallbackSignatureValidator>.Instance),
             new CallbackRequestBodyReader(Microsoft.Extensions.Options.Options.Create(options)),
             new PushIdempotencyKeyResolver(),
-            NullLogger<PushCenterController>.Instance,
+            logger ?? NullLogger<PushCenterController>.Instance,
             new ConfigurationBuilder().AddInMemoryCollection(originSettings).Build())
         {
             ControllerContext = new ControllerContext

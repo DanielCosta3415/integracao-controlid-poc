@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Integracao.ControlID.PoC.Tests.Controllers;
@@ -28,14 +29,15 @@ public class HomeConnectionTests
         ReturnUrl = "/Workspace"
     };
 
-    private HomeController Create(IControlIdSystemClient? client = null)
+    private HomeController Create(IControlIdSystemClient? client = null,
+        ILogger<HomeController>? logger = null)
     {
         var context = new DefaultHttpContext();
         context.Features.Set<ISessionFeature>(new TestSessionFeature());
         context.Session.SetString("ControlID_DeviceAddress", Previous);
         var api = OfficialApiTestFactory.Create(context, _handler);
         var navigation = new NavigationCatalogService();
-        var controller = new HomeController(NullLogger<HomeController>.Instance, api,
+        var controller = new HomeController(logger ?? NullLogger<HomeController>.Instance, api,
             client ?? new ControlIdSystemClient(api), new OfficialApiCatalogService(), null!, null!,
             navigation, new PageShellService(navigation, new ControlIdInputSanitizer()))
         {
@@ -119,6 +121,22 @@ public class HomeConnectionTests
         Assert.Equal(firmware, session.GetString("ControlID_DeviceFirmware"));
         Assert.Equal(origin, session.GetString("ControlID_ConnectionOrigin"));
         Assert.Equal("device.local", new Uri(session.GetString("ControlID_DeviceAddress")!).Host);
+    }
+
+    [Theory]
+    [InlineData("não-json")]
+    [InlineData("{\"other\":\"ação\"}")]
+    public async Task Unexpected_device_response_logs_only_its_utf8_size(string response)
+    {
+        var log = new RecordingLog<HomeController>(LogLevel.Warning);
+        using var controller = Create(logger: log);
+        _handler.EnqueueJson(response);
+        await controller.ConnectToDevice(_panel);
+        Assert.Equal("warning", controller.TempData["StatusType"]);
+        var warning = Assert.Single(log.Messages);
+        Assert.Contains($"ResponseLength: {System.Text.Encoding.UTF8.GetByteCount(response)} bytes", warning);
+        Assert.DoesNotContain(response, warning);
+        Assert.DoesNotContain("device.local", warning);
     }
 
     [Theory]

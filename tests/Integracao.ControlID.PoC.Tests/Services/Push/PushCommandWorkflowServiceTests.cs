@@ -25,6 +25,24 @@ public class PushCommandWorkflowServiceTests
     }
 
     [Fact]
+    public void Rejection_without_diagnostics_provides_a_safe_message()
+    {
+        var result = new PushQueueResult(false, null, null);
+        Assert.Equal("Não foi possível enfileirar o comando.", result.RejectionMessage);
+    }
+
+    [Fact]
+    public async Task Legacy_nested_data_keeps_the_envelope_separate_from_the_payload()
+    {
+        using var database = new SqliteTestDatabase();
+        const string body = """{"event":"fixture","data":{"value":42}}""";
+        var result = await CreateService(database).StoreLegacyEventAsync(body);
+        Assert.NotNull(result);
+        Assert.Equal(body, result.RawJson);
+        Assert.Equal("""{"value":42}""", result.Payload);
+    }
+
+    [Fact]
     public async Task QueueAsync_RejectsInvalidJsonWithoutPersisting()
     {
         using var database = new SqliteTestDatabase();

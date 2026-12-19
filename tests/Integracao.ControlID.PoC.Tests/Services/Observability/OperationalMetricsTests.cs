@@ -33,6 +33,7 @@ public class OperationalMetricsTests
 
         Assert.Equal("/users/details/{id}", counter.Tags["path"]);
         Assert.Equal("5xx", counter.Tags["status_group"]);
+        Assert.Equal(counter.Tags.ToArray(), histogram.Tags.ToArray());
         Assert.Equal(1, counter.Value);
         Assert.Equal(1, histogram.Count);
 
@@ -173,8 +174,12 @@ public class OperationalMetricsTests
     [Theory]
     [InlineData(null)]
     [InlineData("invalid-connection")]
+    [InlineData("Default Timeout=invalid")]
+    [InlineData("Default Timeout=999999999999999999999999")]
     [InlineData("Mode=ReadOnly")]
     [InlineData("DataSource=alternate.db")]
+    [InlineData("Filename=alternate.db")]
+    [InlineData("Data Source=integracao_controlid.db;Filename=alternate.db")]
     public void Storage_counts_sidecars_and_falls_back_to_local_database(string? connectionString)
     {
         var root = Directory.CreateTempSubdirectory("capacity-fixture-");
@@ -186,7 +191,7 @@ public class OperationalMetricsTests
             File.WriteAllBytes(path + "-shm", [4, 5, 6]);
             File.WriteAllBytes(Path.Combine(root.FullName, "alternate.db"), [1, 2, 3, 4]);
             var output = StorageSnapshot(root, connectionString);
-            var bytes = connectionString == "DataSource=alternate.db" ? 4 : 6;
+            var bytes = connectionString?.EndsWith("alternate.db", StringComparison.Ordinal) == true ? 4 : 6;
             Assert.Contains($"controlid_runtime_storage_local_bytes{{scope=\"sqlite\"}} {bytes}\n", output);
             Assert.Contains("controlid_runtime_storage_scan_truncated{scope=\"sqlite\"} 0\n", output);
             Assert.DoesNotContain(root.Name, output);

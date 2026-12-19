@@ -340,6 +340,26 @@ public class OfficialApiInvokerServiceTests
     }
 
     [Fact]
+    public async Task Transient_response_opens_the_breaker_for_the_affected_device_only()
+    {
+        using var handler = new RecordingHttpMessageHandler();
+        using var limiter = CreateConcurrencyLimiter();
+        var invoker = CreateInvokerWithBreaker(handler, limiter);
+        var endpoint = new OfficialApiEndpointDefinition { Id = "probe", Method = "GET", Path = "/test.fcgi" };
+        var token = TestContext.Current.CancellationToken;
+        handler.EnqueueJson("{}", System.Net.HttpStatusCode.BadGateway);
+        var failed = await invoker.InvokeAsync(endpoint, "http://device.local", "", "", "", token);
+        Assert.Equal(StatusCodes.Status502BadGateway, failed.StatusCode);
+        var blocked = await invoker.InvokeAsync(endpoint, "http://device.local", "", "", "", token);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, blocked.StatusCode);
+        Assert.Single(handler.Requests);
+        handler.EnqueueJson("{}");
+        var other = await invoker.InvokeAsync(endpoint, "http://other.local", "", "", "", token);
+        Assert.True(other.Success);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
     public async Task QueueDeadline_DoesNotSendOrCountAgainstTheDevice()
     {
         using var handler = new RecordingHttpMessageHandler();

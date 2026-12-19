@@ -51,7 +51,7 @@ public sealed class PushCommandWorkflowService
                 PrivacyLogHelper.PseudonymizeIdentifier(model.DeviceId),
                 PrivacyLogHelper.SanitizeForLog(model.CommandType));
 
-            return PushQueueResult.Invalid("Informe um payload JSON valido antes de enfileirar.");
+            return PushQueueResult.Invalid("Informe um JSON válido antes de enfileirar o comando.");
         }
 
         var command = new PushCommandLocal
@@ -174,9 +174,9 @@ public sealed class PushCommandWorkflowService
         return _pushCommandRepository.InsertIngressOnceAsync(command);
     }
 
-    public static string? NormalizeResultStatus(string? status) => status?.Trim().ToLowerInvariant() switch
+    public static string? NormalizeResultStatus(string? status) => (status ?? string.Empty).Trim().ToLowerInvariant() switch
     {
-        null or "" or "completed" or "success" => PushCommandStatuses.Completed,
+        "" or "completed" or "success" => PushCommandStatuses.Completed,
         "failed" or "error" or "fail" => PushCommandStatuses.Failed,
         _ => null
     };
@@ -239,9 +239,8 @@ public sealed class PushCommandWorkflowService
             if (!string.IsNullOrWhiteSpace(extractedPayload))
             {
                 command.Payload = extractedPayload;
-                command.RawJson = string.Equals(extractedPayload, body, StringComparison.Ordinal)
-                    ? string.Empty
-                    : body;
+                // O valor de um campo interno não contém o próprio envelope JSON.
+                command.RawJson = body;
             }
         }
         catch (JsonException)
@@ -265,6 +264,8 @@ public sealed class PushCommandWorkflowService
 
 public sealed record PushQueueResult(bool IsQueued, string? ErrorMessage, PushCommandLocal? Command)
 {
+    internal string RejectionMessage => ErrorMessage ?? "Não foi possível enfileirar o comando.";
+
     public static PushQueueResult Queued(PushCommandLocal command) => new(true, null, command);
 
     public static PushQueueResult Invalid(string errorMessage) => new(false, errorMessage, null);

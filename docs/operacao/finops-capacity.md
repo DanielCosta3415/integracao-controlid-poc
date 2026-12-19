@@ -9,6 +9,12 @@ capacidade e desperdício para operação segura e reproduzível.
 
 ## Inventário de custos
 
+Na coleta de métricas locais, o provedor SQLite interpreta `Data Source`,
+`DataSource` e `Filename`. A medição considera o banco e os arquivos
+auxiliares WAL e SHM. Sem caminho válido na configuração, a coleta usa
+`integracao_controlid.db` na raiz de conteúdo como referência. Esse valor
+de contingência não confirma qual banco está em uso.
+
 | Fonte | Estado no repositório | Direcionador de custo | Controle atual |
 | --- | --- | --- | --- |
 | Hospedagem web | Dockerfile/Compose, sem provedor cloud versionado | CPU, memória, uptime e porta exposta | Usuário não root, healthcheck e shutdown gracioso. |

@@ -169,10 +169,10 @@ namespace Integracao.ControlID.PoC.Controllers
                     OperationalMetrics.RecordLocalAuth("device_unexpected_response");
                     _logger.LogWarning(
                         OperationalEventIds.DeviceAuthFailed,
-                        "Resposta inesperada no login do dispositivo {DeviceRef}. Status: {StatusCode}. ResponseLength: {ResponseLength}.",
+                        "Resposta inesperada no login do dispositivo {DeviceRef}. Status: {StatusCode}. ResponseLength: {ResponseLength} bytes.",
                         PrivacyLogHelper.PseudonymizeEndpoint(deviceAddress),
                         result.StatusCode,
-                        result.ResponseBody?.Length ?? 0);
+                        result.ResponseBodyLength);
                     return View(model);
                 }
 
@@ -467,7 +467,7 @@ namespace Integracao.ControlID.PoC.Controllers
             {
                 if (element.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String)
                 {
-                    value = property.GetString() ?? string.Empty;
+                    value = property.GetString()!;
                     return !string.IsNullOrWhiteSpace(value);
                 }
             }
