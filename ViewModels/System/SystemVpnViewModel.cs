@@ -1,14 +1,20 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace Integracao.ControlID.PoC.ViewModels.System
 {
     public class SystemVpnViewModel
     {
+        [global::System.Text.Json.Serialization.JsonIgnore]
+        public bool ConfigurationRead { get; internal set; }
+
         [Display(Name = "VPN habilitada")]
+        [BindRequired]
         public bool Enabled { get; set; }
 
         [Display(Name = "Login manual habilitado")]
+        [BindRequired]
         public bool LoginEnabled { get; set; }
 
         [Display(Name = "Usuário VPN")]

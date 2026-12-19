@@ -16,13 +16,35 @@ public sealed class CapacityFailureTests : IDisposable
         var data = Path.Combine(root, "data");
         var nested = Path.Combine(data, "logs");
         string[] mounts = [nested, root, data + Path.DirectorySeparatorChar];
-        Assert.Equal(nested, RuntimeCapacityMetricsProvider.SelectMount(nested, mounts, false));
-        Assert.Equal(nested, RuntimeCapacityMetricsProvider.SelectMount(Path.Combine(nested, "archive"), mounts, false));
-        Assert.Equal(root, RuntimeCapacityMetricsProvider.SelectMount(data + "base", mounts, false));
+        (long Total, long Free)? Read(string path, bool ignoreCase = false) =>
+            RuntimeCapacityMetricsProvider.ReadMountedDisk(path, mounts, ignoreCase, m => m, _ => true,
+                m => m == nested ? (500, 30) : m == root ? (700, 40) : (100, 10));
+
+        Assert.Equal((500L, 30L), Read(nested));
+        Assert.Equal((500L, 30L), Read(Path.Combine(nested, "archive")));
+        Assert.Equal((700L, 40L), Read(data + "base"));
+        Assert.Equal((100L, 10L), Read(data));
         var upper = Path.Combine(root, "DATA", "logs");
-        Assert.Equal(nested, RuntimeCapacityMetricsProvider.SelectMount(upper, mounts, true));
-        Assert.Equal(root, RuntimeCapacityMetricsProvider.SelectMount(upper, mounts, false));
-        Assert.Null(RuntimeCapacityMetricsProvider.SelectMount(root, [data], false));
+        Assert.Equal((500L, 30L), Read(upper, true));
+        Assert.Equal((700L, 40L), Read(upper));
+        Assert.Null(RuntimeCapacityMetricsProvider.ReadMountedDisk<string>(root, [data], false, m => m,
+            _ => throw new InvalidOperationException(), _ => throw new InvalidOperationException()));
+    }
+
+    [Fact]
+    public void Offline_child_volume_is_never_measured_or_replaced_with_parent_capacity()
+    {
+        var root = Path.GetPathRoot(Path.GetFullPath("."))!;
+        var child = Path.Combine(root, "volume");
+        var checkedVolumes = new List<string>();
+        var result = RuntimeCapacityMetricsProvider.ReadMountedDisk<string>(
+            Path.Combine(child, "logs"), [root, child], false, m => m, m =>
+            {
+                checkedVolumes.Add(m);
+                return m == root;
+            }, _ => throw new InvalidOperationException());
+        Assert.Null(result);
+        Assert.Equal(child, Assert.Single(checkedVolumes));
     }
 
     [Theory]

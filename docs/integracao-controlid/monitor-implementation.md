@@ -273,7 +273,9 @@ A pasta `Monitor/` possui estruturas auxiliares:
 | --- | --- |
 | `MonitorEventHandler.cs` | Converte um `MonitorEvent` de API em `MonitorEventLocal` e persiste. Serve como ponto de extensão para processamento programático. |
 | `MonitorEventMapper.cs` | Faz conversão entre `MonitorEvent` e `MonitorEventLocal`. |
-| `MonitorEventQueue.cs` | Implementa fila em memória com `ConcurrentQueue` e `SemaphoreSlim`. |
+| `MonitorEventQueue.cs` | Usa um canal em memória sem limite de capacidade (`Channel<MonitorEvent>`). |
+
+Na fila auxiliar, `TryComplete()` encerra a escrita sem descartar os eventos pendentes. Depois da última leitura, os leitores em espera recebem `ChannelClosedException`. O canal não é persistente e não oferece controle de pressão sobre os produtores.
 
 O pipeline HTTP principal de callbacks usa `CallbackIngressService` diretamente. A fila em memória existe como base para evolução futura, por exemplo processamento assíncrono, SignalR ou notificação em tempo real.
 

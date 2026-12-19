@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using Integracao.ControlID.PoC.Models.ControlIDApi;
 using Integracao.ControlID.PoC.Monitor;
 
@@ -5,6 +6,31 @@ namespace Integracao.ControlID.PoC.Tests.Monitor;
 
 public sealed class MonitorEventQueueTests
 {
+    [Fact]
+    public async Task Completion_rejects_writes_and_drains_the_existing_backlog()
+    {
+        var queue = new MonitorEventQueue();
+        var accepted = new MonitorEvent();
+        queue.Enqueue(accepted);
+        Assert.True(queue.TryComplete());
+        Assert.False(queue.TryComplete());
+        Assert.Throws<ChannelClosedException>(() => queue.Enqueue(new MonitorEvent()));
+        Assert.Same(accepted, await queue.DequeueAsync(TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ChannelClosedException>(() => queue.DequeueAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(0, queue.Count);
+    }
+
+    [Fact]
+    public async Task Completion_releases_a_waiting_reader_without_a_sentinel_event()
+    {
+        var queue = new MonitorEventQueue();
+        var pending = queue.DequeueAsync(TestContext.Current.CancellationToken);
+        Assert.False(pending.IsCompleted);
+        Assert.True(queue.TryComplete());
+        await Assert.ThrowsAsync<ChannelClosedException>(() =>
+            pending.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task Clear_DiscardsQueuedItemsAndWaitsForANewEvent()
     {

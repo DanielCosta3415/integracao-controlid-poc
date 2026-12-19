@@ -171,6 +171,20 @@ public class MediaFlowTests
     }
 
     [Theory]
+    [InlineData("1.5")]
+    [InlineData("2147483648")]
+    public async Task Invalid_video_flag_reports_unknown_state_and_a_safe_error(string value)
+    {
+        var scenario = new DeviceScenario();
+        scenario.Handler.EnqueueJson("{\"video_player\":{\"custom_video_enabled\":" + value + "}}");
+        var model = Model<AdVideoManageViewModel>(await CreateController(scenario).AdMode());
+        Assert.Null(model.CustomVideoEnabled);
+        Assert.NotEmpty(model.ErrorMessage);
+        Assert.DoesNotContain(value, model.ErrorMessage);
+        AssertVideoQuery(Assert.Single(scenario.Handler.Requests));
+    }
+
+    [Theory]
     [InlineData(true, true)]
     [InlineData(false, true)]
     [InlineData(true, false)]

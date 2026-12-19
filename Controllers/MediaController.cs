@@ -610,8 +610,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 JsonValueKind.True => true,
                 JsonValueKind.False => false,
                 JsonValueKind.Number => enabledProperty.GetInt32() == 1,
-                JsonValueKind.String => enabledProperty.GetString() == "1" ||
-                                        enabledProperty.GetString()?.Equals("true", StringComparison.OrdinalIgnoreCase) == true,
+                JsonValueKind.String => ApiResponseHelper.ReadEnabledFlag(enabledProperty.GetString()).GetValueOrDefault(),
                 _ => null
             };
         }

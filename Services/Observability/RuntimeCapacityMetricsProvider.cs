@@ -36,7 +36,7 @@ public static class RuntimeCapacityMetricsProvider
         RecordStorageSize("artifacts", ResolvePath(contentRoot, "artifacts"), maxFilesPerScope);
         RecordStorageSize("reports", ResolvePath(contentRoot, Path.Combine("docs", "historico", "relatorios")), maxFilesPerScope);
 
-        RecordDiskCapacity("data", ResolveDirectoryForDisk(ResolveSqliteDataSource(configuration, contentRoot)));
+        RecordDiskCapacity("data", ResolveSqliteDataSource(configuration, contentRoot));
         RecordDiskCapacity("logs", ResolvePath(contentRoot, configuration?["Logging:File:Path"] ?? "Logs"));
     }
 
@@ -64,13 +64,8 @@ public static class RuntimeCapacityMetricsProvider
 
     private static (long Total, long Free)? ReadDisk(string path)
     {
-        var directory = Path.GetFullPath(path);
-        while (!Directory.Exists(directory) && Path.GetDirectoryName(directory) is { } parent)
-            directory = parent;
-        var drives = DriveInfo.GetDrives();
-        var mount = SelectMount(directory, drives.Select(drive => drive.Name), OperatingSystem.IsWindows());
-        var drive = Array.Find(drives, candidate => candidate.Name == mount);
-        return drive is null || !drive.IsReady ? null : (drive.TotalSize, drive.AvailableFreeSpace);
+        return ReadMountedDisk(Path.GetFullPath(path), DriveInfo.GetDrives(), OperatingSystem.IsWindows(),
+            drive => drive.Name, drive => drive.IsReady, drive => (drive.TotalSize, drive.AvailableFreeSpace));
     }
 
     internal static void RecordDiskCapacity(string scope, string path,
@@ -101,16 +96,28 @@ public static class RuntimeCapacityMetricsProvider
         }
     }
 
-    internal static string? SelectMount(string directory, IEnumerable<string> mounts, bool ignoreCase)
+    internal static (long Total, long Free)? ReadMountedDisk<T>(string directory, IEnumerable<T> mounts,
+        bool ignoreCase, Func<T, string> name, Func<T, bool> isReady, Func<T, (long Total, long Free)> measure)
+        where T : class
     {
         var comparison = ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        return mounts.Where(mount =>
+        T? selected = null;
+        var longest = -1;
+        foreach (var mount in mounts)
         {
-            var normalized = Path.TrimEndingDirectorySeparator(mount);
-            return directory.Equals(normalized, comparison) ||
-                   directory.StartsWith(Path.EndsInDirectorySeparator(normalized)
-                       ? normalized : normalized + Path.DirectorySeparatorChar, comparison);
-        }).MaxBy(mount => mount.Length);
+            var path = Path.TrimEndingDirectorySeparator(name(mount));
+            if (path.Length <= longest)
+                continue;
+            if (directory.Equals(path, comparison) ||
+                directory.StartsWith(Path.EndsInDirectorySeparator(path) ? path : path + Path.DirectorySeparatorChar, comparison))
+            {
+                selected = mount;
+                longest = path.Length;
+            }
+        }
+
+        // A capacidade do volume pai não representa a de um volume filho indisponível.
+        return selected is null || !isReady(selected) ? null : measure(selected);
     }
 
     private static IEnumerable<string> ResolveSqliteFileSet(IConfiguration? configuration, string contentRoot)
@@ -156,14 +163,6 @@ public static class RuntimeCapacityMetricsProvider
         return Path.IsPathRooted(path)
             ? Path.GetFullPath(path)
             : Path.GetFullPath(Path.Combine(contentRoot, path));
-    }
-
-    private static string ResolveDirectoryForDisk(string path)
-    {
-        if (Directory.Exists(path))
-            return path;
-
-        return Path.GetDirectoryName(path) ?? AppContext.BaseDirectory;
     }
 
     private static IEnumerable<string> EnumeratePaths(string path)

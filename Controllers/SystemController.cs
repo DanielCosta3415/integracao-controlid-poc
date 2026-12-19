@@ -10,6 +10,7 @@ using Integracao.ControlID.PoC.ViewModels.System;
 using Integracao.ControlID.PoC.Helpers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace Integracao.ControlID.PoC.Controllers
 {
@@ -429,9 +430,28 @@ namespace Integracao.ControlID.PoC.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Vpn(SystemVpnViewModel model)
         {
+            var password = model.Password;
+            model.Password = string.Empty;
+            var invalidFlags = false;
+            // Os checkboxes devem refletir a leitura do equipamento, não o texto bruto do POST.
+            foreach (var prefix in new[] { "", "model." })
+            {
+                ModelState.Remove(prefix + nameof(model.Password));
+                foreach (var flag in new[] { nameof(model.Enabled), nameof(model.LoginEnabled) })
+                {
+                    invalidFlags |= ModelState.GetFieldValidationState(prefix + flag) == ModelValidationState.Invalid;
+                    ModelState.Remove(prefix + flag);
+                }
+            }
             if (!_apiService.TryGetConnection(out _, out _))
             {
                 model.ErrorMessage = "É necessário conectar-se e autenticar com um equipamento Control iD.";
+                return View(model);
+            }
+
+            if (invalidFlags)
+            {
+                model.ErrorMessage = "Informe os dois indicadores da VPN antes de salvar.";
                 return View(model);
             }
 
@@ -446,7 +466,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 if (model.LoginEnabled)
                 {
                     payload["login"] = model.Login;
-                    payload["password"] = model.Password;
+                    payload["password"] = password;
                 }
 
                 var result = await _apiService.InvokeAsync("set-vpn-information", payload);
@@ -457,7 +477,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 model.ResultStatusType = "success";
                 model.LastResponseJson = string.IsNullOrWhiteSpace(result.ResponseBody)
                     ? "Operação concluída sem corpo de resposta."
-                    : result.ResponseBody;
+                    : JsonSerializer.Serialize(new { status = result.StatusCode });
             }
             catch (Exception ex)
             {
@@ -512,7 +532,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 model.ResultStatusType = "success";
                 model.LastResponseJson = string.IsNullOrWhiteSpace(result.ResponseBody)
                     ? "Operação concluída sem corpo de resposta."
-                    : result.ResponseBody;
+                    : JsonSerializer.Serialize(new { status = result.StatusCode });
             }
             catch (Exception ex)
             {
@@ -763,35 +783,43 @@ namespace Integracao.ControlID.PoC.Controllers
                 var (infoResult, infoDocument) = await infoTask;
                 if (infoResult.Success)
                 {
-                    model.InformationJson = FormatJson(infoResult.ResponseBody, infoDocument);
-
                     if (infoDocument != null)
                     {
                         var root = infoDocument.RootElement;
-                        model.Enabled = GetBoolean(root, "enabled");
-                        model.LoginEnabled = GetBoolean(root, "login_enabled");
+                        var enabled = ReadVpnFlag(root, "enabled");
+                        var loginEnabled = ReadVpnFlag(root, "login_enabled");
+                        model.Enabled = enabled.GetValueOrDefault();
+                        model.LoginEnabled = loginEnabled.GetValueOrDefault();
                         model.Login = GetString(root, "login");
+                        model.ConfigurationRead = enabled.HasValue && loginEnabled.HasValue;
+                        model.InformationJson = JsonSerializer.Serialize(new { enabled, login_enabled = loginEnabled });
                     }
                 }
 
                 var (statusResult, statusDocument) = await statusTask;
                 if (statusResult.Success)
                 {
-                    model.StatusJson = FormatJson(statusResult.ResponseBody, statusDocument);
-
                     if (statusDocument != null)
                     {
-                        var statusCode = GetNullableInt(statusDocument.RootElement, "status");
-                        model.StatusCode = statusCode;
-                        model.StatusDescription = DescribeVpnStatus(statusCode);
+                        try
+                        {
+                            model.StatusCode = GetNullableInt(statusDocument.RootElement, "status");
+                        }
+                        catch (FormatException)
+                        {
+                            // O estado inválido não impede a leitura do indicador de arquivo já recebido.
+                            model.StatusCode = null;
+                            model.ErrorMessage = "Erro ao consultar estado da OpenVPN: código de estado inválido.";
+                            _logger.LogWarning("Código de estado da OpenVPN fora do formato inteiro esperado.");
+                        }
+                        model.StatusDescription = DescribeVpnStatus(model.StatusCode);
+                        model.StatusJson = JsonSerializer.Serialize(new { status = model.StatusCode });
                     }
                 }
 
                 var (fileResult, fileDocument) = await fileTask;
                 if (fileResult.Success)
                 {
-                    model.FileStatusJson = FormatJson(fileResult.ResponseBody, fileDocument);
-
                     if (fileDocument != null)
                     {
                         model.HasFile = fileDocument.RootElement.TryGetProperty("has_file", out var hasFileElement)
@@ -803,6 +831,7 @@ namespace Integracao.ControlID.PoC.Controllers
                                 _ => null
                             }
                             : null;
+                        model.FileStatusJson = JsonSerializer.Serialize(new { has_file = model.HasFile });
                     }
                 }
             }
@@ -813,19 +842,18 @@ namespace Integracao.ControlID.PoC.Controllers
             }
         }
 
-        private static bool GetBoolean(JsonElement element, string propertyName)
+        private static bool? ReadVpnFlag(JsonElement element, string propertyName)
         {
             if (!element.TryGetProperty(propertyName, out var value))
-                return false;
+                return null;
 
             return value.ValueKind switch
             {
                 JsonValueKind.True => true,
                 JsonValueKind.False => false,
-                JsonValueKind.Number => value.GetInt32() == 1,
-                JsonValueKind.String => value.GetString() == "1" ||
-                                        value.GetString()?.Equals("true", StringComparison.OrdinalIgnoreCase) == true,
-                _ => false
+                JsonValueKind.Number => value.GetInt32() switch { 1 => true, 0 => false, _ => null },
+                JsonValueKind.String => ApiResponseHelper.ReadEnabledFlag(value.GetString()),
+                _ => null
             };
         }
 
@@ -861,13 +889,6 @@ namespace Integracao.ControlID.PoC.Controllers
             };
         }
 
-        private static string FormatJson(string rawJson, OfficialApiJsonPayload? document)
-        {
-            if (document == null)
-                return rawJson;
-
-            return OfficialApiResultPresentationService.FormatJsonPayload(rawJson, document);
-        }
     }
 
 }

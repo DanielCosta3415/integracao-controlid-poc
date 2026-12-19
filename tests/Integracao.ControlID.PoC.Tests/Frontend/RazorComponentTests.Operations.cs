@@ -8,6 +8,26 @@ namespace Integracao.ControlID.PoC.Tests.Frontend;
 public sealed partial class RazorComponentTests
 {
     [Theory]
+    [InlineData(false, true, "Indefinido", "Indefinido")]
+    [InlineData(true, true, "Sim", "Não")]
+    [InlineData(true, false, "Não", "Sim")]
+    public async Task Vpn_requires_confirmed_flags_before_saving(bool known, bool enabled, string vpn, string login)
+    {
+        var html = WebUtility.HtmlDecode(await RenderAsync("System/Vpn", new SystemVpnViewModel
+        {
+            ConfigurationRead = known,
+            Enabled = enabled,
+            LoginEnabled = !enabled
+        }));
+        Assert.Contains($"VPN habilitada</span><strong>{vpn}</strong>", html);
+        Assert.Contains($"Login manual</span><strong>{login}</strong>", html);
+        var save = Assert.Single(html.Split("<button "), part => part.StartsWith("type=\"submit\"") &&
+            part.Contains(">Salvar configuração</button>"));
+        Assert.Equal(!known, save.Split('>')[0].Contains("disabled"));
+        Assert.Equal(!known, html.Contains("Configuração não confirmada"));
+    }
+
+    [Theory]
     [InlineData("Push", "push")]
     [InlineData("Webhook", "webhook")]
     public async Task Monitor_MissingCollectionShowsZeroEvents(string action, string channel)

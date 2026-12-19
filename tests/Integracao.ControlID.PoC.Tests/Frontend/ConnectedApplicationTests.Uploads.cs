@@ -10,6 +10,42 @@ namespace Integracao.ControlID.PoC.Tests.Frontend;
 public sealed partial class ConnectedApplicationTests
 {
     [Theory]
+    [InlineData(null, "false", false)]
+    [InlineData("false", null, false)]
+    [InlineData("invalid", "false", false)]
+    [InlineData("true", "invalid", false)]
+    [InlineData("false", "false", true)]
+    [InlineData("false", null, false, "model.")]
+    [InlineData("invalid", "false", false, "model.")]
+    [InlineData("true", "false", true, "model.")]
+    public async Task Vpn_write_requires_explicit_boolean_fields(string? enabled, string? login, bool accepted, string prefix = "")
+    {
+        using var factory = new PocWebApplicationFactory();
+        using var app = WithDevice(factory, new Stub());
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        const string path = "/System/Vpn";
+        var form = PostForm(await Page(client, path), path);
+        var password = Guid.NewGuid().ToString("N");
+        var fields = new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = AntiforgeryToken(form),
+            [prefix + "Password"] = password
+        };
+        if (enabled != null)
+            fields[prefix + "Enabled"] = enabled;
+        if (login != null)
+            fields[prefix + "LoginEnabled"] = login;
+        _devicePosts.Clear();
+        using var response = await client.PostAsync(path, new FormUrlEncodedContent(fields), _token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(_token));
+        Assert.DoesNotContain(password, html);
+        Assert.Contains(accepted ? "OpenVPN atualizadas com sucesso" : "Informe os dois indicadores", html);
+        Assert.Equal(accepted ? 1 : 0, _devicePosts.Count(p => p == "/set_vpn_information.fcgi"));
+    }
+
+    [Theory]
     [InlineData("/System/Network", "/System/UploadSslCertificate", "CertificateFile", "/ssl_certificate_change.fcgi", "Certificado SSL enviado com sucesso")]
     [InlineData("/System/Vpn", "/System/UploadVpnFile", "VpnFile", "/set_vpn_file.fcgi", "Arquivo OpenVPN enviado com sucesso")]
     [InlineData("/AdvancedOfficial/FacialEnroll", "/AdvancedOfficial/TestImage", "TestFile", "/user_test_image.fcgi", "Teste facial executado com sucesso")]

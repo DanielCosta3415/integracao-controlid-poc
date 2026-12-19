@@ -290,6 +290,58 @@ public class SystemInformationTests
         Assert.Equal(3, scenario.Handler.Requests.Count);
     }
 
+    [Fact]
+    public async Task Vpn_panels_never_echo_unexpected_response_fields()
+    {
+        var scenario = new DeviceScenario();
+        scenario.Handler.EnqueueJson("""{"password":"private-fixture"}""");
+        scenario.Handler.EnqueueJson("""{"enabled":true,"login_enabled":false,"password":"private-fixture"}""");
+        scenario.Handler.EnqueueJson("""{"status":8,"extra":"private-fixture"}""");
+        scenario.Handler.EnqueueJson("""{"has_file":true,"extra":"private-fixture"}""");
+        var model = Model<SystemVpnViewModel>(await Create(scenario).Vpn(new() { Enabled = true }));
+        foreach (var panel in new[] { model.LastResponseJson, model.InformationJson, model.StatusJson, model.FileStatusJson })
+        {
+            Assert.NotEmpty(panel);
+            Assert.DoesNotContain("private-fixture", panel);
+        }
+    }
+
+    [Theory]
+    [InlineData("true", "false", true)]
+    [InlineData("1", "0", true)]
+    [InlineData("\"TRUE\"", "\"false\"", true)]
+    [InlineData("2", "true", false)]
+    [InlineData("true", "\"unknown\"", false)]
+    [InlineData("null", "true", false)]
+    public async Task Vpn_requires_two_recognized_flags(string enabled, string login, bool confirmed)
+    {
+        var scenario = new DeviceScenario();
+        scenario.Handler.EnqueueJson("{\"enabled\":" + enabled + ",\"login_enabled\":" + login + "}");
+        scenario.Handler.EnqueueJson("{}");
+        scenario.Handler.EnqueueJson("{}");
+        var model = Model<SystemVpnViewModel>(await Create(scenario).Vpn());
+        Assert.Equal(confirmed, model.ConfigurationRead);
+    }
+
+    [Theory]
+    [InlineData("1.5", "0", "1", false, null, null)]
+    [InlineData("1", "2147483648", "1", true, null, true)]
+    [InlineData("1", "8", "0.5", true, 8, null)]
+    public async Task Invalid_vpn_number_preserves_only_state_supported_by_valid_configuration(
+        string enabled, string status, string file, bool expectedEnabled, int? expectedStatus, bool? expectedFile)
+    {
+        var scenario = new DeviceScenario();
+        scenario.Handler.EnqueueJson("{\"enabled\":" + enabled + "}");
+        scenario.Handler.EnqueueJson("{\"status\":" + status + "}");
+        scenario.Handler.EnqueueJson("{\"has_file\":" + file + "}");
+        var model = Model<SystemVpnViewModel>(await Create(scenario).Vpn());
+        Assert.NotEmpty(model.ErrorMessage);
+        Assert.Equal(expectedEnabled, model.Enabled);
+        Assert.Equal(expectedStatus, model.StatusCode);
+        Assert.Equal(expectedFile, model.HasFile);
+        Assert.Equal(3, scenario.Handler.Requests.Count);
+    }
+
     [Theory]
     [InlineData("false", false, "false", false)]
     [InlineData("1", true, "0", false)]

@@ -5,6 +5,15 @@ namespace Integracao.ControlID.PoC.Helpers
 {
     public static class ApiResponseHelper
     {
+        internal static bool? ReadEnabledFlag(string? value) => value switch
+        {
+            "1" => true,
+            "0" => false,
+            _ when string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) => true,
+            _ when string.Equals(value, "false", StringComparison.OrdinalIgnoreCase) => false,
+            _ => null
+        };
+
         /// <summary>
         /// Gera uma resposta JSON padrão para sucesso, com resultado.
         /// </summary>

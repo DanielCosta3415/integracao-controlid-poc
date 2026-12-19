@@ -9,6 +9,22 @@ de interpretar um campo como definitivo.
 
 ## Camadas de erro
 
+Na consulta da OpenVPN, as informações gerais, o estado da conexão e a
+presença do arquivo vêm de três consultas. Se a estrutura das informações
+gerais não permitir a leitura dos campos, a tela exibe um aviso sem confirmar
+a conexão ou a presença do arquivo. Se apenas o código numérico de estado
+for fracionário ou exceder a faixa de um inteiro de 32 bits, o estado fica
+indefinido e a consulta do arquivo ainda pode ser exibida.
+
+Se a resposta não confirmar os dois indicadores (`enabled` e `login_enabled`),
+a tela mostra ambos como “Indefinido” e desabilita o botão de salvar.
+Repita a consulta antes de alterar a configuração. Essa proteção do formulário
+não substitui a autorização no servidor. O POST de configuração exige os dois
+campos booleanos (`Enabled` e `LoginEnabled`); valores ausentes ou inválidos
+não são enviados ao equipamento. Um valor explícito `false` é válido.
+Os painéis técnicos da VPN apresentam apenas os indicadores interpretados,
+o estado e o resumo da operação, sem reproduzir o corpo bruto das respostas.
+
 No login e no logout do equipamento, a mensagem “verifique a conexão e a
 sessão do equipamento” indica uma falha de estado na PoC. Não é um código
 oficial da Control iD nem comprova senha incorreta. O diagnóstico registra

@@ -20,7 +20,7 @@
         : new RawResponsePanelViewModel
         {
             Title = "Última resposta técnica",
-            Description = "Payload bruto retornado pelas chamadas oficiais de VPN executadas pela PoC.",
+            Description = "Resumo da operação de VPN, sem o corpo da resposta.",
             Content = Model.LastResponseJson,
             PanelId = "system-vpn-response",
             BadgeText = string.IsNullOrWhiteSpace(Model.ResultStatusType) ? "Retorno técnico" : Model.ResultStatusType,
@@ -31,7 +31,7 @@
         : new RawResponsePanelViewModel
         {
             Title = "Configuração atual",
-            Description = "JSON bruto retornado pelo endpoint oficial de configuração da VPN.",
+            Description = "Indicadores de VPN e login manual, sem credenciais.",
             Content = Model.InformationJson,
             PanelId = "system-vpn-information",
             BadgeText = "Informação",
@@ -42,7 +42,7 @@
         : new RawResponsePanelViewModel
         {
             Title = "Status atual",
-            Description = "JSON bruto retornado pelo endpoint oficial de status da VPN.",
+            Description = "Código de estado da conexão VPN.",
             Content = Model.StatusJson,
             PanelId = "system-vpn-status",
             BadgeText = "Status",
@@ -53,7 +53,7 @@
         : new RawResponsePanelViewModel
         {
             Title = "Presença de arquivo",
-            Description = "JSON bruto retornado pela verificação do arquivo de configuração da VPN.",
+            Description = "Indicador de presença do arquivo de configuração.",
             Content = Model.FileStatusJson,
             PanelId = "system-vpn-file-status",
             BadgeText = "Arquivo",
@@ -83,8 +83,8 @@
 
     <section class="detail-card app-stack">
         <div class="entity-overview">
-            <div class="entity-overview__item"><span>VPN habilitada</span><strong>@(Model.Enabled ? "Sim" : "Não")</strong></div>
-            <div class="entity-overview__item"><span>Login manual</span><strong>@(Model.LoginEnabled ? "Sim" : "Não")</strong></div>
+            <div class="entity-overview__item"><span>VPN habilitada</span><strong>@(Model.ConfigurationRead ? (Model.Enabled ? "Sim" : "Não") : "Indefinido")</strong></div>
+            <div class="entity-overview__item"><span>Login manual</span><strong>@(Model.ConfigurationRead ? (Model.LoginEnabled ? "Sim" : "Não") : "Indefinido")</strong></div>
             <div class="entity-overview__item"><span>Arquivo presente</span><strong>@(Model.HasFile.HasValue ? (Model.HasFile.Value ? "Sim" : "Não") : "Indefinido")</strong></div>
             <div class="entity-overview__item"><span>Status</span><strong>@(Model.StatusCode.HasValue ? $"{Model.StatusDescription} ({Model.StatusCode})" : "Indefinido")</strong></div>
         </div>
@@ -121,9 +121,13 @@
                     </div>
 
                     <div class="form-actions">
-                        <button type="submit" class="btn btn-primary">Salvar configuração</button>
+                        <button type="submit" class="btn btn-primary" disabled="@(!Model.ConfigurationRead)">Salvar configuração</button>
                     </div>
                 </form>
+                @if (!Model.ConfigurationRead)
+                {
+                    <span role="status">Configuração não confirmada. Consulte o equipamento novamente antes de salvar.</span>
+                }
             </section>
 
             <section class="app-surface-card app-stack">
@@ -138,12 +142,11 @@
                     <input asp-for="Enabled" type="hidden" />
                     <input asp-for="LoginEnabled" type="hidden" />
                     <input asp-for="Login" type="hidden" />
-                    <input asp-for="Password" type="hidden" />
 
                     <div class="app-upload-field">
                         <label asp-for="VpnFile" class="form-label"></label>
                         <input asp-for="VpnFile" class="form-control" type="file" accept=".conf,.ovpn,.zip" />
-                        <p class="app-upload-field__hint">Envie o arquivo oficial da VPN já preparado para o dispositivo, mantendo login e senha sincronizados nos campos atuais.</p>
+                        <p class="app-upload-field__hint">Envie o arquivo preparado para o dispositivo. A senha do formulário de configuração não acompanha o envio.</p>
                         <div class="app-upload-field__meta">
                             <span class="product-specific-token">Formatos: CONF e ZIP</span>
                             <span class="product-specific-token">Fluxo: upload de VPN</span>

@@ -9,6 +9,9 @@ namespace Integracao.ControlID.PoC.Monitor
     {
         private readonly Channel<MonitorEvent> _queue = Channel.CreateUnbounded<MonitorEvent>();
 
+        /// <summary>Encerra a escrita sem descartar os eventos que ainda aguardam leitura.</summary>
+        internal bool TryComplete() => _queue.Writer.TryComplete();
+
         /// <summary>
         /// Adiciona um evento à fila.
         /// </summary>
