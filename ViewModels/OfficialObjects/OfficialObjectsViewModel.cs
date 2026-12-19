@@ -12,7 +12,7 @@ namespace Integracao.ControlID.PoC.ViewModels.OfficialObjects
 
         [Required]
         [Display(Name = "Objeto oficial")]
-        public string SelectedObjectName { get; set; } = "areas";
+        public string SelectedObjectName { get; set; } = string.Empty;
 
         [Display(Name = "Filtro opcional de leitura (JSON)")]
         public string LoadWhereJson { get; set; } = string.Empty;

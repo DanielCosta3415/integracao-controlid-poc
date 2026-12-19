@@ -18,6 +18,102 @@ public class OfficialObjectCoverageTests
 {
     private readonly RecordingHttpMessageHandler _handler = new();
 
+    [Fact]
+    public async Task Missing_selection_does_not_default_to_areas_on_write()
+    {
+        var model = new OfficialObjectsViewModel { CreateValuesJson = """[{"name":"fixture"}]""" };
+        await Controller().Create(model);
+        Assert.Contains("Selecione", model.ErrorMessage);
+        Assert.Empty(_handler.Requests);
+    }
+
+    [Fact]
+    public async Task Every_catalog_example_has_a_matching_filter_and_valid_values()
+    {
+        var controller = Controller();
+        var catalog = Assert.IsType<OfficialObjectsViewModel>(Assert.IsType<ViewResult>(controller.Index(null)).Model);
+        Assert.NotEmpty(catalog.Definitions);
+        foreach (var definition in catalog.Definitions)
+        {
+            var model = new OfficialObjectsViewModel { SelectedObjectName = definition.Name };
+            controller.SelectObject(model);
+            foreach (var section in new[] { "create", "modify" })
+            {
+                _handler.EnqueueJson("{}");
+                await Submit(controller, section, model);
+                Assert.True(model.ResultStatusType == "success", $"{definition.Name}/{section}: {model.ErrorMessage}");
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("create")]
+    [InlineData("upsert")]
+    [InlineData("modify")]
+    [InlineData("destroy")]
+    public async Task Write_never_substitutes_examples_for_blank_fields_or_unknown_objects(string section)
+    {
+        var controller = Controller();
+        var blank = Input();
+        blank.CreateValuesJson = blank.UpsertValuesJson = blank.ModifyValuesJson = blank.DestroyWhereJson = " ";
+        var unknown = Input();
+        unknown.SelectedObjectName = "unknown";
+        foreach (var model in new[] { blank, unknown })
+        {
+            model.ResponseJson = "previous";
+            AssertSection(await Submit(controller, section, model), model, section);
+            Assert.NotEmpty(model.ErrorMessage);
+            Assert.Empty(model.ResponseJson);
+            Assert.Empty(_handler.Requests);
+        }
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("[]")]
+    [InlineData("[{}]")]
+    [InlineData("[null]")]
+    public async Task Empty_or_invalid_values_never_reach_the_device(string values)
+    {
+        foreach (var section in new[] { "create", "upsert", "modify" })
+        {
+            var model = Input();
+            model.CreateValuesJson = model.UpsertValuesJson = model.ModifyValuesJson = values;
+            AssertSection(await Submit(Controller(), section, model), model, section);
+            Assert.NotEmpty(model.ErrorMessage);
+            Assert.Empty(_handler.Requests);
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"areas":{"id":{}}}""")]
+    [InlineData("""{"areas":{"id":{"=":null}}}""")]
+    [InlineData("""{"areas":{"id":1,"id":2}}""")]
+    [InlineData("""{"areas":{" ":1}}""")]
+    [InlineData("""{"areas":{"id":[]}}""")]
+    [InlineData("""{"areas":{"id":[null]}}""")]
+    [InlineData("""{"areas":{"id":[{}]}}""")]
+    [InlineData("""{"areas":{"id":[1,[2,[]]]}}""")]
+    [InlineData("")]
+    [InlineData("{}")]
+    [InlineData("null")]
+    [InlineData("""{"areas":null}""")]
+    [InlineData("""{"areas":{"id":1},"areas":{"id":2}}""")]
+    [InlineData("""{"areas":{}}""")]
+    [InlineData("""{"groups":{"id":44}}""")]
+    public async Task Writes_reject_missing_or_unrelated_filters_even_after_confirmation(string filter)
+    {
+        foreach (var section in new[] { "modify", "destroy" })
+        {
+            var model = Input();
+            model.ModifyWhereJson = model.DestroyWhereJson = filter;
+            AssertSection(await Submit(Controller(), section, model), model, section);
+            Assert.NotEmpty(model.ErrorMessage);
+            Assert.Empty(_handler.Requests);
+        }
+    }
+
     [Theory]
     [InlineData(null, "areas")]
     [InlineData("unknown", "areas")]
@@ -211,6 +307,25 @@ public class OfficialObjectCoverageTests
         Assert.NotEmpty(model.ErrorMessage);
         Assert.Empty(model.ResponseJson);
         Assert.Empty(model.ResultMessage);
+    }
+
+    [Fact]
+    public async Task Modify_rejects_array_values_but_accepts_a_nonempty_comparison()
+    {
+        var model = Input();
+        var controller = Controller();
+        model.ModifyWhereJson = """{"areas":{"id":{">":5}}}""";
+        model.ModifyValuesJson = """[{"name":"fixture"}]""";
+        await controller.Modify(model);
+        Assert.NotEmpty(model.ErrorMessage);
+        Assert.Empty(_handler.Requests);
+
+        model.ModifyValuesJson = """{"name":"fixture"}""";
+        _handler.EnqueueJson("""{"changes":1}""");
+        await controller.Modify(model);
+        Assert.Empty(model.ErrorMessage);
+        AssertJson("""{"object":"areas","where":{"areas":{"id":{">":5}}},"values":{"name":"fixture"}}""",
+            Assert.Single(_handler.Requests).Body);
     }
 
     private static OfficialObjectsViewModel Input() => new()

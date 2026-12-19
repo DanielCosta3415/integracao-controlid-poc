@@ -178,6 +178,16 @@ Não há loader `.env` configurado. Use `appsettings.json`, User Secrets ou vari
 - Erros esperados: endpoint não invocável, JSON inválido, sessão ausente e falha oficial.
 - Timeout/retry: delegados ao INT-001; sem retry automático.
 - Idempotência: não garantida para endpoints oficiais.
+- Na tela de objetos oficiais, o botão de exemplos preenche os formulários.
+  Uma consulta sem filtro usa o exemplo do objeto selecionado. As escritas
+  não usam exemplos para completar campos ausentes. Exigem um objeto do catálogo
+  e, quando aplicável, valores em um objeto JSON não vazio ou em uma lista não
+  vazia de objetos não vazios. Na alteração, os valores devem ser um objeto,
+  nunca uma lista. Alteração e exclusão exigem um filtro com uma
+  única chave raiz correspondente ao objeto e pelo menos uma condição.
+  Condições nulas, objetos ou listas vazios e nomes de campos em branco ou
+  repetidos são rejeitados. A confirmação textual de exclusão continua obrigatória. A validação estrutural
+  não garante que o filtro selecione um único registro no equipamento.
 - Logs: via invoker e controllers relacionados.
 - Dados sensíveis: payloads e respostas oficiais podem conter dados pessoais; não usar exemplos reais.
 

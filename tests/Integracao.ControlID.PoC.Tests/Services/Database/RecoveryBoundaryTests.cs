@@ -15,6 +15,15 @@ namespace Integracao.ControlID.PoC.Tests.Services.Database;
 public sealed class RecoveryBoundaryTests
 {
     [Fact]
+    public void Identity_interceptor_leaves_other_providers_untouched()
+    {
+        using var connection = new UnsupportedConnection();
+        SqliteIdentityNormalizationInterceptor.Register(connection);
+        Assert.Equal(ConnectionState.Closed, connection.State);
+        Assert.Equal(0, connection.OpenAttempts);
+    }
+
+    [Fact]
     public async Task Registration_rejects_non_native_connections_before_opening_or_writing()
     {
         using var connection = new UnsupportedConnection();

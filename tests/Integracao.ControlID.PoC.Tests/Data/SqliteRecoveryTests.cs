@@ -67,6 +67,8 @@ public sealed class SqliteRecoveryTests
                 File.WriteAllText(passwordFile, Guid.NewGuid().ToString("N"));
                 Assert.ThrowsAny<CryptographicException>(() =>
                     SqliteMaintenanceCommand.Verify(snapshot, keyRing.FullName, pfx, passwordFile, purpose));
+                Assert.ThrowsAny<CryptographicException>(() =>
+                    SqliteMaintenanceCommand.Verify(snapshot, keyRing.FullName, pfx, null, purpose));
                 return;
             }
             Assert.Equal(1, SqliteMaintenanceCommand.Verify(snapshot, keyRing.FullName, null, null, purpose));

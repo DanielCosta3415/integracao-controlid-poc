@@ -71,7 +71,7 @@
                         <input type="hidden" name="SelectedObjectName" value="@Model.SelectedObjectName" />
                         <label asp-for="LoadWhereJson" class="form-label"></label>
                         <textarea asp-for="LoadWhereJson" class="form-control" rows="5"></textarea>
-                        <div class="form-text">Deixe em branco para listar tudo ou informe um filtro como <code>{ "areas": { "id": 1 } }</code>.</div>
+                        <div class="form-text">Sem filtro, a consulta usa o exemplo do objeto selecionado.</div>
                         <button type="submit" class="btn btn-primary mt-3">Consultar objeto</button>
                     </form>
                 </div>

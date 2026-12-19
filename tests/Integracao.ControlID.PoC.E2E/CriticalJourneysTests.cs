@@ -114,6 +114,23 @@ public sealed partial class CriticalJourneysTests
         await CaptureAsync();
 
         await GoToExpectedPageAsync(page, "/OfficialObjects?objectName=users");
+        using var stubClient = new HttpClient { BaseAddress = environment.StubUrl };
+        async Task<long> CountModificationsAsync()
+        {
+            using var status = JsonDocument.Parse(await stubClient.GetStringAsync("/__stub/status", cancellationToken));
+            return status.RootElement.GetProperty("requests").TryGetProperty("/modify_objects.fcgi", out var metric)
+                ? metric.GetProperty("count").GetInt64() : 0;
+        }
+
+        var modifications = await CountModificationsAsync();
+        var modifyForm = page.Locator("form[action$='/OfficialObjects/Modify']");
+        await modifyForm.Locator("[name='ModifyWhereJson']").FillAsync("{}");
+        await modifyForm.Locator("[name='ModifyValuesJson']").FillAsync("""{"name":"fixture"}""");
+        await modifyForm.Locator("button[type='submit']").ClickAsync();
+        await Assertions.Expect(page.Locator("main .alert-danger")).ToContainTextAsync("Informe um filtro com condições");
+        await Assertions.Expect(modifyForm.Locator("[name='ModifyWhereJson']")).ToHaveValueAsync("{}");
+        Assert.Equal(modifications, await CountModificationsAsync());
+        await GoToExpectedPageAsync(page, "/OfficialObjects?objectName=users");
         var loadForm = page.Locator("form[action$='/OfficialObjects/Load']");
         await loadForm.Locator("textarea[name='LoadWhereJson']").FillAsync("{\"users\":{\"id\":1}}");
         await loadForm.Locator("button[type='submit']").ClickAsync();

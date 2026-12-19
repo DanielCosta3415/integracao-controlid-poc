@@ -88,8 +88,7 @@ namespace Integracao.ControlID.PoC.Services.Navigation
             }
 
             var path = httpContext.Request.Path.HasValue ? httpContext.Request.Path.Value : "/";
-            var query = httpContext.Request.QueryString.HasValue ? httpContext.Request.QueryString.Value : string.Empty;
-            return string.IsNullOrWhiteSpace(path) ? "/" : $"{path}{query}";
+            return $"{path}{httpContext.Request.QueryString.Value}";
         }
 
         private static string Humanize(string value)

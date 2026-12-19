@@ -211,6 +211,11 @@ public class OperationalMetricsTests
             var output = StorageSnapshot(root, null);
             Assert.Contains("controlid_runtime_storage_local_bytes{scope=\"logs\"} 200\n", output);
             Assert.Contains($"controlid_runtime_storage_scan_truncated{{scope=\"logs\"}} {truncated}\n", output);
+
+            // A misconfigured data source can point at a directory instead of a database.
+            var misconfigured = StorageSnapshot(root, "Data Source=Logs");
+            Assert.Contains($"controlid_runtime_storage_scan_truncated{{scope=\"sqlite\"}} {truncated}\n", misconfigured);
+            Assert.DoesNotContain(root.Name, misconfigured);
         }
         finally
         {

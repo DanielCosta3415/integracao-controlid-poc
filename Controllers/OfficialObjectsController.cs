@@ -72,7 +72,7 @@ namespace Integracao.ControlID.PoC.Controllers
             try
             {
                 var payload = isAdministrator
-                    ? BuildObjectPayload(model.SelectedObjectName, ("where", model.LoadWhereJson))
+                    ? JsonSerializer.Serialize(new { @object = model.SelectedObjectName, where = JsonSerializer.Deserialize<JsonElement>(model.LoadWhereJson) })
                     : BuildOperatorAreaPayload(model.LoadWhereJson);
 
                 var (result, document) = await _apiService.InvokeJsonAsync("load-objects", payload);
@@ -80,7 +80,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 model.ResponseJson = isAdministrator
                     ? FormatJson(result.ResponseBody, document)
                     : ProjectOperatorAreas(document);
-                model.ResultMessage = $"Consulta do objeto '{model.SelectedObjectName}' concluida com sucesso.";
+                model.ResultMessage = $"Consulta do objeto '{model.SelectedObjectName}' concluída com sucesso.";
                 model.ResultStatusType = "success";
             }
             catch (Exception ex)
@@ -98,17 +98,16 @@ namespace Integracao.ControlID.PoC.Controllers
         public async Task<IActionResult> Create(OfficialObjectsViewModel model)
         {
             model.ActiveSection = "create";
-            PopulateDefinitions(model);
-            if (!EnsureConnected(model))
+            if (!PrepareWrite(model))
                 return View("Index", model);
 
             try
             {
-                var payload = BuildObjectPayload(model.SelectedObjectName, ("values", model.CreateValuesJson));
+                var payload = BuildValuesPayload(model.SelectedObjectName, model.CreateValuesJson);
 
                 var (result, document) = await _apiService.InvokeJsonAsync("create-objects", payload);
                 EnsureSuccess(result, "Erro ao criar objetos");
-                model.ResultMessage = $"Criacao do objeto '{model.SelectedObjectName}' concluida com sucesso.";
+                model.ResultMessage = $"Criação do objeto '{model.SelectedObjectName}' concluída com sucesso.";
                 model.ResultStatusType = "success";
                 model.ResponseJson = FormatJson(result.ResponseBody, document);
             }
@@ -127,13 +126,12 @@ namespace Integracao.ControlID.PoC.Controllers
         public async Task<IActionResult> CreateOrModify(OfficialObjectsViewModel model)
         {
             model.ActiveSection = "upsert";
-            PopulateDefinitions(model);
-            if (!EnsureConnected(model))
+            if (!PrepareWrite(model))
                 return View("Index", model);
 
             try
             {
-                var payload = BuildObjectPayload(model.SelectedObjectName, ("values", model.UpsertValuesJson));
+                var payload = BuildValuesPayload(model.SelectedObjectName, model.UpsertValuesJson);
 
                 var (result, document) = await _apiService.InvokeJsonAsync("create-or-modify-objects", payload);
                 EnsureSuccess(result, "Erro ao executar create-or-modify");
@@ -156,20 +154,21 @@ namespace Integracao.ControlID.PoC.Controllers
         public async Task<IActionResult> Modify(OfficialObjectsViewModel model)
         {
             model.ActiveSection = "modify";
-            PopulateDefinitions(model);
-            if (!EnsureConnected(model))
+            if (!PrepareWrite(model))
                 return View("Index", model);
 
             try
             {
-                var payload = BuildObjectPayload(
-                    model.SelectedObjectName,
-                    ("where", model.ModifyWhereJson),
-                    ("values", model.ModifyValuesJson));
+                var payload = JsonSerializer.Serialize(new
+                {
+                    @object = model.SelectedObjectName,
+                    where = ParseFilter(model.SelectedObjectName, model.ModifyWhereJson),
+                    values = ParseValues(model.ModifyValuesJson, allowList: false)
+                });
 
                 var (result, document) = await _apiService.InvokeJsonAsync("modify-objects", payload);
                 EnsureSuccess(result, "Erro ao modificar objetos");
-                model.ResultMessage = $"Alteracao do objeto '{model.SelectedObjectName}' concluida com sucesso.";
+                model.ResultMessage = $"Alteração do objeto '{model.SelectedObjectName}' concluída com sucesso.";
                 model.ResultStatusType = "success";
                 model.ResponseJson = FormatJson(result.ResponseBody, document);
             }
@@ -188,8 +187,7 @@ namespace Integracao.ControlID.PoC.Controllers
         public async Task<IActionResult> Destroy(OfficialObjectsViewModel model)
         {
             model.ActiveSection = "destroy";
-            PopulateDefinitions(model);
-            if (!EnsureConnected(model))
+            if (!PrepareWrite(model))
                 return View("Index", model);
 
             var expectedConfirmation = HighImpactOperationGuard.BuildDestroyObjectsConfirmation(model.SelectedObjectName);
@@ -201,11 +199,15 @@ namespace Integracao.ControlID.PoC.Controllers
 
             try
             {
-                var payload = BuildObjectPayload(model.SelectedObjectName, ("where", model.DestroyWhereJson));
+                var payload = JsonSerializer.Serialize(new
+                {
+                    @object = model.SelectedObjectName,
+                    where = ParseFilter(model.SelectedObjectName, model.DestroyWhereJson)
+                });
 
                 var (result, document) = await _apiService.InvokeJsonAsync("destroy-objects", payload);
                 EnsureSuccess(result, "Erro ao remover objetos");
-                model.ResultMessage = $"Remocao do objeto '{model.SelectedObjectName}' concluida com sucesso.";
+                model.ResultMessage = $"Remoção do objeto '{model.SelectedObjectName}' concluída com sucesso.";
                 model.ResultStatusType = "success";
                 model.ResponseJson = FormatJson(result.ResponseBody, document);
             }
@@ -218,26 +220,86 @@ namespace Integracao.ControlID.PoC.Controllers
             return View("Index", model);
         }
 
-        private static string BuildObjectPayload(
-            string objectName,
-            params (string Name, string? Json)[] properties)
+        private bool PrepareWrite(OfficialObjectsViewModel model)
         {
-            var payload = new Dictionary<string, object?>(StringComparer.Ordinal)
-            {
-                ["object"] = objectName
-            };
+            model.ResponseJson = model.ResultMessage = model.ResultStatusType = model.ErrorMessage = string.Empty;
+            model.Definitions = Definitions;
+            if (!EnsureConnected(model))
+                return false;
 
-            foreach (var property in properties)
+            var definition = Definitions.FirstOrDefault(item =>
+                item.Name.Equals(model.SelectedObjectName, StringComparison.OrdinalIgnoreCase));
+            if (definition == null)
             {
-                if (string.IsNullOrWhiteSpace(property.Json))
-                    continue;
-
-                using var document = JsonDocument.Parse(property.Json);
-                payload[property.Name] = document.RootElement.Clone();
+                model.ErrorMessage = "Selecione um objeto do catálogo antes de enviar a operação.";
+                return false;
             }
 
-            return JsonSerializer.Serialize(payload);
+            model.SelectedObjectName = definition.Name;
+            return true;
         }
+
+        private static string BuildValuesPayload(string objectName, string json) =>
+            JsonSerializer.Serialize(new { @object = objectName, values = ParseValues(json, allowList: true) });
+
+        private static JsonElement ParseRequiredJson(string? json)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+                throw new InvalidOperationException("Preencha os campos JSON da operação.");
+
+            return JsonSerializer.Deserialize<JsonElement>(json);
+        }
+
+        private static JsonElement ParseFilter(string objectName, string json)
+        {
+            var root = ParseRequiredJson(json);
+            if (root.ValueKind != JsonValueKind.Object ||
+                root.EnumerateObject().Count() != 1 ||
+                !root.TryGetProperty(objectName, out var filter) ||
+                filter.ValueKind != JsonValueKind.Object || !HasConditions(filter))
+                throw new InvalidOperationException("Informe um filtro com condições para o objeto selecionado.");
+
+            return root;
+        }
+
+        private static JsonElement ParseValues(string json, bool allowList)
+        {
+            static bool IsRecord(JsonElement item) =>
+                item.ValueKind == JsonValueKind.Object && item.EnumerateObject().Any();
+
+            var root = ParseRequiredJson(json);
+            if (IsRecord(root))
+                return root;
+            if (!allowList)
+                throw new InvalidOperationException("Informe os valores da alteração em um objeto JSON não vazio.");
+            if (root.ValueKind == JsonValueKind.Array && root.GetArrayLength() > 0 && root.EnumerateArray().All(IsRecord))
+                return root;
+
+            throw new InvalidOperationException("Informe valores em um objeto JSON ou em uma lista de objetos não vazios.");
+        }
+
+        private static bool HasConditions(JsonElement filter)
+        {
+            var fields = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var field in filter.EnumerateObject())
+            {
+                if (string.IsNullOrWhiteSpace(field.Name) || !fields.Add(field.Name))
+                    return false;
+
+                if (!HasConditionValue(field.Value))
+                    return false;
+            }
+
+            return fields.Count > 0;
+        }
+
+        private static bool HasConditionValue(JsonElement value) => value.ValueKind switch
+        {
+            JsonValueKind.Object => HasConditions(value),
+            JsonValueKind.Array => value.GetArrayLength() > 0 && value.EnumerateArray().All(HasConditionValue),
+            JsonValueKind.Null => false,
+            _ => true
+        };
 
         private static string BuildOperatorAreaPayload(string whereJson)
         {
@@ -351,7 +413,7 @@ namespace Integracao.ControlID.PoC.Controllers
             if (_apiService.TryGetConnection(out _, out _))
                 return true;
 
-            model.ErrorMessage = "E necessario conectar-se e autenticar com um equipamento Control iD.";
+            model.ErrorMessage = "É necessário conectar-se e autenticar com um equipamento Control iD.";
             return false;
         }
 

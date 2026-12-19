@@ -80,7 +80,7 @@ namespace Integracao.ControlID.PoC.Services.Navigation
 
         private static string BuildRouteKey(string? controller, string? action)
         {
-            return $"{controller ?? string.Empty}:{action ?? string.Empty}";
+            return $"{controller}:{action}";
         }
 
         private static IReadOnlyList<NavigationDomainViewModel> BuildDomains()
