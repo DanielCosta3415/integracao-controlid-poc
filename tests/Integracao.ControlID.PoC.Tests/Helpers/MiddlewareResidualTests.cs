@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Integracao.ControlID.PoC.Helpers;
 using Integracao.ControlID.PoC.Middlewares;
+using Integracao.ControlID.PoC.Services.Performance;
 using Integracao.ControlID.PoC.Tests.TestSupport;
 using Integracao.ControlID.PoC.ViewModels.Shared;
 using Microsoft.AspNetCore.Http;
@@ -11,6 +12,19 @@ namespace Integracao.ControlID.PoC.Tests.Helpers;
 
 public sealed class MiddlewareResidualTests
 {
+    [Fact]
+    public void Timing_does_not_append_metrics_after_response_started()
+    {
+        var context = new DefaultHttpContext();
+        var response = new StartedResponse();
+        response.Headers["Server-Timing"] = "initial;dur=1";
+        context.Features.Set<IHttpResponseFeature>(response);
+
+        ServerTimingHeaderWriter.AppendMetric(context.Response, "late", TimeSpan.FromSeconds(1));
+
+        Assert.Equal("initial;dur=1", response.Headers["Server-Timing"].ToString());
+    }
+
     [Fact]
     public async Task ApiSession_WaitsForUnavailableSessionBeforeDispatch()
     {

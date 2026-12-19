@@ -28,7 +28,7 @@ public sealed partial class RazorComponentTests(PocWebApplicationFactory factory
 {
     private async Task<string> RenderAsync(string path, object model,
         Action<ViewDataDictionary, ITempDataDictionary>? configure = null, ISession? session = null,
-        RouteData? routeData = null, IServiceProvider? hostServices = null)
+        RouteData? routeData = null, IServiceProvider? hostServices = null, bool includeLayout = false)
     {
         await using var scope = (hostServices ?? factory.Services).CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -47,7 +47,7 @@ public sealed partial class RazorComponentTests(PocWebApplicationFactory factory
         http.Request.RouteValues = routes.Values;
         var action = new ActionContext(http, routes, new ActionDescriptor());
         var engine = services.GetRequiredService<ICompositeViewEngine>();
-        var view = engine.GetView(null, $"/Views/{path}.cshtml", isMainPage: false).View;
+        var view = engine.GetView(null, $"/Views/{path}.cshtml", isMainPage: includeLayout).View;
         Assert.NotNull(view);
         var data = new ViewDataDictionary(services.GetRequiredService<IModelMetadataProvider>(), action.ModelState)
         {
@@ -342,6 +342,48 @@ public sealed partial class RazorComponentTests(PocWebApplicationFactory factory
         Assert.Equal(2, complete.Split(marker).Length);
         var link = complete[complete.IndexOf(marker, StringComparison.Ordinal)..];
         Assert.Contains($"data-module-key=\"{module.Key}\"", link[..link.IndexOf("</a>", StringComparison.Ordinal)]);
+    }
+
+    [Fact]
+    public async Task Login_without_return_path_posts_back_to_the_local_root()
+    {
+        var login = await RenderAsync("Auth/LocalLogin", new ViewModels.Auth.LoginViewModel());
+        AssertProtectedForm(login, "/Auth/LocalLogin?returnUrl=%2F");
+    }
+
+    [Theory]
+    [InlineData(null, null, "Home", "Index")]
+    [InlineData("Home", null, "Home", "Index")]
+    [InlineData("Users", null, "Users", "Index")]
+    [InlineData(null, "About", "Home", "About")]
+    public async Task Layout_defaults_only_missing_route_values(
+        string? controller, string? action, string expectedController, string expectedAction)
+    {
+        var routes = new RouteData();
+        if (controller != null)
+            routes.Values["controller"] = controller;
+        if (action != null)
+            routes.Values["action"] = action;
+        var html = await RenderAsync("Home/About", new object(), routeData: routes,
+            session: new TestSupport.TestSession(), includeLayout: true);
+        var body = System.Text.RegularExpressions.Regex.Match(html, @"<body\b[^>]*>").Value;
+        Assert.Contains($"data-controller=\"{expectedController}\"", body);
+        Assert.Contains($"data-action=\"{expectedAction}\"", body);
+        Assert.Contains("Sobre a PoC Control iD", html);
+    }
+
+    [Fact]
+    public async Task Ad_mode_without_result_type_displays_an_informational_status()
+    {
+        var html = await RenderAsync("Media/AdMode", new AdVideoManageViewModel
+        {
+            ResultStatusType = " ",
+            ResultMessage = "<notice>"
+        });
+        var notice = System.Text.RegularExpressions.Regex.Match(html, @"<div\b[^>]*>\s*&lt;notice&gt;\s*</div>").Value;
+        Assert.Contains("alert-info", notice);
+        Assert.Contains("role=\"status\"", notice);
+        Assert.DoesNotContain("data-outcome=\"success\"", html);
     }
 
     [Fact]

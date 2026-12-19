@@ -1,4 +1,6 @@
 using System.Data;
+using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using Integracao.ControlID.PoC.Data;
 using Integracao.ControlID.PoC.Models.Database;
 using Integracao.ControlID.PoC.Options;
@@ -12,6 +14,46 @@ namespace Integracao.ControlID.PoC.Tests.Services.Database;
 
 public sealed class RecoveryBoundaryTests
 {
+    [Fact]
+    public async Task Registration_rejects_non_native_connections_before_opening_or_writing()
+    {
+        using var connection = new UnsupportedConnection();
+        var options = new DbContextOptionsBuilder<IntegracaoControlIDContext>()
+            .UseSqlite(connection)
+            .Options;
+        await using var context = new IntegracaoControlIDContext(options, TestDataProtection.CreateSensitiveDataProtector());
+        var repository = new UserRepository(context, NullLogger<UserRepository>.Instance);
+        var candidate = new UserLocal { Username = "fixture", Email = "fixture@example.test" };
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            repository.RegisterLocalUserAsync(candidate, allowAdditionalUsers: false,
+                allowBootstrapAdministrator: true, cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Contains("requires SQLite", error.Message);
+        Assert.Empty(context.ChangeTracker.Entries());
+        Assert.Equal(0, connection.OpenAttempts);
+    }
+
+    private sealed class UnsupportedConnection : DbConnection
+    {
+        [AllowNull]
+        public override string ConnectionString { get; set; } = "Data Source=:memory:";
+        public override string Database => "fixture";
+        public override string DataSource => ":memory:";
+        public override string ServerVersion => "1.0";
+        public override ConnectionState State => ConnectionState.Closed;
+        public int OpenAttempts { get; private set; }
+        public override void Open()
+        {
+            OpenAttempts++;
+            throw new NotSupportedException();
+        }
+        public override void Close() { }
+        public override void ChangeDatabase(string databaseName) => throw new NotSupportedException();
+        protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => throw new NotSupportedException();
+        protected override DbCommand CreateDbCommand() => throw new NotSupportedException();
+    }
+
     [Fact]
     public void Snapshot_MissingSourceDoesNotCreateEitherDatabase()
     {

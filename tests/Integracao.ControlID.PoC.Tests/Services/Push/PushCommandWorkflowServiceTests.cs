@@ -9,6 +9,21 @@ namespace Integracao.ControlID.PoC.Tests.Services.Push;
 
 public class PushCommandWorkflowServiceTests
 {
+    [Theory]
+    [InlineData(null, PushCommandStatuses.Completed)]
+    [InlineData("  ", PushCommandStatuses.Completed)]
+    [InlineData(" Completed ", PushCommandStatuses.Completed)]
+    [InlineData("SUCCESS", PushCommandStatuses.Completed)]
+    [InlineData("Failed", PushCommandStatuses.Failed)]
+    [InlineData(" error ", PushCommandStatuses.Failed)]
+    [InlineData("FAIL", PushCommandStatuses.Failed)]
+    [InlineData("queued", null)]
+    [InlineData("delivery_uncertain", null)]
+    public void NormalizeResultStatus_AcceptsOnlyTerminalAliasesOrTheLegacyDefault(string? status, string? expected)
+    {
+        Assert.Equal(expected, PushCommandWorkflowService.NormalizeResultStatus(status));
+    }
+
     [Fact]
     public async Task QueueAsync_RejectsInvalidJsonWithoutPersisting()
     {

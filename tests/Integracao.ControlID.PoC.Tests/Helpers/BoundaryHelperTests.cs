@@ -10,6 +10,12 @@ public class BoundaryHelperTests
     private sealed record Item(long ItemId, string Label);
 
     [Fact]
+    public void Missing_file_name_is_rejected_even_when_empty_extension_is_listed()
+    {
+        Assert.False(FileHelper.IsExtensionAllowed(null!, ".png", ""));
+    }
+
+    [Fact]
     public void Mvc_envelopes_keep_data_and_diagnostics_separate()
     {
         var item = new Item(42, "Operação");

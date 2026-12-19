@@ -4,6 +4,21 @@ namespace Integracao.ControlID.PoC.Tests.Helpers;
 
 public class CryptoHelperTests
 {
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void Legacy_hash_without_salt_matches_the_sha256_test_vector(string? salt)
+    {
+        Assert.Equal("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            CryptoHelper.ComputeSha256Hash("abc", salt));
+    }
+
+    [Fact]
+    public void Missing_hash_is_not_a_pbkdf2_record()
+    {
+        Assert.False(CryptoHelper.IsPbkdf2Hash(null));
+    }
+
     [Fact]
     public void VerifyPassword_AcceptsPbkdf2Hash()
     {
