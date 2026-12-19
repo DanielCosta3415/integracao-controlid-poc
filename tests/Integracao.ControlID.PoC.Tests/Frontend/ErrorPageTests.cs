@@ -16,6 +16,26 @@ public sealed class ErrorPageTests : IClassFixture<PocWebApplicationFactory>
     public ErrorPageTests(PocWebApplicationFactory factory) => _factory = factory;
 
     [Theory]
+    [InlineData(403)]
+    [InlineData(404)]
+    public void Client_errors_prefer_the_active_trace_over_the_request_identifier(int status)
+    {
+        using var activity = new Activity("fixture-client-error").Start();
+        var context = new DefaultHttpContext { TraceIdentifier = "fallback" };
+        using var controller = new ErrorsController(NullLogger<ErrorsController>.Instance)
+        {
+            ControllerContext = new ControllerContext { HttpContext = context }
+        };
+
+        var result = status == 403 ? controller.AccessDenied() : controller.NotFoundPage();
+        var model = Assert.IsType<ErrorViewModel>(Assert.IsType<ViewResult>(result).Model);
+
+        Assert.Equal(status, context.Response.StatusCode);
+        Assert.True(model.ShowRequestId);
+        Assert.Equal(activity.Id, model.RequestId);
+    }
+
+    [Theory]
     [InlineData("not-found", 404)]
     [InlineData("denied", 403)]
     [InlineData("general", 500)]

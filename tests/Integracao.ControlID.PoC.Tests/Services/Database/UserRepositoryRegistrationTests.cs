@@ -139,6 +139,19 @@ public sealed class UserRepositoryRegistrationTests
         Assert.Equal("newer-fixture-hash", (await first.GetUserByIdAsync(stale.Id))!.PasswordHash);
     }
 
+    [Fact]
+    public async Task Bound_ticket_without_a_principal_is_rejected_before_expiry()
+    {
+        using var database = new SqliteTestDatabase();
+        var repository = new UserRepository(database.Context, NullLogger<UserRepository>.Instance);
+        var user = await repository.AddUserAsync(CreateUser("fixture", "fixture@example.invalid"));
+        var issued = DateTimeOffset.UnixEpoch.AddDays(1);
+        var properties = new AuthenticationProperties { IssuedUtc = issued };
+        LocalAuthTicket.Bind(properties, user);
+
+        Assert.False(await LocalAuthTicket.IsCurrentAsync(null, properties, repository, issued.AddMinutes(1)));
+    }
+
     [Theory]
     [InlineData("current", true)]
     [InlineData("password", false)]

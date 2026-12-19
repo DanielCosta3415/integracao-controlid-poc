@@ -98,6 +98,21 @@ public class UploadBoundaryTests
         Assert.Equal(expected, validation.BuildSafeFileName(Upload(Stream.Null, name, "image/png"), "fallback.png"));
     }
 
+    [Fact]
+    public void Missing_filename_rejects_png_signature_and_uses_display_fallback()
+    {
+        byte[] pngHeader = [137, 80, 78, 71, 13, 10, 26, 10];
+        using var stream = new MemoryStream(pngHeader);
+        var file = Upload(stream, null!, "image/png");
+        var validation = UploadedFileValidation.Png("Invalid PNG");
+        validation.Validate(Upload(stream, "logo.png", "image/png"), pngHeader);
+
+        var error = Assert.Throws<InvalidOperationException>(() => validation.Validate(file, pngHeader));
+
+        Assert.Equal(validation.InvalidMessage, error.Message);
+        Assert.Equal("fallback.png", validation.BuildSafeFileName(file, "fallback.png"));
+    }
+
     [Theory]
     [InlineData(116, true)]
     [InlineData(117, false)]
