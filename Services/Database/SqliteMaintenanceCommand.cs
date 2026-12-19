@@ -3,7 +3,6 @@ using Integracao.ControlID.PoC.Data;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Integracao.ControlID.PoC.Services.Database;
 
@@ -59,16 +58,11 @@ internal static class SqliteMaintenanceCommand
         using var context = new IntegracaoControlIDContext(
             new DbContextOptionsBuilder<IntegracaoControlIDContext>().UseSqlite(connection).Options,
             new SensitiveDataProtector(new EphemeralDataProtectionProvider()));
-        foreach (var entity in context.Model.GetEntityTypes())
+        // Validate the physical schema once per table, including shared and shadow columns.
+        foreach (var table in context.Model.GetRelationalModel().Tables)
         {
-            var table = entity.GetTableName();
-            if (table is null)
-                continue;
-
-            var store = StoreObjectIdentifier.Table(table, entity.GetSchema());
-            var columns = entity.GetProperties().Select(property => property.GetColumnName(store))
-                .OfType<string>().Select(name => "src." + Quote(name)).Distinct();
-            command.CommandText = $"SELECT {string.Join(", ", columns)} FROM {Quote(table)} AS src LIMIT 0;";
+            var columns = table.Columns.Select(column => "src." + Quote(column.Name));
+            command.CommandText = $"SELECT {string.Join(", ", columns)} FROM {Quote(table.Name)} AS src LIMIT 0;";
             using var shape = command.ExecuteReader();
         }
 

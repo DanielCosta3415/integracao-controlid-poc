@@ -13,6 +13,29 @@ namespace Integracao.ControlID.PoC.Tests.GuardianApi;
 
 public sealed class ServiceResidualTests
 {
+    [Fact]
+    public async Task LoadObjects_keeps_the_requested_page_when_query_changes_during_device_io()
+    {
+        var device = new DeviceScenario();
+        device.Context.Request.Method = HttpMethods.Get;
+        device.Context.Request.RouteValues["action"] = "Index";
+        device.Context.Request.QueryString = new QueryString("?page=2");
+        device.Handler.Respond = _ =>
+        {
+            device.Context.Request.QueryString = new QueryString("?page=9");
+            return (System.Net.HttpStatusCode.OK, """{"groups":[{"id":101}]}""");
+        };
+
+        var (result, document) = await device.Api.InvokeJsonAsync("load-objects", new { @object = "groups" },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Success);
+        Assert.NotNull(document);
+        var body = JsonSerializer.Deserialize<JsonElement>(Assert.Single(device.Handler.Requests).Body);
+        Assert.Equal(100, body.GetProperty("offset").GetInt32());
+        Assert.Equal(2, device.Context.Items[OfficialObjectPaging.CurrentPageItemKey]);
+    }
+
     [Theory]
     [InlineData("2", 2, 101)]
     [InlineData("0", 1, 100)]

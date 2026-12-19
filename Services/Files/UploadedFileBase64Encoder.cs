@@ -111,17 +111,15 @@ public sealed class UploadedFileValidation
 
     private readonly HashSet<string> _allowedExtensions;
     private readonly HashSet<string> _allowedContentTypes;
-    private readonly UploadedFileContentValidator? _contentValidator;
+    private readonly UploadedFileContentValidator _contentValidator;
 
     private UploadedFileValidation(
         IEnumerable<string> allowedExtensions,
         IEnumerable<string> allowedContentTypes,
         string invalidMessage,
-        UploadedFileContentValidator? contentValidator)
+        UploadedFileContentValidator contentValidator)
     {
-        _allowedExtensions = allowedExtensions
-            .Select(extension => extension.StartsWith('.') ? extension.ToLowerInvariant() : $".{extension.ToLowerInvariant()}")
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _allowedExtensions = allowedExtensions.ToHashSet(StringComparer.OrdinalIgnoreCase);
         _allowedContentTypes = allowedContentTypes.ToHashSet(StringComparer.OrdinalIgnoreCase);
         InvalidMessage = invalidMessage;
         _contentValidator = contentValidator;
@@ -228,7 +226,7 @@ public sealed class UploadedFileValidation
             throw new InvalidOperationException(InvalidMessage);
         }
 
-        if (_contentValidator != null && !_contentValidator(bytes, extension))
+        if (!_contentValidator(bytes, extension))
             throw new InvalidOperationException(InvalidMessage);
     }
 

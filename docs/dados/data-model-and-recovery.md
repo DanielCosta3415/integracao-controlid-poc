@@ -174,6 +174,11 @@ Restore sobrescreve estado local e exige confirmação humana. Procedimento reco
 
 ## Atividade de backup, restauração e reversão
 
+Na verificação da cópia restaurada, a PoC consulta as tabelas e colunas
+do modelo relacional do EF Core com `LIMIT 0`. Isso detecta a ausência de
+uma tabela ou coluna esperada sem ler os registros nessa etapa. Não confirma
+os tipos, os valores padrão ou todas as restrições do esquema.
+
 ```mermaid
 flowchart TD
     Change["Mudança de schema, implantação ou incidente"]

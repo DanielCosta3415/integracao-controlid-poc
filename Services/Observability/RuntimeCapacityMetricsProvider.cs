@@ -67,10 +67,9 @@ public static class RuntimeCapacityMetricsProvider
         var directory = Path.GetFullPath(path);
         while (!Directory.Exists(directory) && Path.GetDirectoryName(directory) is { } parent)
             directory = parent;
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var drive = DriveInfo.GetDrives()
-            .Where(candidate => IsWithinMount(directory, candidate.Name, comparison))
-            .MaxBy(candidate => candidate.Name.Length);
+        var drives = DriveInfo.GetDrives();
+        var mount = SelectMount(directory, drives.Select(drive => drive.Name), OperatingSystem.IsWindows());
+        var drive = Array.Find(drives, candidate => candidate.Name == mount);
         return drive is null || !drive.IsReady ? null : (drive.TotalSize, drive.AvailableFreeSpace);
     }
 
@@ -102,12 +101,16 @@ public static class RuntimeCapacityMetricsProvider
         }
     }
 
-    private static bool IsWithinMount(string directory, string mount, StringComparison comparison)
+    internal static string? SelectMount(string directory, IEnumerable<string> mounts, bool ignoreCase)
     {
-        var normalized = Path.TrimEndingDirectorySeparator(mount);
-        return directory.Equals(normalized, comparison) ||
-               directory.StartsWith(Path.EndsInDirectorySeparator(normalized)
-                   ? normalized : normalized + Path.DirectorySeparatorChar, comparison);
+        var comparison = ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return mounts.Where(mount =>
+        {
+            var normalized = Path.TrimEndingDirectorySeparator(mount);
+            return directory.Equals(normalized, comparison) ||
+                   directory.StartsWith(Path.EndsInDirectorySeparator(normalized)
+                       ? normalized : normalized + Path.DirectorySeparatorChar, comparison);
+        }).MaxBy(mount => mount.Length);
     }
 
     private static IEnumerable<string> ResolveSqliteFileSet(IConfiguration? configuration, string contentRoot)

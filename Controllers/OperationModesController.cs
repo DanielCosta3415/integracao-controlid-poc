@@ -372,7 +372,6 @@ namespace Integracao.ControlID.PoC.Controllers
                 model.CurrentModeKey = "unknown";
                 model.CurrentModeLabel = "Aguardando equipamento";
                 model.CurrentModeDescription = "A PoC precisa de um equipamento conectado para identificar o modo de operação atual.";
-                model.CurrentModeTone = "neutral";
                 model.CurrentModeEvidence = "Sem equipamento conectado.";
                 PopulateCallbackStatus(model, []);
                 PopulateStaticProfiles(model);
@@ -482,7 +481,6 @@ namespace Integracao.ControlID.PoC.Controllers
                 model.CurrentModeKey = "unknown";
                 model.CurrentModeLabel = "Modo não confirmado";
                 model.CurrentModeDescription = "Não foi possível ler os indicadores de modo no equipamento.";
-                model.CurrentModeTone = "neutral";
                 model.CurrentModeEvidence = "Configuração remota indisponível ou incompleta.";
                 return;
             }
@@ -498,13 +496,6 @@ namespace Integracao.ControlID.PoC.Controllers
             model.CurrentModeKey = snapshot.Key;
             model.CurrentModeLabel = snapshot.Label;
             model.CurrentModeDescription = snapshot.Description;
-            model.CurrentModeTone = snapshot.Key switch
-            {
-                "standalone" => "warning",
-                "pro" => "success",
-                "enterprise" => "danger",
-                _ => "neutral"
-            };
             model.CurrentModeEvidence = $"online={(model.OnlineEnabled ? "1" : "0")} | local_identification={(model.LocalIdentificationEnabled ? "1" : "0")} | server_id={(model.CurrentServerId?.ToString() ?? "-")}";
         }
 
@@ -556,6 +547,7 @@ namespace Integracao.ControlID.PoC.Controllers
                     SubmitAriaLabel = "Aplicar o perfil Enterprise neste equipamento"
                 }
             };
+            model.CurrentModeTone = model.Profiles.FirstOrDefault(profile => profile.IsCurrent)?.Tone ?? "neutral";
         }
 
         private void PopulateCallbackStatus(OperationModesViewModel model, IEnumerable<MonitorEventLocal> events)

@@ -9,6 +9,22 @@ public sealed class CapacityFailureTests : IDisposable
 
     public void Dispose() => OperationalMetrics.ResetForTests();
 
+    [Fact]
+    public void Mount_selection_respects_directory_boundaries_case_and_nested_volumes()
+    {
+        var root = Path.GetPathRoot(Path.GetFullPath("."))!;
+        var data = Path.Combine(root, "data");
+        var nested = Path.Combine(data, "logs");
+        string[] mounts = [nested, root, data + Path.DirectorySeparatorChar];
+        Assert.Equal(nested, RuntimeCapacityMetricsProvider.SelectMount(nested, mounts, false));
+        Assert.Equal(nested, RuntimeCapacityMetricsProvider.SelectMount(Path.Combine(nested, "archive"), mounts, false));
+        Assert.Equal(root, RuntimeCapacityMetricsProvider.SelectMount(data + "base", mounts, false));
+        var upper = Path.Combine(root, "DATA", "logs");
+        Assert.Equal(nested, RuntimeCapacityMetricsProvider.SelectMount(upper, mounts, true));
+        Assert.Equal(root, RuntimeCapacityMetricsProvider.SelectMount(upper, mounts, false));
+        Assert.Null(RuntimeCapacityMetricsProvider.SelectMount(root, [data], false));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

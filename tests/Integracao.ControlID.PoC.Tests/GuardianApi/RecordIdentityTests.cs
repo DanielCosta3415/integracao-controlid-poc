@@ -7,6 +7,37 @@ namespace Integracao.ControlID.PoC.Tests.GuardianApi;
 
 public class RecordIdentityTests
 {
+    [Theory]
+    [InlineData("Details")]
+    [InlineData("Edit")]
+    [InlineData("Delete")]
+    public async Task Group_lookup_does_not_inherit_list_offset(string action)
+    {
+        var device = new DeviceScenario();
+        using var groups = device.Attach(new GroupsController(device.Api, NullLogger<GroupsController>.Instance));
+        device.Context.Request.Method = "GET";
+        device.Context.Request.RouteValues["action"] = action;
+        device.Context.Request.QueryString = new Microsoft.AspNetCore.Http.QueryString("?page=2");
+        device.Handler.Respond = request =>
+        {
+            var body = JsonSerializer.Deserialize<JsonElement>(request.Body);
+            var found = body.GetProperty("offset").GetInt32() == 0;
+            return (System.Net.HttpStatusCode.OK, found ? """{"groups":[{"id":7,"name":"fixture"}]}""" : """{"groups":[]}""");
+        };
+
+        var result = await (action switch
+        {
+            "Edit" => groups.Edit(7),
+            "Delete" => groups.Delete((long?)7),
+            _ => groups.Details(7)
+        });
+        Assert.IsType<ViewResult>(result);
+        var query = JsonSerializer.Deserialize<JsonElement>(Assert.Single(device.Handler.Requests).Body);
+        Assert.Equal(7, query.GetProperty("where").GetProperty("groups").GetProperty("id").GetInt32());
+        Assert.Equal(101, query.GetProperty("limit").GetInt32());
+        Assert.Equal(0, query.GetProperty("offset").GetInt32());
+    }
+
     private static Func<long?, Task<IActionResult>> DetailsFor(DeviceScenario device, string collection) =>
         collection switch
         {

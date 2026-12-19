@@ -8,7 +8,10 @@ equipamento Control iD.
 
 ## Melhorias protegidas
 
-- paginação oficial de 100 itens com lookahead;
+- paginação oficial de 100 itens com um registro adicional para detectar a
+  próxima página; a página é lida uma vez por chamada e reutilizada na resposta.
+  Em requisições GET do MVC, somente a ação `Index` aplica o número de página
+  da consulta. Detalhes, edição e exclusão mantêm a primeira janela limitada;
 - páginas locais limitadas e consultas `AsNoTracking()`;
 - transferência binária direta em blocos, limitada a 256 MiB;
 - respostas JSON paginadas sem cópia adicional de `JsonDocument`;

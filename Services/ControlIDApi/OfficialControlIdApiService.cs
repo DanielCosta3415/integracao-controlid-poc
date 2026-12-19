@@ -195,6 +195,14 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
             string additionalQuery = "",
             CancellationToken cancellationToken = default)
         {
+            return await InvokeCoreAsync(endpointId, deviceAddress, sessionString, payload, additionalQuery,
+                GetPaging(endpointId), cancellationToken);
+        }
+
+        private async Task<OfficialApiInvocationResult> InvokeCoreAsync(
+            string endpointId, string deviceAddress, string sessionString, object? payload,
+            string additionalQuery, (HttpContext Context, int Page)? paging, CancellationToken cancellationToken)
+        {
             var endpoint = _catalogService.GetById(endpointId);
             if (endpoint == null)
             {
@@ -209,8 +217,8 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
             }
 
             var serializedPayload = SerializePayload(payload);
-            if (ShouldApplyObjectPaging(endpointId, out var page))
-                serializedPayload = OfficialObjectPaging.ApplyRequest(serializedPayload, page);
+            if (paging is { } window)
+                serializedPayload = OfficialObjectPaging.ApplyRequest(serializedPayload, window.Page);
 
             return await _invokerService.InvokeAsync(
                 endpoint,
@@ -256,7 +264,9 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
             string additionalQuery = "",
             CancellationToken cancellationToken = default)
         {
-            var result = await InvokeDirectAsync(endpointId, deviceAddress, sessionString, payload, additionalQuery, cancellationToken);
+            var paging = GetPaging(endpointId);
+            var result = await InvokeCoreAsync(endpointId, deviceAddress, sessionString, payload, additionalQuery,
+                paging, cancellationToken);
 
             if (!result.Success || result.ResponseBodyIsBase64 || string.IsNullOrWhiteSpace(result.ResponseBody))
             {
@@ -267,8 +277,8 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
             {
                 using var document = JsonDocument.Parse(result.ResponseBody);
                 var payloadDocument = new OfficialApiJsonPayload(document.RootElement.Clone());
-                if (ShouldApplyObjectPaging(endpointId, out var page) && _httpContextAccessor.HttpContext is { } httpContext)
-                    payloadDocument = OfficialObjectPaging.ApplyResponse(payloadDocument, page, httpContext);
+                if (paging is { } window)
+                    payloadDocument = OfficialObjectPaging.ApplyResponse(payloadDocument, window.Page, window.Context);
 
                 return (result, payloadDocument);
             }
@@ -293,16 +303,19 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
             };
         }
 
-        private bool ShouldApplyObjectPaging(string endpointId, out int page)
+        private (HttpContext Context, int Page)? GetPaging(string endpointId)
         {
             var httpContext = _httpContextAccessor.HttpContext;
-            var isPagedRequest = string.Equals(endpointId, "load-objects", StringComparison.Ordinal) &&
-                                 httpContext != null &&
-                                 HttpMethods.IsGet(httpContext.Request.Method);
-            page = isPagedRequest && int.TryParse(httpContext?.Request.Query["page"], out var requestedPage)
+            if (endpointId != "load-objects" || httpContext == null || !HttpMethods.IsGet(httpContext.Request.Method))
+                return null;
+
+            // Keep the bounded first window on single-record screens even after navigation from a list.
+            var action = httpContext.Request.RouteValues["action"] as string;
+            var page = (action is null || action.Equals("Index", StringComparison.OrdinalIgnoreCase)) &&
+                int.TryParse(httpContext.Request.Query["page"], out var requestedPage)
                 ? OfficialObjectPaging.NormalizePage(requestedPage)
                 : 1;
-            return isPagedRequest;
+            return (httpContext, page);
         }
     }
 }
