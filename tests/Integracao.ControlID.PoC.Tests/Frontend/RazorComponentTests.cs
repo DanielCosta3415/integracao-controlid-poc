@@ -28,9 +28,9 @@ public sealed partial class RazorComponentTests(PocWebApplicationFactory factory
 {
     private async Task<string> RenderAsync(string path, object model,
         Action<ViewDataDictionary, ITempDataDictionary>? configure = null, ISession? session = null,
-        RouteData? routeData = null)
+        RouteData? routeData = null, IServiceProvider? hostServices = null)
     {
-        await using var scope = factory.Services.CreateAsyncScope();
+        await using var scope = (hostServices ?? factory.Services).CreateAsyncScope();
         var services = scope.ServiceProvider;
         var http = new DefaultHttpContext { RequestServices = services };
         http.Request.Host = new HostString("localhost");

@@ -25,14 +25,22 @@ namespace Integracao.ControlID.PoC.Controllers
     {
         // A API não oferece uma operação atômica de consulta e criação.
         private static readonly SemaphoreSlim ServerCreation = new(1, 1);
-        private static readonly string[] RelevantCallbackPaths =
-        {
-            "/new_user_identified.fcgi",
-            "/new_card.fcgi",
-            "/new_biometric_image.fcgi",
-            "/device_is_alive.fcgi",
-            "/api/notifications/operation_mode"
-        };
+        private sealed record CallbackDefinition(
+            string Path, string Title, string Description, string SignalLabel, string SignalTone = "success");
+
+        private static readonly CallbackDefinition[] Callbacks =
+        [
+            new("/new_user_identified.fcgi", "Identificação Pro",
+                "Callback oficial para identificar localmente em modo Pro.", "Usuário identificado (Pro)"),
+            new("/new_card.fcgi", "Identificação por cartão",
+                "Evento online para cartões processados pelo servidor.", "Cartão online"),
+            new("/new_biometric_image.fcgi", "Imagem biométrica",
+                "Recepção de imagem biométrica para fluxos Enterprise e testes faciais.", "Imagem biométrica"),
+            new("/device_is_alive.fcgi", "Keep-alive do dispositivo",
+                "Callback de contingência para verificar se o equipamento segue vivo no modo online.", "Keep-alive"),
+            new("/api/notifications/operation_mode", "Monitor de modo",
+                "Notificação oficial de mudança de modo via monitor compatível.", "Monitor de modo", "danger")
+        ];
 
         private readonly OfficialControlIdApiService _apiService;
         private readonly OperationModesPayloadFactory _payloadFactory;
@@ -356,7 +364,7 @@ namespace Integracao.ControlID.PoC.Controllers
         {
             ApplyRuntimeDefaults(model);
 
-            if (!_apiService.TryGetConnection(out _, out _))
+            if (!_apiService.TryGetConnection(out var deviceAddress, out var sessionString))
             {
                 model.IsConnected = false;
                 model.SessionValidated = false;
@@ -366,8 +374,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 model.CurrentModeDescription = "A PoC precisa de um equipamento conectado para identificar o modo de operação atual.";
                 model.CurrentModeTone = "neutral";
                 model.CurrentModeEvidence = "Sem equipamento conectado.";
-                model.Readiness = BuildReadiness(Array.Empty<MonitorEventLocal>());
-                model.RecentSignals = Array.Empty<OperationModeSignalViewModel>();
+                PopulateCallbackStatus(model, []);
                 PopulateStaticProfiles(model);
                 return;
             }
@@ -376,12 +383,10 @@ namespace Integracao.ControlID.PoC.Controllers
 
             if (populateRemoteState)
             {
-                await PopulateCurrentStateAsync(model);
+                await PopulateCurrentStateAsync(model, deviceAddress, sessionString);
             }
 
-            var events = await _monitorEventRepository.GetAllMonitorEventsAsync();
-            model.Readiness = BuildReadiness(events);
-            model.RecentSignals = BuildRecentSignals(events);
+            PopulateCallbackStatus(model, await _monitorEventRepository.GetRecentMonitorEventsAsync());
             PopulateStaticProfiles(model);
         }
 
@@ -403,11 +408,8 @@ namespace Integracao.ControlID.PoC.Controllers
         /// Consulta o equipamento para detectar modo atual, sessão, produto e serial.
         /// </summary>
         /// <param name="model">ViewModel que receberá o estado remoto consolidado.</param>
-        private async Task PopulateCurrentStateAsync(OperationModesViewModel model)
+        private async Task PopulateCurrentStateAsync(OperationModesViewModel model, string deviceAddress, string sessionString)
         {
-            if (!_apiService.TryGetConnection(out var deviceAddress, out var sessionString))
-                return;
-
             var configurationTask = _apiService.InvokeJsonDirectAsync("get-configuration", deviceAddress, sessionString, new
             {
                 general = new[] { "online", "local_identification" },
@@ -556,76 +558,53 @@ namespace Integracao.ControlID.PoC.Controllers
             };
         }
 
-        /// <summary>
-        /// Consolida a prontidao dos callbacks usados pelos modos online.
-        /// </summary>
-        /// <param name="events">Eventos de monitoramento persistidos localmente.</param>
-        /// <returns>Itens de prontidao exibidos na tela de modos.</returns>
-        private IReadOnlyList<OperationModeReadinessViewModel> BuildReadiness(IEnumerable<MonitorEventLocal> events)
+        private void PopulateCallbackStatus(OperationModesViewModel model, IEnumerable<MonitorEventLocal> events)
         {
-            return new[]
-            {
-                BuildReadinessItem(events, "Identificação Pro", "Callback oficial para identificar localmente em modo Pro.", "/new_user_identified.fcgi"),
-                BuildReadinessItem(events, "Identificação por cartão", "Evento online para cartões processados pelo servidor.", "/new_card.fcgi"),
-                BuildReadinessItem(events, "Imagem biométrica", "Recepção de imagem biométrica para fluxos Enterprise e testes faciais.", "/new_biometric_image.fcgi"),
-                BuildReadinessItem(events, "Keep-alive do dispositivo", "Callback de contingência para verificar se o equipamento segue vivo no modo online.", "/device_is_alive.fcgi"),
-                BuildReadinessItem(events, "Monitor de modo", "Notificação oficial de mudança de modo via monitor compatível.", "/api/notifications/operation_mode")
-            };
-        }
+            const int signalLimit = 6;
+            var latest = new Dictionary<CallbackDefinition, DateTime>();
+            var signals = new List<OperationModeSignalViewModel>(signalLimit);
 
-        /// <summary>
-        /// Filtra os eventos recentes relevantes para Standalone, Pro e Enterprise.
-        /// </summary>
-        /// <param name="events">Eventos de monitoramento persistidos localmente.</param>
-        /// <returns>Ultimos sinais operacionais associados aos modos.</returns>
-        private IReadOnlyList<OperationModeSignalViewModel> BuildRecentSignals(IEnumerable<MonitorEventLocal> events)
-        {
-            return events
-                .Where(evt => RelevantCallbackPaths.Any(path => EndsWithPath(evt.EventType, path)))
-                .OrderByDescending(evt => evt.ReceivedAt)
-                .Take(6)
-                .Select(evt => new OperationModeSignalViewModel
+            // O repositório já ordena por data decrescente. Preserve a ordem dos empates
+            // e continue procurando callbacks raros mesmo após preencher os seis sinais.
+            foreach (var evt in events)
+            {
+                var eventType = evt.EventType ?? string.Empty;
+                var callback = Array.Find(Callbacks, item =>
+                    eventType.EndsWith(item.Path, StringComparison.OrdinalIgnoreCase));
+                if (callback is null)
+                    continue;
+
+                latest.TryAdd(callback, evt.ReceivedAt);
+                if (signals.Count < signalLimit)
                 {
-                    Label = ToFriendlyPathLabel(evt.EventType),
-                    Description = string.IsNullOrWhiteSpace(evt.DeviceId)
-                        ? "Evento recebido sem identificação explícita do device_id."
-                        : $"Evento recebido do device {evt.DeviceId}.",
-                    Tone = EndsWithPath(evt.EventType, "/api/notifications/operation_mode") ? "danger" : "success",
-                    ReceivedAt = evt.ReceivedAt
-                })
-                .ToList();
-        }
+                    signals.Add(new OperationModeSignalViewModel
+                    {
+                        Label = callback.SignalLabel,
+                        Description = string.IsNullOrWhiteSpace(evt.DeviceId)
+                            ? "Evento recebido sem identificação explícita do device_id."
+                            : $"Evento recebido do device {evt.DeviceId}.",
+                        Tone = callback.SignalTone,
+                        ReceivedAt = evt.ReceivedAt
+                    });
+                }
+            }
 
-        /// <summary>
-        /// Cria um item de prontidao para uma rota de callback especifica.
-        /// </summary>
-        /// <param name="events">Eventos persistidos usados para localizar a ultima ocorrencia.</param>
-        /// <param name="title">Titulo amigavel exibido na UI.</param>
-        /// <param name="description">Descricao operacional da rota.</param>
-        /// <param name="path">Path oficial esperado para o callback.</param>
-        /// <returns>ViewModel de prontidao para a rota informada.</returns>
-        private OperationModeReadinessViewModel BuildReadinessItem(
-            IEnumerable<MonitorEventLocal> events,
-            string title,
-            string description,
-            string path)
-        {
-            var lastEvent = events
-                .Where(evt => EndsWithPath(evt.EventType, path))
-                .OrderByDescending(evt => evt.ReceivedAt)
-                .FirstOrDefault();
-
-            return new OperationModeReadinessViewModel
+            model.RecentSignals = signals;
+            model.Readiness = Callbacks.Select(callback =>
             {
-                Title = title,
-                Description = description,
-                Path = $"{Request.Scheme}://{Request.Host}{path}",
-                Tone = lastEvent == null ? "neutral" : "success",
-                StatusText = lastEvent == null
-                    ? "Aguardando primeiro callback"
-                    : $"Último evento em {lastEvent.ReceivedAt:dd/MM/yyyy HH:mm}",
-                LastReceivedAt = lastEvent?.ReceivedAt
-            };
+                var received = latest.TryGetValue(callback, out var last);
+                return new OperationModeReadinessViewModel
+                {
+                    Title = callback.Title,
+                    Description = callback.Description,
+                    Path = $"{Request.Scheme}://{Request.Host}{callback.Path}",
+                    Tone = received ? "success" : "neutral",
+                    StatusText = received
+                        ? $"Último evento em {last:dd/MM/yyyy HH:mm}"
+                        : "Aguardando primeiro callback",
+                    LastReceivedAt = received ? last : null
+                };
+            }).ToArray();
         }
 
         /// <summary>
@@ -776,23 +755,6 @@ namespace Integracao.ControlID.PoC.Controllers
             return false;
         }
 
-        private static bool EndsWithPath(string? eventType, string path)
-        {
-            return (eventType ?? string.Empty).EndsWith(path, StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static string ToFriendlyPathLabel(string? eventType)
-        {
-            return eventType switch
-            {
-                string value when EndsWithPath(value, "/new_user_identified.fcgi") => "Usuário identificado (Pro)",
-                string value when EndsWithPath(value, "/new_card.fcgi") => "Cartão online",
-                string value when EndsWithPath(value, "/new_biometric_image.fcgi") => "Imagem biométrica",
-                string value when EndsWithPath(value, "/device_is_alive.fcgi") => "Keep-alive",
-                string value when EndsWithPath(value, "/api/notifications/operation_mode") => "Monitor de modo",
-                _ => "Evento operacional"
-            };
-        }
 
     }
 }

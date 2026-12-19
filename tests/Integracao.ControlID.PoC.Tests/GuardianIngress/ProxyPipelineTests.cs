@@ -89,5 +89,22 @@ public class ProxyPipelineTests
         Assert.Equal(200, await Send());
         Assert.Empty(handler.Requests.Last().BodyBytes);
         Assert.NotEqual(nonce, handler.Requests.Last().Headers["X-ControlID-Nonce"]);
+
+        handler.EnqueueResponse(new HttpResponseMessage(HttpStatusCode.Accepted)
+        {
+            Content = new ByteArrayContent([1, 2, 3])
+        });
+        var forwarded = await app.Server.SendAsync(context =>
+        {
+            context.Connection.RemoteIpAddress = IPAddress.Loopback;
+            context.Request.Method = "GET";
+            context.Request.Path = "/notify";
+            context.Request.Headers["X-ControlID-Proxy-Key"] = inbound;
+        }, TestContext.Current.CancellationToken);
+        Assert.Equal(202, forwarded.Response.StatusCode);
+        Assert.Null(forwarded.Response.ContentType);
+        using var body = new MemoryStream();
+        await forwarded.Response.Body.CopyToAsync(body, TestContext.Current.CancellationToken);
+        Assert.Equal(new byte[] { 1, 2, 3 }, body.ToArray());
     }
 }

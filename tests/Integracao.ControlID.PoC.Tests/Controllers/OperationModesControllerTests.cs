@@ -358,6 +358,43 @@ public class OperationModesControllerTests
     }
 
     [Fact]
+    public async Task Index_keeps_rare_callback_readiness_beyond_the_six_signal_window()
+    {
+        using var db = new SqliteTestDatabase();
+        var first = DateTime.UnixEpoch;
+        for (var i = 0; i < 9; i++)
+        {
+            db.Context.MonitorEvents.Add(new()
+            {
+                EventId = Guid.NewGuid(),
+                EventType = i switch
+                {
+                    0 => "monitor:/DEVICE_IS_ALIVE.fcgi",
+                    8 => "monitor:/new_card.fcgi/other",
+                    _ => "monitor:/new_card.fcgi"
+                },
+                ReceivedAt = first.AddMinutes(Math.Min(i, 6)),
+                DeviceId = $"fixture-{i}"
+            });
+        }
+        await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var result = await Create(db, Device("{}")).Index();
+        var model = Assert.IsType<OperationModesViewModel>(Assert.IsType<ViewResult>(result).Model);
+        Assert.Equal(new[] { 6, 6, 5, 4, 3, 2 }.Select(i => first.AddMinutes(i)),
+            model.RecentSignals.Select(signal => signal.ReceivedAt));
+        Assert.All(model.RecentSignals, signal => Assert.Equal("Cartão online", signal.Label));
+        var repository = new MonitorEventRepository(db.Context, NullLogger<MonitorEventRepository>.Instance);
+        var tied = (await repository.GetRecentMonitorEventsAsync())
+            .Where(evt => evt.DeviceId is "fixture-6" or "fixture-7")
+            .Select(evt => $"Evento recebido do device {evt.DeviceId}.");
+        Assert.Equal(tied, model.RecentSignals.Take(2).Select(signal => signal.Description));
+        var keepAlive = Assert.Single(model.Readiness, item => item.Path.EndsWith("/device_is_alive.fcgi", StringComparison.Ordinal));
+        Assert.Equal(first, keepAlive.LastReceivedAt);
+        Assert.Equal("success", keepAlive.Tone);
+        Assert.Equal(3, model.Readiness.Count(item => item.LastReceivedAt is null && item.Tone == "neutral"));
+    }
+
+    [Fact]
     public async Task Index_ReportsLatestPerCallbackAndSixNewestRelevantSignals()
     {
         using var db = new SqliteTestDatabase();
