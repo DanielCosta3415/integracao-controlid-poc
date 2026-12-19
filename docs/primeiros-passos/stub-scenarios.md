@@ -14,6 +14,18 @@ simulador, inclusive as exclusivas do modo permissivo. Nos dois modos,
 os caminhos desconhecidos entram em `/other`, sem
 armazenar caminhos arbitrários nas estatísticas. Isso não altera o roteamento.
 
+O campo `first_routes` contém as quatro primeiras rotas de dispositivo desde
+a inicialização ou o último `/__stub/reset`, na ordem de entrada no simulador.
+O limite corresponde às quatro etapas da sonda. A amostra não inclui chamadas
+administrativas, parâmetros de consulta nem corpos. Rotas desconhecidas recebem
+o rótulo `/other`. O total `arrivals` inclui todas as chegadas desde o último
+reinício, mesmo as que ultrapassam a amostra ou ainda estão em andamento.
+Os contadores em `requests` são atualizados ao fim de cada
+processamento, inclusive em caso de cancelamento. Em testes concorrentes,
+a ordem de conclusão pode ser diferente da ordem de entrada. Enquanto a primeira
+chamada de uma rota está em andamento, a contagem pode ser zero. Uma conclusão
+tardia após o reinício não incrementa os contadores do novo cenário.
+
 | Método e rota | Finalidade |
 | --- | --- |
 | `GET /__stub/status` | Estado, perfil, massa, cenário e métricas por rota |

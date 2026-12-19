@@ -79,19 +79,6 @@ public sealed class StartupContractTests
     }
 
     [Fact]
-    public void Migration_only_mode_requires_migrations_to_be_enabled()
-    {
-        using var factory = new PocWebApplicationFactory();
-        using var app = factory.WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("Database:ApplyMigrationsOnStartup", "false");
-            builder.UseSetting("Database:ExitAfterMigrations", "true");
-        });
-        var error = Assert.Throws<InvalidOperationException>(() => app.CreateClient(NoRedirect));
-        Assert.Contains("Database:ExitAfterMigrations requires Database:ApplyMigrationsOnStartup=true", error.Message);
-    }
-
-    [Fact]
     public async Task Protection_on_empty_fixture_database_leaves_readiness_healthy()
     {
         using var factory = new PocWebApplicationFactory();

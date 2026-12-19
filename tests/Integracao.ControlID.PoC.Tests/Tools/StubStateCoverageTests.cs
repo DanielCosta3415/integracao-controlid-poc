@@ -18,7 +18,7 @@ public sealed class StubStateCoverageTests
         var runtime = new StubRuntimeState(true);
         runtime.Reset(1, "idbox");
         runtime.ConfigureScenario("slow", 5, "load_objects.fcgi");
-        runtime.RecordRequest("/load_objects.fcgi", TimeSpan.FromMilliseconds(4));
+        runtime.RecordArrival("/load_objects.fcgi").Record(TimeSpan.FromMilliseconds(4));
         var device = runtime.Device;
         var before = JsonSerializer.SerializeToNode(runtime.CreateStatus());
 
@@ -29,14 +29,47 @@ public sealed class StubStateCoverageTests
     }
 
     [Fact]
+    public void Arrival_sample_is_bounded_redacted_and_reset_independently_of_completion_order()
+    {
+        var runtime = new StubRuntimeState(true);
+        runtime.RecordArrival("/login.fcgi");
+        runtime.RecordArrival("/unrecognized-fixture");
+        runtime.RecordArrival("/session_is_valid.fcgi");
+        runtime.RecordArrival("/logout.fcgi").Record(TimeSpan.Zero);
+        runtime.RecordArrival("/login.fcgi");
+        var sample = JsonSerializer.SerializeToNode(runtime.CreateStatus())!;
+        runtime.Reset(1, null);
+        Assert.Equal(5L, sample["arrivals"]!.GetValue<long>());
+        Assert.Equal(new[] { "/login.fcgi", "/other", "/session_is_valid.fcgi", "/logout.fcgi" },
+            sample["first_routes"]!.AsArray().Select(route => route!.GetValue<string>()));
+        Assert.Empty(JsonSerializer.SerializeToNode(runtime.CreateStatus())!["first_routes"]!.AsArray());
+    }
+
+    [Fact]
+    public void Late_completion_does_not_change_the_next_scenarios_count_or_duration()
+    {
+        var runtime = new StubRuntimeState(true);
+        var previous = runtime.RecordArrival("/login.fcgi");
+        runtime.Reset(1, null);
+        runtime.RecordArrival("/login.fcgi").Record(TimeSpan.FromMilliseconds(3));
+        previous.Record(TimeSpan.FromSeconds(1));
+        var status = JsonSerializer.SerializeToNode(runtime.CreateStatus())!;
+        var login = status["requests"]!["/login.fcgi"]!;
+        Assert.Equal(1L, login["count"]!.GetValue<long>());
+        Assert.Equal(3d, login["max_ms"]!.GetValue<double>());
+        Assert.Single(status["first_routes"]!.AsArray());
+        Assert.Equal(1L, status["arrivals"]!.GetValue<long>());
+    }
+
+    [Fact]
     public void Successful_reset_discards_requests_and_faults_but_preserves_contract_mode()
     {
         var runtime = new StubRuntimeState(true);
         var device = runtime.Device;
         runtime.ConfigureScenario("timeout");
-        runtime.RecordRequest("/a", TimeSpan.FromMilliseconds(12));
-        runtime.RecordRequest("/A", TimeSpan.FromMilliseconds(-3));
-        runtime.RecordRequest("/a", TimeSpan.FromMilliseconds(3));
+        runtime.RecordArrival("/login.fcgi").Record(TimeSpan.FromMilliseconds(12));
+        runtime.RecordArrival(ControlIdDeviceStub::StubHosting.NormalizePath("/LOGIN.fcgi")).Record(TimeSpan.FromMilliseconds(-3));
+        runtime.RecordArrival("/login.fcgi").Record(TimeSpan.FromMilliseconds(3));
         var before = JsonSerializer.SerializeToNode(runtime.CreateStatus())!;
         var counters = Assert.Single(before["requests"]!.AsObject()).Value!;
         Assert.Equal(3L, counters["count"]!.GetValue<long>());

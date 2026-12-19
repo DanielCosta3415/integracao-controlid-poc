@@ -149,8 +149,11 @@ try {
             "binary-empty-object" = "logout.fcgi"
             "empty-success" = ""
             "unauthorized" = "login.fcgi"
+            "rate-limited" = "login.fcgi"
+            "forbidden" = "session_is_valid.fcgi"
             "session-expired" = "session_is_valid.fcgi"
             "unexpected-json" = "session_is_valid.fcgi"
+            "truncated-json" = "system_information.fcgi"
             "invalid-json" = "system_information.fcgi"
             "network-drop" = "system_information.fcgi"
             "timeout" = "system_information.fcgi"
@@ -185,6 +188,24 @@ try {
             $actual = Get-Content -LiteralPath $probeReport | Where-Object { $_ -like '- *' } |
                 ForEach-Object { $_.Substring(2).Split(':')[0] }
             if (($actual -join '|') -cne ($expected -join '|')) { throw "Unexpected probe steps: $probeCase" }
+            # The stub records a cancelled request in finally, potentially after the probe exits.
+            $routes = @($expected | ForEach-Object { "/" + $_.Split(' ')[1] })
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            do {
+                $sample = Invoke-Fixture "/__stub/status" -Method GET
+                $received = @($sample.requests.PSObject.Properties)
+                $pending = @($received | Where-Object { $_.Value.count -eq 0 })
+                if (($received.Count -ge $routes.Count -and !$pending.Count) -or $timer.Elapsed.TotalSeconds -ge 5) { break }
+                Start-Sleep -Milliseconds 50
+            } while ($true)
+            if ($received.Count -ne $routes.Count) { throw "Unexpected probe route count: $probeCase" }
+            if ($sample.arrivals -ne $routes.Count) { throw "Unexpected probe arrival count: $probeCase" }
+            if (($sample.first_routes -join '|') -cne ($routes -join '|')) { throw "Unexpected probe order: $probeCase" }
+            foreach ($route in $received) {
+                if ($route.Name -cnotin $routes -or $route.Value.count -ne 1) {
+                    throw "Unexpected or repeated probe request: $probeCase"
+                }
+            }
             $checks.Add("Sonda sintetica $probeCase - $($actual -join ', ')")
         }
         Invoke-Fixture "/__stub/reset" -Body @{} | Out-Null

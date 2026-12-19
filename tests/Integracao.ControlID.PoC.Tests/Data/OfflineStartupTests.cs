@@ -15,7 +15,23 @@ public sealed class OfflineStartupCollection;
 public sealed class OfflineStartupTests
 {
     [Fact]
+    public void Migration_only_mode_requires_migrations_to_be_enabled()
+    {
+        // Maintenance mode disposes the host before HTTP starts. Observe the entry point directly.
+        RunOffline(false, (entry, args, connection, _) =>
+        {
+            var failure = Assert.Throws<TargetInvocationException>(() => entry.Invoke(null, [args]));
+            var error = Assert.IsType<InvalidOperationException>(failure.InnerException);
+            Assert.Equal("Database:ExitAfterMigrations requires Database:ApplyMigrationsOnStartup=true.", error.Message);
+            Assert.False(File.Exists(connection.DataSource));
+        });
+    }
+
+    [Fact]
     public void MigrationOnlyThenProvisioning_CreatesOneAdministratorAndRejectsReprovisioning()
+        => RunOffline(true, VerifyProvisioning);
+
+    private static void RunOffline(bool migrate, Action<MethodInfo, string[], SqliteConnectionStringBuilder, string> verify)
     {
         var entry = typeof(Program).Assembly.EntryPoint;
         Assert.NotNull(entry);
@@ -31,7 +47,7 @@ public sealed class OfflineStartupTests
             ["CallbackSecurity__SharedKey"] = Convert.ToHexString(RandomNumberGenerator.GetBytes(32))
         };
         // Isolate logging sinks and host options inherited through configuration providers.
-        string[] sections = ["Serilog", "ForwardedHeaders", "DataProtection", "ControlIDApi",
+        string[] sections = ["Auth", "Serilog", "ForwardedHeaders", "DataProtection", "ControlIDApi",
             "CallbackSecurity", "Database", "ConnectionStrings", "Observability", "Security", "OpenApi"];
         foreach (string key in Environment.GetEnvironmentVariables().Keys)
         {
@@ -77,26 +93,9 @@ public sealed class OfflineStartupTests
                 "--CallbackSecurity:RequireSignedRequests=true", "--CallbackSecurity:RequireSharedKey=true",
                 "--ControlIDApi:RequireAllowedDeviceHosts=true", "--ControlIDApi:RequireHttpsDeviceUrls=true",
                 "--ControlIDApi:AllowedDeviceHosts:0=fixture.invalid",
-                "--Database:ApplyMigrationsOnStartup=true", "--Database:ExitAfterMigrations=true"
+                $"--Database:ApplyMigrationsOnStartup={migrate}", "--Database:ExitAfterMigrations=true"
             ];
-            entry.Invoke(null, [args]);
-            using var db = new SqliteConnection(connection.ToString());
-            db.Open();
-            using var query = db.CreateCommand();
-            query.CommandText = "SELECT COUNT(*) FROM Users";
-            Assert.Equal(0L, query.ExecuteScalar());
-
-            string[] provision = [.. args, "--Auth:ProvisionAdministrator=true"];
-            entry.Invoke(null, [provision]);
-            Environment.SetEnvironmentVariable("CONTROLID_BOOTSTRAP_PASSWORD", Convert.ToHexString(RandomNumberGenerator.GetBytes(24)));
-            var failure = Assert.Throws<TargetInvocationException>(() => entry.Invoke(null, [provision]));
-            Assert.Contains("empty user table", Assert.IsType<InvalidOperationException>(failure.InnerException).Message);
-            Assert.Equal(1L, query.ExecuteScalar());
-            query.CommandText = "SELECT Role, PasswordHash FROM Users";
-            using var reader = query.ExecuteReader();
-            Assert.True(reader.Read());
-            Assert.Equal(AppSecurityRoles.Administrator, reader.GetString(0));
-            Assert.True(CryptoHelper.VerifyPassword(password, reader.GetString(1)));
+            verify(entry, args, connection, password);
         }
         finally
         {
@@ -105,5 +104,27 @@ public sealed class OfflineStartupTests
             Serilog.Log.Logger = previousLogger;
             root.Delete(recursive: true);
         }
+    }
+
+    private static void VerifyProvisioning(MethodInfo entry, string[] args, SqliteConnectionStringBuilder connection, string password)
+    {
+        entry.Invoke(null, [args]);
+        using var db = new SqliteConnection(connection.ToString());
+        db.Open();
+        using var query = db.CreateCommand();
+        query.CommandText = "SELECT COUNT(*) FROM Users";
+        Assert.Equal(0L, query.ExecuteScalar());
+
+        string[] provision = [.. args, "--Auth:ProvisionAdministrator=true"];
+        entry.Invoke(null, [provision]);
+        Environment.SetEnvironmentVariable("CONTROLID_BOOTSTRAP_PASSWORD", Convert.ToHexString(RandomNumberGenerator.GetBytes(24)));
+        var failure = Assert.Throws<TargetInvocationException>(() => entry.Invoke(null, [provision]));
+        Assert.Contains("empty user table", Assert.IsType<InvalidOperationException>(failure.InnerException).Message);
+        Assert.Equal(1L, query.ExecuteScalar());
+        query.CommandText = "SELECT Role, PasswordHash FROM Users";
+        using var reader = query.ExecuteReader();
+        Assert.True(reader.Read());
+        Assert.Equal(AppSecurityRoles.Administrator, reader.GetString(0));
+        Assert.True(CryptoHelper.VerifyPassword(password, reader.GetString(1)));
     }
 }

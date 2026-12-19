@@ -37,7 +37,7 @@ public sealed class StubStateBoundaryTests
     {
         var runtime = new ControlIdDeviceStub::StubRuntimeState();
         foreach (var path in new[] { "/login.fcgi", "/get_configuration.fcgi", "/sample/123", "/sample/456" })
-            runtime.RecordRequest(ControlIdDeviceStub::StubContract.MetricLabel(path), TimeSpan.Zero);
+            runtime.RecordArrival(path).Record(TimeSpan.Zero);
         var requests = JsonSerializer.SerializeToElement(runtime.CreateStatus()).GetProperty("requests");
         Assert.Equal(3, requests.EnumerateObject().Count());
         Assert.Equal(1, requests.GetProperty("/get_configuration.fcgi").GetProperty("count").GetInt32());

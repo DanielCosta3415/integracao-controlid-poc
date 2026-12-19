@@ -29,7 +29,9 @@ pwsh -NoProfile -File tools/contract-controlid-stub.ps1 -StubUrl http://127.0.0.
 ```
 
 O simulador exercita o mesmo script usado na bancada. O ensaio compara o código
-de saída e a sequência de etapas relatadas em 17 cenários. A sonda usa
+de saída e a sequência de etapas relatadas em 20 cenários. Após cada ensaio,
+confere também a ordem de chegada e a quantidade de chamadas por rota no
+simulador. Cada etapa prevista deve ocorrer uma única vez. A sonda usa
 Windows PowerShell por padrão. Para repetir com PowerShell 7, acrescente
 `-ProbeShell pwsh`. Use caminhos diferentes em `-ReportPath` para comparar
 os relatórios, que incluem o nome do executável e o hash da sonda.
@@ -37,9 +39,9 @@ os relatórios, que incluem o nome do executável e o hash da sonda.
 | Condição simulada | Resultado esperado |
 | --- | --- |
 | Sucesso | Login, validação, informações do sistema e logout, nessa ordem |
-| Login recusado ou dois tokens na mesma resposta | Interrupção sem logout: não há token inequívoco para enviar |
-| Sessão expirada, JSON inesperado, campo de validade duplicado ou validade positiva com erro | Falha de validação, sem consulta ao sistema, seguida de tentativa de logout |
-| JSON inválido, queda da conexão ou HTTP 504 | Falha na consulta ao sistema, seguida de logout |
+| Login recusado (HTTP 401 ou 429) ou dois tokens na mesma resposta | Interrupção sem logout nem nova tentativa: não há token inequívoco para enviar |
+| Acesso negado (HTTP 403), sessão expirada, JSON inesperado, campo de validade duplicado ou validade positiva com erro | Falha de validação, sem consulta ao sistema, seguida de tentativa de logout |
+| JSON inválido ou truncado, queda da conexão ou HTTP 504 | Falha na consulta ao sistema, seguida de logout |
 | Resposta atrasada em 5 s com prazo de 2 s no cliente | Interrupção da consulta pelo cliente, seguida de logout |
 | Logout com HTTP 204 sem corpo | Sucesso do ensaio, sem comprovação de revogação remota |
 | Logout com erro HTTP, HTTP 202, erro no corpo, objeto inesperado com tipo incorreto ou objeto vazio binário | Falha do ensaio individual mesmo após a leitura bem-sucedida |

@@ -1,9 +1,9 @@
-using System.Collections.Concurrent;
-
 internal sealed class StubRuntimeState(bool strictContract = false)
 {
-    private readonly ConcurrentDictionary<string, StubRequestStatistics> _requests = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, StubRequestStatistics> _requests = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _configurationGate = new();
+    private readonly List<string> _firstRoutes = new(4);
+    private long _arrivals;
     private StubState _device = new();
     private StubScenario _scenario = StubScenario.Normal;
     private StubDeviceProfile _profile = StubDeviceProfile.Default;
@@ -35,15 +35,34 @@ internal sealed class StubRuntimeState(bool strictContract = false)
             Volatile.Write(ref _profile, profile);
             Volatile.Write(ref _scenario, StubScenario.Normal);
             _requests.Clear();
+            _firstRoutes.Clear();
+            _arrivals = 0;
         }
     }
 
-    public void RecordRequest(string path, TimeSpan elapsed)
+    public StubRequestStatistics RecordArrival(string path)
     {
-        _requests.GetOrAdd(path, static _ => new StubRequestStatistics()).Record(elapsed);
+        var label = StubContract.MetricLabel(path);
+        // Capture the bounded probe sequence before delays or cancellation can reorder completions.
+        lock (_configurationGate)
+        {
+            _arrivals++;
+            if (_firstRoutes.Count < 4)
+                _firstRoutes.Add(label);
+            // Reset detaches this counter even if the request finishes in the next scenario.
+            if (!_requests.TryGetValue(label, out var stats))
+                _requests[label] = stats = new StubRequestStatistics();
+            return stats;
+        }
     }
 
     public object CreateStatus()
+    {
+        lock (_configurationGate)
+            return CreateStatusSnapshot();
+    }
+
+    private object CreateStatusSnapshot()
     {
         var requests = _requests
             .OrderBy(static item => item.Key, StringComparer.OrdinalIgnoreCase)
@@ -63,6 +82,8 @@ internal sealed class StubRuntimeState(bool strictContract = false)
             profile = Profile,
             dataset_size = DatasetSize,
             supported_dataset_sizes = StubDatasetFactory.SupportedSizes,
+            first_routes = _firstRoutes.ToArray(),
+            arrivals = _arrivals,
             requests
         };
     }

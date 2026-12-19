@@ -12,6 +12,7 @@ app.MapMethods("/{**path}", runtime.StrictContract ? [] : ["GET", "POST"], async
 {
     var request = context.Request;
     var path = StubHosting.NormalizePath(request.Path);
+    var statistics = runtime.RecordArrival(path);
     var startedAt = TimeProvider.System.GetTimestamp();
 
     try
@@ -43,7 +44,7 @@ app.MapMethods("/{**path}", runtime.StrictContract ? [] : ["GET", "POST"], async
     }
     finally
     {
-        runtime.RecordRequest(StubContract.MetricLabel(path), TimeProvider.System.GetElapsedTime(startedAt));
+        statistics.Record(TimeProvider.System.GetElapsedTime(startedAt));
         Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] scenario={runtime.Scenario.Name}");
     }
 });
