@@ -43,6 +43,8 @@ internal static class StubScenarioResponder
             ["conflict"] = static (_, _) => Error(StatusCodes.Status409Conflict, "simulated_conflict"),
             ["rate-limited"] = static (context, _) => RateLimited(context),
             ["server-error"] = static (_, _) => Error(StatusCodes.Status503ServiceUnavailable, "simulated_service_unavailable"),
+            ["validity-error"] = static (_, _) => Results.Json(new { session_is_valid = true, error = "synthetic_failure" }),
+            ["duplicate-session"] = static (_, _) => Results.Text("{\"session\":\"fixture-first\",\"session\":\"fixture-second\"}", "application/json", Encoding.UTF8),
             ["duplicate-validity"] = static (_, _) => Results.Text("{\"session_is_valid\":false,\"session_is_valid\":true}", "application/json", Encoding.UTF8),
             ["error-envelope"] = static (_, _) => Results.Json(new { error = "synthetic_failure" }),
             ["accepted-pending"] = static (_, _) => Results.StatusCode(StatusCodes.Status202Accepted),

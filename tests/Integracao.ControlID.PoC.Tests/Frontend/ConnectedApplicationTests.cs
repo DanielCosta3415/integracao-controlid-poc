@@ -161,10 +161,40 @@ public sealed partial class ConnectedApplicationTests
         Assert.Empty(_devicePosts);
     }
 
+    [Fact]
+    public async Task DuplicateLogin_RejectsBothTokensAndReusesOnlyThePreviousBinding()
+    {
+        using var factory = new PocWebApplicationFactory();
+        var runtime = new Stub();
+        string? validated = null;
+        using var app = WithDevice(factory, runtime, (request, _) =>
+        {
+            if (request.Path == "/session_is_valid.fcgi")
+                validated = request.Query["session"];
+        });
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var password = await ConnectAdministratorAsync(client);
+        runtime.ConfigureScenario("duplicate-session", endpoint: "/login.fcgi");
+        _devicePosts.Clear();
+        var token = AntiforgeryToken(PostForm(await Page(client, "/Auth/Login"), "/Auth/Login"));
+        using var response = await client.PostAsync("/Auth/Login", new FormUrlEncodedContent(
+            new Dictionary<string, string> { ["Username"] = "fixture", ["Password"] = password, ["__RequestVerificationToken"] = token }), _token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(_token));
+        Assert.Contains("A resposta do dispositivo não continha uma sessão válida.", html);
+        Assert.DoesNotContain("fixture-first", html);
+        Assert.DoesNotContain("fixture-second", html);
+        Assert.DoesNotContain(password, html);
+        Assert.Equal("/login.fcgi", Assert.Single(_devicePosts));
+        await Post(client, "/Session/Status", "/Session/Validate", new());
+        Assert.Equal(runtime.Device.Session, validated);
+    }
+
     [Theory]
     [InlineData("session-expired", true)]
     [InlineData("unexpected-json", false)]
     [InlineData("duplicate-validity", false)]
+    [InlineData("validity-error", false)]
     [InlineData("server-error", false)]
     public async Task DeviceValidation_DiscardsOnlyConfirmedExpiredSessions(string scenario, bool expired)
     {
@@ -185,7 +215,8 @@ public sealed partial class ConnectedApplicationTests
         Assert.Contains("127.0.0.1", result);
         Assert.Contains(endpoint, _devicePosts);
         Assert.DoesNotContain("/logout.fcgi", _devicePosts);
-        if (scenario is "unexpected-json" or "duplicate-validity")
+        Assert.DoesNotContain("synthetic_failure", result);
+        if (scenario is "unexpected-json" or "duplicate-validity" or "validity-error")
             Assert.Contains("Não foi possível confirmar a validade da sessão.", result);
 
         runtime.ConfigureScenario("normal");

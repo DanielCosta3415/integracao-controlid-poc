@@ -165,7 +165,7 @@ namespace Integracao.ControlID.PoC.Controllers
                     return View(model);
                 }
 
-                if (document == null || !TryGetSessionToken(document.RootElement, out var sessionString))
+                if (result.StatusCode != 200 || document == null || !TryGetSessionToken(document.RootElement, out var sessionString))
                 {
                     ModelState.AddModelError(string.Empty, "A resposta do dispositivo não continha uma sessão válida.");
                     OperationalMetrics.RecordLocalAuth("device_unexpected_response");

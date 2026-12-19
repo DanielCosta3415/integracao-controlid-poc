@@ -342,6 +342,17 @@ Não há loader `.env` configurado. Use `appsettings.json`, User Secrets ou vari
 - Na tela de validação, a PoC lê o primeiro campo presente na ordem `session_is_valid`, `sessionIsValid`, `valid`. Aceita como confirmação o booleano verdadeiro, o inteiro 1 e as respectivas formas textuais. Um campo prioritário malformado impede a confirmação. Os nomes alternativos são tolerâncias locais, não garantias do fabricante. O ensaio de bancada exige o campo oficial.
 - Restrição: não roda na CI porque depende de equipamento físico e credenciais reais.
 
+O login e a validação exigem HTTP 200 e conteúdo válido. HTTP 202 com
+um token ou indicador afirmativo não confirma a operação. O painel de modos
+exige o campo oficial `session_is_valid`, sem nomes alternativos. A ação
+de validar nesse painel usa uma única consulta de validade para a mensagem
+e o resumo. Quando há resultado conclusivo, o JSON exibido contém apenas
+esse indicador. As consultas de configuração e identificação são independentes.
+
+Na validação, o campo `error` na raiz, mesmo nulo, prevalece sobre uma
+indicação positiva ou negativa. A tela preserva o vínculo sem confirmar a
+validade. A sonda interrompe as leituras e tenta encerrar a sessão de teste
+que abriu. Um campo de mesmo nome em metadados aninhados não tem esse efeito.
 A tela considera inconclusiva uma resposta que repita o campo de validade
 selecionado, mesmo que os valores coincidam. Apenas uma negativa explícita
 (`false`, `0` ou as formas textuais correspondentes) descarta o token local.

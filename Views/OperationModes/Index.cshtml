@@ -34,7 +34,7 @@
         : new RawResponsePanelViewModel
         {
             Title = "Última resposta oficial dos modos de operação",
-            Description = "JSON bruto da última operação aplicada neste centro de modos.",
+            Description = "Resultado da última operação. Na validação da sessão, apenas o indicador de validade é exibido.",
             Content = Model.ResponseJson,
             PanelId = "operation-modes-response-json",
             BadgeText = string.IsNullOrWhiteSpace(Model.ResultStatusType) ? "Retorno técnico" : Model.ResultStatusType,

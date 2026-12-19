@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Integracao.ControlID.PoC.Services.ControlIDApi;
 using Integracao.ControlID.PoC.Services.ProductSpecific;
 using Integracao.ControlID.PoC.Models.ControlIDApi;
 
@@ -76,8 +77,8 @@ internal static class OperationModeResponseReader
     internal static bool? ReadSessionValidity(OfficialApiJsonPayload? document)
     {
         return document?.RootElement.ValueKind == JsonValueKind.Object &&
-               document.RootElement.TryGetProperty("session_is_valid", out var value)
-            ? ParseBoolean(value.ToString()) : null;
+               DeviceSessionValidity.TryRead(document.RootElement, out var value, "session_is_valid")
+            ? value : null;
     }
 
     internal static bool? ParseBoolean(string value) => value == "1" ? true : value == "0" ? false :

@@ -178,6 +178,7 @@ public sealed partial class RazorComponentTests
         Assert.Contains("role=\"alert\">reconcile-fixture", html);
         Assert.Contains("role=\"status\" aria-live=\"polite\"", html);
         Assert.Contains("operation-modes-response-json", html);
+        Assert.Contains("apenas o indicador de validade é exibido", WebUtility.HtmlDecode(html));
         Assert.Equal(current, html.Contains("operation-mode-card--current"));
         Assert.Contains("role=\"listitem\"", html);
         Assert.Contains("&lt;signal-fixture&gt;", html);

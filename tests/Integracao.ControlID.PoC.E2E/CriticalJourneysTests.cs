@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Deque.AxeCore.Playwright;
@@ -184,6 +185,30 @@ public sealed partial class CriticalJourneysTests
         await CaptureAsync();
         if (!string.IsNullOrEmpty(directory))
             await File.WriteAllTextAsync(Path.Combine(directory, "snapshots.json"), JsonSerializer.Serialize(snapshots), cancellationToken);
+        async Task SetValidationScenarioAsync(string name)
+        {
+            using var response = await stubClient.PostAsJsonAsync("/__stub/scenario",
+                new { name, endpoint = "/session_is_valid.fcgi" }, cancellationToken);
+            response.EnsureSuccessStatusCode();
+        }
+
+        await GoToExpectedPageAsync(page, "/Session/Status");
+        var validate = page.GetByRole(AriaRole.Button, new() { Name = "Validar sessão", Exact = true });
+        await SetValidationScenarioAsync("validity-error");
+        try
+        {
+            await validate.ClickAsync();
+            await Assertions.Expect(page.Locator("main .alert-danger[role=status]"))
+                .ToContainTextAsync("Não foi possível confirmar a validade da sessão.");
+            await Assertions.Expect(page.Locator("main")).Not.ToContainTextAsync("synthetic_failure");
+            await AssertAccessibilityAsync(page, "/Session/Status");
+        }
+        finally
+        {
+            await SetValidationScenarioAsync("normal");
+        }
+        await validate.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("main .alert-success[role=status]")).ToContainTextAsync("Sessão válida!");
         await GoToExpectedPageAsync(page, "/Auth/Status");
         var logout = page.GetByRole(AriaRole.Button, new() { Name = "Sair do equipamento", Exact = true });
         await logout.FocusAsync();

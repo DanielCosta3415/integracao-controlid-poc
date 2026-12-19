@@ -215,7 +215,32 @@ public class OperationModesControllerTests
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.OK, """{"error":"private-marker","session_is_valid":true}""")]
+    [InlineData(HttpStatusCode.OK, """{"session_is_valid":false,"session_is_valid":true}""")]
+    [InlineData(HttpStatusCode.Accepted, """{"session_is_valid":true}""")]
+    [InlineData(HttpStatusCode.OK, """{"valid":true}""")]
+    public async Task ValidateSession_UsesSingleInconclusiveReplyForSummaryAndResult(HttpStatusCode code, string reply)
+    {
+        using var db = new SqliteTestDatabase();
+        using var handler = new RecordingHttpMessageHandler
+        {
+            Respond = request => new Uri(request.Url).AbsolutePath == "/session_is_valid.fcgi"
+                ? (code, reply) : (HttpStatusCode.OK, "{}")
+        };
+        var model = Input();
+        model.SessionValidated = true;
+        model.ResponseJson = "old";
+        await Create(db, handler).ValidateSession(model);
+        Assert.Single(handler.Requests, request => new Uri(request.Url).AbsolutePath == "/session_is_valid.fcgi");
+        Assert.False(model.SessionValidated);
+        Assert.Contains("não pôde ser confirmada", model.SessionStatusSummary);
+        Assert.Equal("warning", model.ResultStatusType);
+        Assert.Empty(model.ResponseJson);
+    }
+
+    [Theory]
     [InlineData("""{"session_is_valid":true}""", "success", "validada", true)]
+    [InlineData("""{"session_is_valid":true,"extra":"private-marker"}""", "success", "validada", true)]
     [InlineData("""{"session_is_valid":false}""", "warning", "inválida", false)]
     [InlineData("{}", "warning", "não informou", false)]
     public async Task ValidateSession_IncompleteConfigurationDoesNotImplyStandalone(
@@ -230,6 +255,8 @@ public class OperationModesControllerTests
         Assert.Equal(status, model.ResultStatusType);
         Assert.Contains(message, model.ResultMessage);
         Assert.Equal(valid, model.SessionValidated);
+        Assert.Single(handler.Requests, request => new Uri(request.Url).AbsolutePath == "/session_is_valid.fcgi");
+        Assert.DoesNotContain("private-marker", model.ResponseJson);
         Assert.Equal("unknown", model.CurrentModeKey);
         Assert.Empty(Operations(handler));
     }

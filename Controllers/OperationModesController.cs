@@ -325,12 +325,13 @@ namespace Integracao.ControlID.PoC.Controllers
                 return View("Index", model);
             }
 
+            var validation = _apiService.InvokeJsonAsync("session-is-valid");
             try
             {
-                var (result, document) = await _apiService.InvokeJsonAsync("session-is-valid");
+                var (result, document) = await validation;
                 _resultPresentationService.EnsureSuccess(result, "Erro ao validar a sessão oficial");
 
-                var sessionIsValid = ReadSessionValidity(document);
+                var sessionIsValid = result.StatusCode == 200 ? ReadSessionValidity(document) : null;
                 _logger.LogInformation(
                     "Official session validation completed. IsValid {IsValid}. Status {StatusCode}.",
                     sessionIsValid,
@@ -343,15 +344,18 @@ namespace Integracao.ControlID.PoC.Controllers
                     null => "O equipamento não informou a validade da sessão oficial."
                 };
                 model.ResultStatusType = sessionIsValid == true ? "success" : "warning";
-                model.ResponseJson = _resultPresentationService.FormatJson(result.ResponseBody, document);
+                model.ResponseJson = sessionIsValid.HasValue
+                    ? JsonSerializer.Serialize(new { session_is_valid = sessionIsValid.Value })
+                    : string.Empty;
             }
             catch (Exception ex)
             {
+                model.ResponseJson = string.Empty;
                 model.ErrorMessage = SecurityTextHelper.BuildSafeUserMessage("A operação não pôde ser concluída", ex);
                 _logger.LogError(ex, "Erro ao validar a sessão oficial.");
             }
 
-            await PrepareViewModelAsync(model);
+            await PrepareViewModelAsync(model, validation: validation);
             return View("Index", model);
         }
 
@@ -360,7 +364,8 @@ namespace Integracao.ControlID.PoC.Controllers
         /// </summary>
         /// <param name="model">ViewModel que receberá os dados consolidados.</param>
         /// <param name="populateRemoteState">Indica se a PoC deve consultar o equipamento antes de renderizar.</param>
-        private async Task PrepareViewModelAsync(OperationModesViewModel model, bool populateRemoteState = true)
+        private async Task PrepareViewModelAsync(OperationModesViewModel model, bool populateRemoteState = true,
+            Task<(OfficialApiInvocationResult Result, OfficialApiJsonPayload? Document)>? validation = null)
         {
             ApplyRuntimeDefaults(model);
 
@@ -382,7 +387,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
             if (populateRemoteState)
             {
-                await PopulateCurrentStateAsync(model, deviceAddress, sessionString);
+                await PopulateCurrentStateAsync(model, deviceAddress, sessionString, validation);
             }
 
             PopulateCallbackStatus(model, await _monitorEventRepository.GetRecentMonitorEventsAsync());
@@ -407,14 +412,15 @@ namespace Integracao.ControlID.PoC.Controllers
         /// Consulta o equipamento para detectar modo atual, sessão, produto e serial.
         /// </summary>
         /// <param name="model">ViewModel que receberá o estado remoto consolidado.</param>
-        private async Task PopulateCurrentStateAsync(OperationModesViewModel model, string deviceAddress, string sessionString)
+        private async Task PopulateCurrentStateAsync(OperationModesViewModel model, string deviceAddress, string sessionString,
+            Task<(OfficialApiInvocationResult Result, OfficialApiJsonPayload? Document)>? validation)
         {
             var configurationTask = _apiService.InvokeJsonDirectAsync("get-configuration", deviceAddress, sessionString, new
             {
                 general = new[] { "online", "local_identification" },
                 online_client = new[] { "server_id", "extract_template", "max_request_attempts" }
             }, cancellationToken: HttpContext.RequestAborted);
-            var sessionTask = _apiService.InvokeJsonDirectAsync(
+            var sessionTask = validation ?? _apiService.InvokeJsonDirectAsync(
                 "session-is-valid", deviceAddress, sessionString, cancellationToken: HttpContext.RequestAborted);
             var informationTask = _apiService.InvokeJsonDirectAsync(
                 "system-information", deviceAddress, sessionString, cancellationToken: HttpContext.RequestAborted);
@@ -446,7 +452,7 @@ namespace Integracao.ControlID.PoC.Controllers
             try
             {
                 var (result, document) = await sessionTask;
-                var validity = result.Success ? ReadSessionValidity(document) : null;
+                var validity = result.Success && result.StatusCode == 200 ? ReadSessionValidity(document) : null;
                 model.SessionValidated = validity == true;
                 model.SessionStatusSummary = validity switch
                 {

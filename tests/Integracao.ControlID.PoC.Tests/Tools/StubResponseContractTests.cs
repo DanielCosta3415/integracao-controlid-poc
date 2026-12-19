@@ -18,10 +18,10 @@ public sealed class StubResponseContractTests : IDisposable
     [Fact]
     public void Published_scenarios_are_unique_sorted_and_selectable_without_changing_the_device()
     {
-        string[] names = ["accepted-pending", "bad-request", "binary-empty-object", "conflict", "duplicate-validity", "empty-success", "error-envelope",
+        string[] names = ["accepted-pending", "bad-request", "binary-empty-object", "conflict", "duplicate-session", "duplicate-validity", "empty-success", "error-envelope",
             "feature-unavailable", "forbidden", "invalid-json",
             "network-drop", "normal", "not-found", "oversized-response", "rate-limited", "server-error",
-            "session-expired", "slow", "timeout", "truncated-json", "unauthorized", "unexpected-json", "wrong-content-type"];
+            "session-expired", "slow", "timeout", "truncated-json", "unauthorized", "unexpected-json", "validity-error", "wrong-content-type"];
         Assert.Equal(names, Scenario.Names);
         var device = _runtime.Device;
         foreach (var name in names)
@@ -50,7 +50,7 @@ public sealed class StubResponseContractTests : IDisposable
         context.Request.QueryString = new QueryString("?session=fixture");
         context.Response.Body = _body;
         _runtime.ConfigureScenario(name, delayMs: 0, endpoint: path, responseBytes: 1048577);
-        Assert.Null(await Responder.TryCreateAsync(context, _runtime, "/login.fcgi"));
+        Assert.Null(await Responder.TryCreateAsync(context, _runtime, "/system_information.fcgi"));
         var result = await Responder.TryCreateAsync(context, _runtime, path);
         Assert.NotNull(result);
         await result.ExecuteAsync(context);
@@ -98,6 +98,16 @@ public sealed class StubResponseContractTests : IDisposable
         var context = new DefaultHttpContext { RequestAborted = source.Token };
         _runtime.ConfigureScenario("timeout", delayMs: 1000);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Responder.TryCreateAsync(context, _runtime, Path));
+    }
+
+    [Fact]
+    public async Task DuplicateLogin_PreservesTwoDistinctTokensOnTheWire()
+    {
+        var response = await ExecuteAsync("duplicate-session", "/login.fcgi");
+        Assert.Equal(200, response.StatusCode);
+        using var json = JsonDocument.Parse(_body.ToArray());
+        Assert.Equal(new[] { "fixture-first", "fixture-second" }, json.RootElement.EnumerateObject()
+            .Where(field => field.NameEquals("session")).Select(field => field.Value.GetString()));
     }
 
     [Fact]

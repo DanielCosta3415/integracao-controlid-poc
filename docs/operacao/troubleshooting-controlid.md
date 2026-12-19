@@ -88,6 +88,11 @@ Correlacione o horário e o tipo da falha sem registrar credenciais.
 4. Se o login falhar, valide credenciais no equipamento e versão do firmware.
 5. Não reutilize uma `session` copiada de outro navegador ou ambiente.
 
+Se o login devolver dois tokens, a PoC não escolhe um deles. Um vínculo
+anterior ainda visível não comprova que o novo login funcionou. Na bancada,
+confira com o responsável se ficaram sessões abertas e registre apenas
+modelo, firmware, horário e resultado. Não copie os tokens para o relatório.
+
 A sessão Control iD deve ser reutilizada nas chamadas, mas sua validade é
 definida pelo equipamento. A documentação oficial trata `login.fcgi` como a
 origem da sessão: [fazer login](https://www.controlid.com.br/docs/access-api-pt/gerenciamento-secao/fazer-login/).

@@ -143,7 +143,7 @@ public class OperationModeBoundaryTests
         Assert.Empty(model.ResultMessage);
         Assert.False(model.SessionValidated);
         Assert.Contains("não pôde ser confirmada", model.SessionStatusSummary);
-        Assert.Contains(handler.Requests, request => new Uri(request.Url).AbsolutePath == "/session_is_valid.fcgi");
+        Assert.Single(handler.Requests, request => new Uri(request.Url).AbsolutePath == "/session_is_valid.fcgi");
         Assert.Equal("unknown", model.CurrentModeKey);
         Assert.Null(model.DetectedProductModel);
         Assert.Equal(3, model.Profiles.Count);

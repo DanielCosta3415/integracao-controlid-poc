@@ -9,6 +9,11 @@ public class SessionResponseTests
 {
     [Theory]
     [InlineData("""{"session_is_valid":true}""", true)]
+    [InlineData("""{"session_is_valid":true,"error":"synthetic_failure"}""", null)]
+    [InlineData("""{"error":"synthetic_failure","session_is_valid":false}""", null)]
+    [InlineData("""{"valid":1,"error":null}""", null)]
+    [InlineData("""{"sessionIsValid":"false","error":{"code":1}}""", null)]
+    [InlineData("""{"metadata":{"error":"unrelated"},"session_is_valid":true}""", true)]
     [InlineData("""{"session_is_valid":true,"session_is_valid":false}""", null)]
     [InlineData("""{"valid":false,"valid":true}""", null)]
     [InlineData("""{"session_is_valid":-1}""", null)]
@@ -43,6 +48,21 @@ public class SessionResponseTests
             null => "Não foi possível confirmar a validade da sessão. Verifique a resposta do equipamento e tente novamente."
         }, controller.TempData["StatusMessage"]);
         Assert.Equal(valid != false, device.Api.TryGetConnection(out _, out _));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PendingValidation_NeitherConfirmsNorDiscardsSession(bool flag)
+    {
+        var device = new DeviceScenario();
+        device.Handler.EnqueueJson(flag ? """{"session_is_valid":true}""" : """{"session_is_valid":false}""", HttpStatusCode.Accepted);
+        using var controller = device.Attach(new SessionController(device.Api, NullLogger<SessionController>.Instance));
+        await controller.Validate();
+        Assert.Equal("danger", controller.TempData["StatusType"]);
+        Assert.Contains("Não foi possível confirmar", Assert.IsType<string>(controller.TempData["StatusMessage"]));
+        Assert.Equal("test-session", device.Api.GetSessionString());
+        Assert.Single(device.Handler.Requests);
     }
 
     [Theory]

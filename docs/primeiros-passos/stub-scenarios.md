@@ -39,6 +39,8 @@ mesmo controle somente em `Development` e para administrador local.
 | `conflict` | `409` | Conflito de estado |
 | `rate-limited` | `429` com `Retry-After` | Limite de chamadas |
 | `server-error` | `503` | Falha transitória e circuito |
+| `duplicate-session` | Dois campos `session` distintos na resposta de login | Recusar os dois tokens e preservar o vínculo anterior |
+| `validity-error` | Validade positiva acompanhada de `error` na raiz | Tratar a validação como inconclusiva |
 | `duplicate-validity` | Campo de validade repetido com valores opostos | Evitar confirmação pelo último valor recebido |
 | `empty-success` | HTTP 204 sem corpo | Logout concluído no nível HTTP |
 | `binary-empty-object` | HTTP 200 com `{}` em `application/octet-stream; name=response.json` | O nome do arquivo não altera o tipo binário no logout |

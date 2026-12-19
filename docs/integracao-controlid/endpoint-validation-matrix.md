@@ -65,6 +65,12 @@ Para verificar a expiração sem alterar o equipamento:
 4. Repita a validação e confirme o aviso local. Use apenas contagens e horários de chamadas para verificar que não houve outra consulta. Se não for possível observar a comunicação, marque essa verificação como pendente.
 5. Autentique-se novamente no equipamento, valide e encerre a sessão de teste. Não registre tokens, URLs com parâmetros ou respostas integrais.
 
+Em ensaio separado, valide pelo painel de modos sem aplicar um perfil ou
+alterar a licença. Confira se a mensagem e o resumo correspondem à mesma
+consulta de validade e se o painel omite campos adicionais. Não conte as
+consultas de configuração e identificação como novas validações. Se não houver
+contagem confiável por rota no equipamento, registre essa limitação.
+
 Nenhuma família possui declaração universal de homologação física. O limite está
 registrado em [docs/integracao-controlid/device-compatibility-matrix.md](device-compatibility-matrix.md) e
 [docs/operacao/residual-risk-closure.md](../operacao/residual-risk-closure.md). A PoC está pronta para levar a execução até o

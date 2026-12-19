@@ -141,6 +141,8 @@ try {
         $probeCases = [ordered]@{
             "normal" = ""
             "duplicate-validity" = "session_is_valid.fcgi"
+            "duplicate-session" = "login.fcgi"
+            "validity-error" = "session_is_valid.fcgi"
             "error-envelope" = "logout.fcgi"
             "accepted-pending" = "logout.fcgi"
             "wrong-content-type" = "logout.fcgi"

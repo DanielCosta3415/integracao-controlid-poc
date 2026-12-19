@@ -217,6 +217,7 @@ public sealed class AuthCoverageTests : IDisposable
     [InlineData(HttpStatusCode.Forbidden, "{\"error\":\"internal-marker\"}", "Falha ao autenticar no dispositivo")]
     [InlineData(HttpStatusCode.OK, "not-json", "A resposta do dispositivo")]
     [InlineData(HttpStatusCode.OK, "{\"session\":null}", "A resposta do dispositivo")]
+    [InlineData(HttpStatusCode.Accepted, "{\"session\":\"fixture-pending\"}", "A resposta do dispositivo")]
     [InlineData(HttpStatusCode.OK, "{\"session\":42}", "A resposta do dispositivo")]
     [InlineData(HttpStatusCode.OK, "{\"session\":\"first\",\"session\":\"second\"}", "A resposta do dispositivo")]
     [InlineData(HttpStatusCode.OK, "{\"session\":\"fixture\",\"error\":\"internal-marker\"}", "A resposta do dispositivo")]
