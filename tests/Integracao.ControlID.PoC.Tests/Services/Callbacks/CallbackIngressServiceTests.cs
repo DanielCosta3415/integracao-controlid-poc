@@ -13,12 +13,16 @@ namespace Integracao.ControlID.PoC.Tests.Services.Callbacks;
 public class CallbackIngressServiceTests
 {
     [Theory]
-    [InlineData("accepted", 200)]
-    [InlineData("key", 401)]
-    [InlineData("signature", 401)]
-    [InlineData("size", 413)]
+    [InlineData("accepted", 200, false)]
+    [InlineData("key", 401, false)]
+    [InlineData("signature", 401, false)]
+    [InlineData("size", 413, false)]
+    [InlineData("accepted", 200, true)]
+    [InlineData("key", 401, true)]
+    [InlineData("signature", 401, true)]
+    [InlineData("size", 413, true)]
     public async Task Missing_path_does_not_override_ingress_checks_or_persist_rejected_events(
-        string scenario, int expectedStatus)
+        string scenario, int expectedStatus, bool missingFeaturePath)
     {
         using var database = new SqliteTestDatabase();
         var service = CreateService(database, options =>
@@ -29,7 +33,9 @@ public class CallbackIngressServiceTests
             options.MaxBodyBytes = scenario == "size" ? 1 : 1024;
         });
         var context = CreateHttpContext("/fixture", "{}");
-        context.Request.Path = default;
+        var feature = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestFeature>()!;
+        feature.Path = missingFeaturePath ? null! : string.Empty;
+        Assert.Equal(missingFeaturePath ? null : string.Empty, context.Request.Path.Value);
         context.Request.ContentLength = null;
         Assert.False(context.Request.Path.HasValue);
         var result = await service.PersistAsync(context, "monitor", TestContext.Current.CancellationToken);

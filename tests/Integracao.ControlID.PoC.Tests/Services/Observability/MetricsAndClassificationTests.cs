@@ -116,6 +116,11 @@ public sealed class MetricsAndClassificationTests
     [InlineData("POST", "/auth/register", "local_registration_submitted", "activation", "submit")]
     [InlineData("GET", "/Auth/Login", "device_login_viewed", "device_session", "view")]
     [InlineData("POST", "/Auth/LocalLogout", "logout_requested", "device_session", "submit")]
+    [InlineData("POST", "/Auth/Logout", "logout_requested", "device_session", "submit")]
+    [InlineData("GET", "/Monitor/Index", "event_monitoring_used", "callbacks_monitoring", "view")]
+    [InlineData("POST", "/MonitorWebhook/Receive", "event_monitoring_used", "callbacks_monitoring", "submit")]
+    [InlineData("POST", "/api/events?device_id=fixture", "event_monitoring_used", "callbacks_monitoring", "submit")]
+    [InlineData("POST", "/result?command_id=fixture", "push_flow_used", "push", "submit")]
     [InlineData("GET", "/Auth/Status", "auth_status_viewed", "device_session", "view")]
     [InlineData("GET", "/OfficialApi?next=/Invoke", "official_catalog_explored", "official_api", "view")]
     public void Classifier_UsesOnlyNormalizedRouteAndMethod(

@@ -11,6 +11,23 @@ namespace Integracao.ControlID.PoC.Tests.Services.Callbacks;
 public class CallbackSignatureValidatorTests
 {
     [Fact]
+    public void Missing_path_and_empty_path_have_the_same_signature_but_root_is_distinct()
+    {
+        var validator = CreateValidator(CreateRequiredOptions());
+        var request = CreateContext("/", "{}").Request;
+        string SignCurrentPath() => validator.ComputeSignature(request, "{}", "1700000000", "fixture");
+        var root = SignCurrentPath();
+        request.Path = string.Empty;
+        Assert.Equal(string.Empty, request.Path.Value);
+        var empty = SignCurrentPath();
+        request.HttpContext.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestFeature>()!.Path = null!;
+        Assert.Null(request.Path.Value);
+
+        Assert.Equal(empty, SignCurrentPath());
+        Assert.NotEqual(root, empty);
+    }
+
+    [Fact]
     public void Validate_AllowsRequestWhenSignaturesAreDisabled()
     {
         var validator = CreateValidator(new CallbackSecurityOptions());

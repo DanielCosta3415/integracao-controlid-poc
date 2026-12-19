@@ -8,10 +8,11 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi;
 public static class OfficialObjectPaging
 {
     public const int PageSize = 100;
+    private const int MaxPage = 10_000;
     public const string CurrentPageItemKey = "OfficialObjects.CurrentPage";
     public const string HasNextPageItemKey = "OfficialObjects.HasNextPage";
 
-    public static int NormalizePage(int page) => Math.Clamp(page, 1, 10_000);
+    public static int NormalizePage(int page) => Math.Clamp(page, 1, MaxPage);
 
     public static string ApplyRequest(string requestBody, int page)
     {
@@ -31,12 +32,13 @@ public static class OfficialObjectPaging
     {
         var root = JsonSerializer.SerializeToNode(payload.RootElement) as JsonObject;
         var firstArray = root?.FirstOrDefault(static property => property.Value is JsonArray).Value as JsonArray;
-        var hasNextPage = firstArray?.Count > PageSize;
+        var currentPage = NormalizePage(page);
+        var hasNextPage = currentPage < MaxPage && firstArray?.Count > PageSize;
 
         while (firstArray?.Count > PageSize)
             firstArray.RemoveAt(firstArray.Count - 1);
 
-        httpContext.Items[CurrentPageItemKey] = NormalizePage(page);
+        httpContext.Items[CurrentPageItemKey] = currentPage;
         httpContext.Items[HasNextPageItemKey] = hasNextPage;
 
         if (root == null)

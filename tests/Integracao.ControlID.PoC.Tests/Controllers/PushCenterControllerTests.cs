@@ -20,6 +20,31 @@ namespace Integracao.ControlID.PoC.Tests.Controllers;
 
 public class PushCenterControllerTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Poll_without_path_rejects_missing_credentials_before_reserving(bool requireSignature)
+    {
+        using var database = new SqliteTestDatabase();
+        var queued = await CreateWorkflowService(database).QueueAsync(new PushQueueCommandViewModel { DeviceId = "device-1" });
+        using var controller = CreateController(database, options =>
+        {
+            options.SharedKey = Guid.NewGuid().ToString("N");
+            if (requireSignature)
+                options.RequireSignedRequests = true;
+            else
+                options.RequireSharedKey = true;
+        }, bindOrigin: true);
+        controller.HttpContext.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestFeature>()!.Path = null!;
+
+        var rejection = Assert.IsType<ObjectResult>(await controller.Poll(null, null));
+
+        Assert.Equal(401, rejection.StatusCode);
+        Assert.False(controller.Response.Headers.ContainsKey("X-ControlID-Command-Id"));
+        var stored = await CreateRepository(database).GetPushCommandByIdAsync(queued.Command!.CommandId);
+        Assert.Equal(PushCommandStatuses.Queued, stored!.Status);
+    }
+
     [Fact]
     public async Task Queue_RejectsInvalidJsonPayload()
     {

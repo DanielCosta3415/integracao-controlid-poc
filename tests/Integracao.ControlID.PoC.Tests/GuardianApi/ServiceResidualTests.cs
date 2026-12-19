@@ -13,6 +13,48 @@ namespace Integracao.ControlID.PoC.Tests.GuardianApi;
 
 public sealed class ServiceResidualTests
 {
+    [Theory]
+    [InlineData("2", 2, 101)]
+    [InlineData("0", 1, 100)]
+    [InlineData("9999", 9999, 101)]
+    [InlineData("10000", 10000, 101)]
+    [InlineData("10001", 10000, 101)]
+    [InlineData("invalid", 1, 0)]
+    [InlineData("2147483648", 1, 1)]
+    public async Task LoadObjects_translates_query_to_device_window_and_hides_lookahead(
+        string page, int expectedPage, int count)
+    {
+        var device = new DeviceScenario();
+        using var handler = device.Handler;
+        device.Context.Request.Method = HttpMethods.Get;
+        device.Context.Request.QueryString = new QueryString("?page=" + page);
+        handler.EnqueueJson(JsonSerializer.Serialize(new { groups = Enumerable.Range(1, count).Select(id => new { id }) }));
+
+        var (result, document) = await device.Api.InvokeJsonAsync("load-objects", new { @object = "groups" },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Success);
+        var request = Assert.Single(handler.Requests);
+        var body = JsonSerializer.Deserialize<JsonElement>(request.Body);
+        Assert.Equal("groups", body.GetProperty("object").GetString());
+        Assert.Equal(101, body.GetProperty("limit").GetInt32());
+        Assert.Equal((expectedPage - 1) * 100, body.GetProperty("offset").GetInt32());
+        Assert.NotNull(document);
+        var ids = document.RootElement.GetProperty("groups").EnumerateArray().Select(row => row.GetProperty("id").GetInt32());
+        Assert.Equal(Enumerable.Range(1, Math.Min(count, 100)), ids);
+        Assert.Equal(expectedPage, device.Context.Items[OfficialObjectPaging.CurrentPageItemKey]);
+        Assert.Equal(count > 100 && expectedPage < 10000, device.Context.Items[OfficialObjectPaging.HasNextPageItemKey]);
+    }
+
+    [Theory]
+    [InlineData(" ", "Operacao concluida sem corpo de resposta.")]
+    [InlineData("  fixture  ", "  fixture  ")]
+    public void Presentation_uses_fallback_only_for_blank_body(string body, string expected)
+    {
+        var service = new OfficialApiResultPresentationService();
+        Assert.Equal(expected, service.FormatResponseBody(new OfficialApiInvocationResult { ResponseBody = body }));
+    }
+
     [Fact]
     public async Task DefaultStreamingAdapter_RefusesDownloadWithoutCommittingHeadersOrBytes()
     {

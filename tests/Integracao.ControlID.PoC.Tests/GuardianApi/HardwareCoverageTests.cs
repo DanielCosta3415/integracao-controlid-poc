@@ -218,6 +218,46 @@ public class HardwareCoverageTests
     }
 
     [Fact]
+    public async Task Biometry_without_response_body_confirms_only_submission()
+    {
+        var scenario = new DeviceScenario();
+        using var handler = scenario.Handler;
+        handler.EnqueueResponse(new HttpResponseMessage(HttpStatusCode.NoContent));
+        using var controller = Hardware(scenario);
+        using var stream = new MemoryStream([1, 2, 3]);
+        var form = new BiometryValidationViewModel
+        {
+            BiometryFile = new FormFile(stream, 0, stream.Length, "BiometryFile", "fixture.bin")
+        };
+
+        var model = Model<BiometryValidationViewModel>(await controller.ValidateBiometry(form));
+
+        Assert.Equal("success", model.ResultStatusType);
+        Assert.Equal("Biometria enviada para validação com sucesso.", model.ResultMessage);
+        Assert.Equal("Operação concluída sem corpo de resposta.", model.ResponseJson);
+        Assert.Equal(stream.ToArray(), Assert.Single(handler.Requests).BodyBytes);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadGateway, "{\"network\":{\"ip\":\"untrusted\"}}")]
+    [InlineData(HttpStatusCode.OK, "not-json")]
+    public async Task Network_form_never_imports_settings_from_unusable_responses(HttpStatusCode status, string body)
+    {
+        var scenario = new DeviceScenario();
+        using var handler = scenario.Handler;
+        handler.EnqueueJson(body, status);
+        using var controller = Administration(scenario);
+
+        var network = Model<SystemNetworkViewModel>(await controller.Network());
+
+        Assert.Empty(network.IpAddress);
+        Assert.Empty(network.Netmask);
+        Assert.Empty(network.Gateway);
+        Assert.DoesNotContain("untrusted", network.ErrorMessage ?? string.Empty);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
     public async Task Empty_information_and_invalid_network_shape_produce_view_errors()
     {
         var scenario = new DeviceScenario();

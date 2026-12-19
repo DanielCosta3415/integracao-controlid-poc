@@ -12,6 +12,28 @@ namespace Integracao.ControlID.PoC.Tests.Helpers;
 
 public sealed class MiddlewareResidualTests
 {
+    [Theory]
+    [InlineData("text/html", "text/html")]
+    [InlineData("application/json", "application/json")]
+    public async Task Missing_path_preserves_error_negotiation_and_omits_exception_details(string accept, string type)
+    {
+        var context = new DefaultHttpContext { TraceIdentifier = "fixture-trace" };
+        context.Features.Get<IHttpRequestFeature>()!.Path = null!;
+        context.Request.Headers.Accept = accept;
+        using var body = new MemoryStream();
+        context.Response.Body = body;
+        var middleware = new ExceptionHandlingMiddleware(_ => throw new InvalidOperationException("private-marker"),
+            NullLogger<ExceptionHandlingMiddleware>.Instance);
+
+        await middleware.InvokeAsync(context);
+
+        Assert.Equal(500, context.Response.StatusCode);
+        Assert.Equal(type + "; charset=utf-8", context.Response.ContentType);
+        var text = System.Text.Encoding.UTF8.GetString(body.ToArray());
+        Assert.Contains("fixture-trace", text);
+        Assert.DoesNotContain("private-marker", text);
+    }
+
     [Fact]
     public void Timing_does_not_append_metrics_after_response_started()
     {

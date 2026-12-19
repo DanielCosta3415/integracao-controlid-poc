@@ -252,6 +252,28 @@ public sealed class AuthCoverageTests : IDisposable
     };
 
     [Fact]
+    public async Task Development_without_identity_allows_only_the_first_registration()
+    {
+        _device.Context.User = new ClaimsPrincipal();
+        Assert.Null(_device.Context.User.Identity);
+        Assert.Empty(DeviceScenario.Model<ChangePasswordViewModel>(_controller.ChangePassword()).Username);
+        DeviceScenario.Model<RegisterViewModel>(await _controller.Register());
+
+        var result = await _controller.Register(Registration(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(nameof(AuthController.LocalLogin), Assert.IsType<RedirectToActionResult>(result).ActionName);
+        Assert.IsType<ForbidResult>(await _controller.Register());
+        var next = Registration();
+        next.Username = "another";
+        next.Email = "another@example.invalid";
+        Assert.IsType<ForbidResult>(await _controller.Register(next, TestContext.Current.CancellationToken));
+        var admin = Assert.Single(_db.Context.Users.AsNoTracking());
+        Assert.Equal(AppSecurityRoles.Administrator, admin.Role);
+        Assert.Equal("second", admin.Username);
+        Assert.Null(_auth.Ticket);
+    }
+
+    [Fact]
     public async Task Register_OperatorCannotAddAccounts()
     {
         Seed();

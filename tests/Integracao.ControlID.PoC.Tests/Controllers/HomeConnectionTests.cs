@@ -47,6 +47,22 @@ public class HomeConnectionTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Missing_return_target_after_invalid_input_goes_to_index_without_switching_device(bool probe)
+    {
+        using var controller = Create();
+        _panel.ReturnUrl = " ";
+        _panel.Host = " ";
+
+        var result = probe ? await controller.TestDeviceConnectivity(_panel) : await controller.ConnectToDevice(_panel);
+
+        Assert.Equal("Index", Assert.IsType<RedirectToActionResult>(result).ActionName);
+        Assert.Equal(Previous, controller.HttpContext.Session.GetString("ControlID_DeviceAddress"));
+        Assert.Empty(_handler.Requests);
+    }
+
+    [Theory]
     [InlineData(true, true)]
     [InlineData(true, false)]
     [InlineData(false, true)]

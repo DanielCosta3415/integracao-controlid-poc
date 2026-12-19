@@ -20,6 +20,30 @@ namespace Integracao.ControlID.PoC.Tests.Controllers;
 public class PushControllerTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Receive_without_path_still_requires_configured_credentials(bool requireSignature)
+    {
+        using var database = new SqliteTestDatabase();
+        using var controller = CreateController(database, options =>
+        {
+            options.SharedKey = Guid.NewGuid().ToString("N");
+            if (requireSignature)
+                options.RequireSignedRequests = true;
+            else
+                options.RequireSharedKey = true;
+        });
+        controller.HttpContext.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestFeature>()!.Path = null!;
+        using var body = new MemoryStream("{}"u8.ToArray());
+        controller.Request.Body = body;
+
+        var rejection = Assert.IsType<ObjectResult>(await controller.Receive());
+
+        Assert.Equal(401, rejection.StatusCode);
+        Assert.Empty(await CreateRepository(database).GetAllPushCommandsAsync());
+    }
+
+    [Theory]
     [InlineData("not-json")]
     [InlineData("[]")]
     [InlineData("\"text\"")]
