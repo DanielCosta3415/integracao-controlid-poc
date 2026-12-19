@@ -104,6 +104,64 @@ public sealed partial class ConnectedApplicationTests
     }
 
     [Theory]
+    [InlineData("normal", true)]
+    [InlineData("empty-success", true)]
+    [InlineData("accepted-pending", false)]
+    [InlineData("error-envelope", false)]
+    [InlineData("wrong-content-type", false)]
+    [InlineData("binary-empty-object", false)]
+    [InlineData("invalid-json", false)]
+    [InlineData("server-error", false)]
+    public async Task DeviceLogout_ReportsOutcomeAndNeverRetriesOrEndsLocalAccount(string scenario, bool accepted)
+    {
+        using var factory = new PocWebApplicationFactory();
+        var runtime = new Stub();
+        using var app = WithDevice(factory, runtime);
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        _devicePosts.Clear();
+        const string endpoint = "/logout.fcgi";
+        runtime.ConfigureScenario(scenario, endpoint: endpoint);
+        using var blocked = await client.PostAsync("/Auth/Logout", null, _token);
+        Assert.Equal(HttpStatusCode.BadRequest, blocked.StatusCode);
+        Assert.Empty(_devicePosts);
+        await Post(client, "/Auth/Status", "/Auth/Logout", new());
+        var home = WebUtility.HtmlDecode(await Page(client, "/"));
+        Assert.Contains(accepted ? "alert-success" : "alert-danger", home);
+        Assert.Contains(accepted ? "Resposta de logout aceita." : "Encerramento remoto não confirmado.", home);
+        Assert.DoesNotContain("synthetic_failure", home);
+        Assert.DoesNotContain(runtime.Device.Session, home);
+        var status = WebUtility.HtmlDecode(await Page(client, "/Auth/Status"));
+        Assert.Contains("Ausente", status);
+        Assert.Contains("127.0.0.1", status);
+        await Post(client, "/Auth/Status", "/Auth/Logout", new());
+        Assert.Contains("Nenhuma sessão de login ativa.", WebUtility.HtmlDecode(await Page(client, "/")));
+        Assert.Equal(endpoint, Assert.Single(_devicePosts));
+        Assert.Contains("Healthy", await Page(client, "/health/details"));
+    }
+
+    [Fact]
+    public async Task CrossSiteLogout_ShowsConfirmationAndPreservesDeviceSession()
+    {
+        using var factory = new PocWebApplicationFactory();
+        using var app = WithDevice(factory, new Stub());
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        _devicePosts.Clear();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/Auth/Logout");
+        request.Headers.Add("Sec-Fetch-Site", "cross-site");
+        using var response = await client.SendAsync(request, _token);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/Auth/Status", response.Headers.Location!.OriginalString);
+        var page = WebUtility.HtmlDecode(await Page(client, "/Auth/Status"));
+        Assert.Contains("Confirme o logout", page);
+        Assert.Contains("Disponível", page);
+        Assert.Contains("alert-warning", page);
+        Assert.DoesNotContain("Confirme o logout", WebUtility.HtmlDecode(await Page(client, "/Auth/Status")));
+        Assert.Empty(_devicePosts);
+    }
+
+    [Theory]
     [InlineData("session-expired", true)]
     [InlineData("unexpected-json", false)]
     [InlineData("duplicate-validity", false)]

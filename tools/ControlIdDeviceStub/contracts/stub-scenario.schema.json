@@ -19,6 +19,7 @@
         "rate-limited",
         "server-error",
         "accepted-pending",
+        "binary-empty-object",
         "duplicate-validity",
         "empty-success",
         "error-envelope",

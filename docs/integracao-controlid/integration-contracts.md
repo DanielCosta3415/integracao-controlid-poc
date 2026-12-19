@@ -350,6 +350,8 @@ Consulte os [limites de concorrência da sessão](../qualidade/performance-basel
 O [logout oficial](https://www.controlid.com.br/docs/access-api-en/session-management/do-logout/)
 não prevê retorno de dados. Como critério local conservador, a sonda aceita
 HTTP 200 ou 204 sem corpo e tolera um objeto JSON vazio, como o do simulador.
+O logout em `/Auth/Status` segue o mesmo critério. Um corpo binário não
+vazio, mesmo com os bytes de `{}`, não confirma o logout.
 HTTP 202, objetos não vazios (inclusive com `success`), respostas truncadas
 ou erros de transporte não confirmam o encerramento. Um resultado positivo
 não prova a revogação no equipamento. Se houver divergência, registre modelo,

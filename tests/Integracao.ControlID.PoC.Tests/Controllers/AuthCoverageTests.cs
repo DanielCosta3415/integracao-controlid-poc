@@ -218,6 +218,9 @@ public sealed class AuthCoverageTests : IDisposable
     [InlineData(HttpStatusCode.OK, "not-json", "A resposta do dispositivo")]
     [InlineData(HttpStatusCode.OK, "{\"session\":null}", "A resposta do dispositivo")]
     [InlineData(HttpStatusCode.OK, "{\"session\":42}", "A resposta do dispositivo")]
+    [InlineData(HttpStatusCode.OK, "{\"session\":\"first\",\"session\":\"second\"}", "A resposta do dispositivo")]
+    [InlineData(HttpStatusCode.OK, "{\"session\":\"fixture\",\"error\":\"internal-marker\"}", "A resposta do dispositivo")]
+    [InlineData(HttpStatusCode.OK, "{\"other\":42}", "A resposta do dispositivo")]
     [InlineData(HttpStatusCode.OK, "{\"session\":\"  \"}", "A resposta do dispositivo")]
     [InlineData(HttpStatusCode.OK, "[]", "Erro ao autenticar")]
     public async Task Login_BadResponseKeepsBoundSession(HttpStatusCode code, string body, string prefix)
@@ -268,13 +271,16 @@ public sealed class AuthCoverageTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, HttpStatusCode.OK, "success")]
-    [InlineData(true, HttpStatusCode.Forbidden, "danger")]
-    public async Task Logout_ClearsOnlyDeviceCredentialsEvenOnRejection(bool post, HttpStatusCode code, string type)
+    [InlineData(false, HttpStatusCode.OK, "success", "{ }")]
+    [InlineData(true, HttpStatusCode.OK, "success", "")]
+    [InlineData(false, HttpStatusCode.OK, "danger", "{\"detail\":\"internal-marker\"}")]
+    [InlineData(true, HttpStatusCode.OK, "danger", "[]")]
+    [InlineData(true, HttpStatusCode.Forbidden, "danger", "{\"detail\":\"internal-marker\"}")]
+    public async Task Logout_ClearsOnlyDeviceCredentialsEvenOnRejection(bool post, HttpStatusCode code, string type, string body)
     {
         Identify();
         _device.Context.Request.Headers["Sec-Fetch-Site"] = "same-origin";
-        _device.Handler.EnqueueJson("{\"detail\":\"internal-marker\"}", code);
+        _device.Handler.EnqueueJson(body, code);
         var result = post ? await _controller.LogoutPost() : await _controller.Logout();
         var redirect = Assert.IsType<RedirectToActionResult>(result);
         Assert.Equal("Home", redirect.ControllerName);

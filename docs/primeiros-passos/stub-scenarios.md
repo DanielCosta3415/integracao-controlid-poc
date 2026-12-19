@@ -41,6 +41,7 @@ mesmo controle somente em `Development` e para administrador local.
 | `server-error` | `503` | Falha transitória e circuito |
 | `duplicate-validity` | Campo de validade repetido com valores opostos | Evitar confirmação pelo último valor recebido |
 | `empty-success` | HTTP 204 sem corpo | Logout concluído no nível HTTP |
+| `binary-empty-object` | HTTP 200 com `{}` em `application/octet-stream; name=response.json` | O nome do arquivo não altera o tipo binário no logout |
 | `accepted-pending` | HTTP 202 sem corpo | Não confundir aceite com conclusão |
 | `error-envelope` | HTTP 200 com campo de erro | Não tratar erro funcional como sucesso |
 | `invalid-json` | Conteúdo não JSON com tipo JSON | Parsing defensivo |

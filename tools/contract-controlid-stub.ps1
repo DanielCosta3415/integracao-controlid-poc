@@ -144,6 +144,7 @@ try {
             "error-envelope" = "logout.fcgi"
             "accepted-pending" = "logout.fcgi"
             "wrong-content-type" = "logout.fcgi"
+            "binary-empty-object" = "logout.fcgi"
             "empty-success" = ""
             "unauthorized" = "login.fcgi"
             "session-expired" = "session_is_valid.fcgi"

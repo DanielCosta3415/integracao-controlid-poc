@@ -184,6 +184,13 @@ public sealed partial class CriticalJourneysTests
         await CaptureAsync();
         if (!string.IsNullOrEmpty(directory))
             await File.WriteAllTextAsync(Path.Combine(directory, "snapshots.json"), JsonSerializer.Serialize(snapshots), cancellationToken);
+        await GoToExpectedPageAsync(page, "/Auth/Status");
+        var logout = page.GetByRole(AriaRole.Button, new() { Name = "Sair do equipamento", Exact = true });
+        await logout.FocusAsync();
+        await logout.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("main .alert-success[role=status]")).ToContainTextAsync("Resposta de logout aceita.");
+        await GoToExpectedPageAsync(page, "/Auth/Status");
+        await Assertions.Expect(page.Locator("main .entity-overview")).ToContainTextAsync("Ausente");
         Assert.Empty(consoleErrors);
     }
 

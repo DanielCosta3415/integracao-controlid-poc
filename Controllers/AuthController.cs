@@ -165,7 +165,7 @@ namespace Integracao.ControlID.PoC.Controllers
                     return View(model);
                 }
 
-                if (document == null || !TryGetString(document.RootElement, out var sessionString, "session"))
+                if (document == null || !TryGetSessionToken(document.RootElement, out var sessionString))
                 {
                     ModelState.AddModelError(string.Empty, "A resposta do dispositivo não continha uma sessão válida.");
                     OperationalMetrics.RecordLocalAuth("device_unexpected_response");
@@ -241,15 +241,15 @@ namespace Integracao.ControlID.PoC.Controllers
             {
                 var result = await _officialApi.InvokeAsync("logout");
 
-                if (result.Success)
+                if (IsLogoutAccepted(result))
                 {
-                    TempData["StatusMessage"] = "Logout realizado com sucesso.";
+                    TempData["StatusMessage"] = "Resposta de logout aceita. A sessão do equipamento foi removida da PoC.";
                     TempData["StatusType"] = "success";
-                    _logger.LogInformation("Logout realizado do dispositivo {DeviceRef}", PrivacyLogHelper.PseudonymizeEndpoint(deviceAddress));
+                    _logger.LogInformation("Resposta de logout aceita para o dispositivo {DeviceRef}", PrivacyLogHelper.PseudonymizeEndpoint(deviceAddress));
                 }
                 else
                 {
-                    TempData["StatusMessage"] = BuildErrorMessage("Falha ao sair da sessão", result);
+                    TempData["StatusMessage"] = LogoutUnconfirmed;
                     TempData["StatusType"] = "danger";
                     _logger.LogWarning(
                         "Falha ao realizar logout no dispositivo {DeviceRef}, status: {StatusCode}",
@@ -259,14 +259,34 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                TempData["StatusMessage"] = DeviceAuthError("Erro ao realizar logout", ex);
+                TempData["StatusMessage"] = LogoutUnconfirmed;
                 TempData["StatusType"] = "danger";
                 _logger.LogError("Erro ao realizar logout do dispositivo Control iD em {DeviceRef}: {FailureType}",
                     PrivacyLogHelper.PseudonymizeEndpoint(deviceAddress), ex.GetType().Name);
             }
-
-            _officialApi.ClearDeviceSession();
+            finally
+            {
+                _officialApi.ClearDeviceSession();
+            }
             return RedirectToAction("Index", "Home");
+        }
+
+        private const string LogoutUnconfirmed =
+            "Encerramento remoto não confirmado. A sessão do equipamento foi removida da PoC. Verifique o encerramento no equipamento.";
+
+        private static bool IsLogoutAccepted(OfficialApiInvocationResult result)
+        {
+            if (!result.Success || result.StatusCode is not (200 or 204))
+                return false;
+            if (result.ResponseBodyLength == 0)
+                return true;
+            if (result.ResponseBodyIsBase64)
+                return false;
+
+            // O contrato não prevê dados; o simulador também admite um objeto vazio.
+            using var document = JsonDocument.Parse(result.ResponseBody);
+            return document.RootElement.ValueKind == JsonValueKind.Object &&
+                !document.RootElement.EnumerateObject().Any();
         }
 
         [HttpGet]
@@ -465,19 +485,22 @@ namespace Integracao.ControlID.PoC.Controllers
             return true;
         }
 
-        private static bool TryGetString(JsonElement element, out string value, params string[] propertyNames)
+        private static bool TryGetSessionToken(JsonElement element, out string value)
         {
-            foreach (var propertyName in propertyNames)
-            {
-                if (element.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String)
-                {
-                    value = property.GetString()!;
-                    return !string.IsNullOrWhiteSpace(value);
-                }
-            }
-
             value = string.Empty;
-            return false;
+            foreach (var property in element.EnumerateObject())
+            {
+                if (property.NameEquals("error"))
+                    return false;
+                if (!property.NameEquals("session"))
+                    continue;
+                if (value.Length != 0 || property.Value.ValueKind != JsonValueKind.String)
+                    return false;
+                value = property.Value.GetString()!;
+                if (string.IsNullOrWhiteSpace(value))
+                    return false;
+            }
+            return value.Length != 0;
         }
     }
 }

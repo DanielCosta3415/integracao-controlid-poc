@@ -72,6 +72,11 @@ bancada autorizada; variáveis reais permanecem fora do Git.
 
 ## Sessão oficial inválida
 
+Em `/Auth/Status`, “Sair do equipamento” não encerra a conta local da PoC.
+Se o encerramento remoto não for confirmado, peça ao responsável pelo
+equipamento que verifique a sessão. Repetir a ação após a limpeza local
+não reenvia o token. Em um computador compartilhado, encerre também a conta local.
+
 Se a interface solicitar que você verifique a conexão e a sessão, confira o
 equipamento selecionado antes de autenticar novamente. Em caso de falha no
 logout, a remoção do token na PoC não comprova o encerramento no equipamento.

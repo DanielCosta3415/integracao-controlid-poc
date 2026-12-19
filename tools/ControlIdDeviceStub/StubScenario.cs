@@ -46,6 +46,7 @@ internal static class StubScenarioResponder
             ["duplicate-validity"] = static (_, _) => Results.Text("{\"session_is_valid\":false,\"session_is_valid\":true}", "application/json", Encoding.UTF8),
             ["error-envelope"] = static (_, _) => Results.Json(new { error = "synthetic_failure" }),
             ["accepted-pending"] = static (_, _) => Results.StatusCode(StatusCodes.Status202Accepted),
+            ["binary-empty-object"] = static (_, _) => Results.Bytes("{}"u8.ToArray(), "application/octet-stream; name=response.json"),
             ["empty-success"] = static (_, _) => Results.NoContent(),
             ["invalid-json"] = static (_, _) => Results.Text("not-json", "application/json", Encoding.UTF8),
             ["truncated-json"] = static (_, _) => Results.Text("{\"success\":", "application/json", Encoding.UTF8),

@@ -6,7 +6,7 @@
         Eyebrow = "Operação",
         Title = "Status da autenticação",
         Description = "Confira se existe sessão oficial em contexto antes de seguir para endpoints que exigem autenticação ativa no equipamento.",
-        BadgeText = Model.IsAuthenticated ? "Autenticado" : "Não autenticado",
+        BadgeText = Model.IsAuthenticated ? "Sessão em contexto" : "Sessão ausente",
         BadgeTone = Model.IsAuthenticated ? "success" : "warning",
         Actions = new[]
         {
@@ -18,11 +18,16 @@
 <div class="container mt-5 app-stack">
     @{ await Html.RenderPartialAsync("_AppPageHeader", header); }
 
+    @if (TempData["StatusMessage"] is string message)
+    {
+        <div class="alert alert-@(TempData["StatusType"] ?? "info")" role="alert">@message</div>
+    }
+
     <section class="detail-card app-stack">
         <div class="entity-overview">
             <div class="entity-overview__item"><span>Dispositivo</span><strong>@(!string.IsNullOrWhiteSpace(Model.DeviceAddress) ? Model.DeviceAddress : "Não definido")</strong></div>
             <div class="entity-overview__item"><span>Sessão</span><strong>@(!string.IsNullOrWhiteSpace(Model.SessionString) ? "Disponível" : "Ausente")</strong></div>
-            <div class="entity-overview__item"><span>Autenticação</span><strong>@(Model.IsAuthenticated ? "Válida" : "Pendente")</strong></div>
+            <div class="entity-overview__item"><span>Validade no equipamento</span><strong>@(Model.IsAuthenticated ? "Não verificada" : "Pendente")</strong></div>
         </div>
     </section>
 
@@ -41,13 +46,13 @@
             <dt class="col-sm-3">Sessão</dt>
             <dd class="col-sm-9"><code>@Model.MaskedSessionString</code></dd>
 
-            <dt class="col-sm-3">Autenticado</dt>
+            <dt class="col-sm-3">Sessão vinculada ao equipamento</dt>
             <dd class="col-sm-9">@(Model.IsAuthenticated ? "Sim" : "Não")</dd>
         </dl>
 
         <form asp-action="Logout" method="post" class="app-inline-form">
             @Html.AntiForgeryToken()
-            <button type="submit" class="btn btn-outline-danger">Sair com segurança</button>
+            <button type="submit" class="btn btn-outline-danger">Sair do equipamento</button>
         </form>
     </section>
 </div>

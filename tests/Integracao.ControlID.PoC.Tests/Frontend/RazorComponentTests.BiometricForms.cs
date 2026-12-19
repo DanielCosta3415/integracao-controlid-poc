@@ -141,10 +141,20 @@ public sealed partial class RazorComponentTests
 
         Assert.Contains(active ? "reader.invalid" : "Não definido", html);
         Assert.Contains(active ? "Disponível" : "Ausente", html);
-        Assert.Contains(active ? "Válida" : "Pendente", html);
+        Assert.Contains(active ? "Não verificada" : "Pendente", html);
+        Assert.Contains("Sair do equipamento", html);
         Assert.Contains($"<code>{expected}</code>", html);
         Assert.DoesNotContain(marker, html);
         AssertProtectedForm(html, "/Auth/Logout");
+    }
+
+    [Fact]
+    public async Task Device_status_encodes_unclassified_feedback_as_information()
+    {
+        var html = await RenderAsync("Auth/Status", new AuthStatusViewModel(),
+            (_, temp) => temp["StatusMessage"] = "<fixture>");
+        Assert.Contains("alert-info", html);
+        Assert.Contains("&lt;fixture&gt;", html);
     }
 
     private static void AssertProtectedForm(string html, string action)

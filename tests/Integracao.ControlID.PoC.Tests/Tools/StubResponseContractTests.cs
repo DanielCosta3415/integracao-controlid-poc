@@ -18,7 +18,7 @@ public sealed class StubResponseContractTests : IDisposable
     [Fact]
     public void Published_scenarios_are_unique_sorted_and_selectable_without_changing_the_device()
     {
-        string[] names = ["accepted-pending", "bad-request", "conflict", "duplicate-validity", "empty-success", "error-envelope",
+        string[] names = ["accepted-pending", "bad-request", "binary-empty-object", "conflict", "duplicate-validity", "empty-success", "error-envelope",
             "feature-unavailable", "forbidden", "invalid-json",
             "network-drop", "normal", "not-found", "oversized-response", "rate-limited", "server-error",
             "session-expired", "slow", "timeout", "truncated-json", "unauthorized", "unexpected-json", "wrong-content-type"];
@@ -108,6 +108,15 @@ public sealed class StubResponseContractTests : IDisposable
         using var json = JsonDocument.Parse(_body.ToArray());
         Assert.Equal(new[] { false, true }, json.RootElement.EnumerateObject()
             .Where(field => field.NameEquals("session_is_valid")).Select(field => field.Value.GetBoolean()));
+    }
+
+    [Fact]
+    public async Task BinaryLogout_UsesEmptyObjectBytesWithoutJsonMediaType()
+    {
+        var response = await ExecuteAsync("binary-empty-object", "/logout.fcgi");
+        Assert.Equal(200, response.StatusCode);
+        Assert.Equal("application/octet-stream; name=response.json", response.ContentType);
+        Assert.Equal("{}", Encoding.UTF8.GetString(_body.ToArray()));
     }
 
     [Fact]

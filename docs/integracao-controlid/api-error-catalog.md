@@ -84,6 +84,7 @@ não a quantidade de caracteres do texto. O aviso não reproduz o corpo.
 | “A resposta do dispositivo não continha uma sessão válida” | `login.fcgi` não retornou `session` utilizável | Conferir credenciais, firmware e corpo sanitizado. |
 | “Esta operação exige uma sessão ativa” | Endpoint catalogado exige `session` | Fazer novo login oficial. |
 | “Sessão inválida ou expirada.” | A validação recebeu uma resposta negativa explícita e descartou o token local do equipamento | Autenticar novamente no equipamento. |
+| “Encerramento remoto não confirmado.” | O logout falhou ou retornou uma resposta inesperada. A PoC removeu o token do equipamento. | Verificar o estado na bancada. A conta local permanece conectada. |
 | “Não foi possível confirmar a validade da sessão.” | A resposta não permite decidir se a sessão é válida | Verificar o contrato e repetir a validação. O token mantido não comprova validade. |
 | “Tempo limite excedido...” | A chamada ultrapassou `ConnectionTimeoutSeconds` | Diagnosticar rede/dispositivo; não repetir escrita automaticamente. |
 | “Circuito temporariamente aberto” ou equivalente | Limite de falhas transitórias atingido | Corrigir causa e aguardar `BreakDurationSeconds`. |

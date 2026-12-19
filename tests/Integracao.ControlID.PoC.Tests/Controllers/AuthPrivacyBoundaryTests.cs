@@ -161,6 +161,32 @@ public sealed class AuthPrivacyBoundaryTests
             new UserRepository(db.Context, NullLogger<UserRepository>.Instance),
             NullLogger<AuthController>.Instance, new ProductionEnvironment()));
 
+    [Fact]
+    public async Task Login_AbortedRequestDoesNotDiscloseTransportDetailsOrReplaceExistingSession()
+    {
+        using var db = new SqliteTestDatabase();
+        var device = new DeviceScenario();
+        using var handler = device.Handler;
+        using var controller = CreateController(db, device);
+        device.Context.Features.Set<IHttpRequestLifetimeFeature>(new InterruptedLifetime());
+        var result = await controller.Login(new LoginViewModel { Username = "fixture", Password = new string('x', 18) });
+        Assert.IsType<ViewResult>(result);
+        Assert.DoesNotContain("fixture-internal", Assert.Single(controller.ModelState[string.Empty]!.Errors).ErrorMessage);
+        Assert.Equal("test-session", device.Api.GetSessionString());
+        Assert.Empty(handler.Requests);
+    }
+
+    private sealed class InterruptedLifetime : IHttpRequestLifetimeFeature
+    {
+        public CancellationToken RequestAborted
+        {
+            get => throw new IOException("fixture-internal");
+            set => throw new NotSupportedException();
+        }
+
+        public void Abort() => throw new NotSupportedException();
+    }
+
     private sealed class UnavailableLifetime(bool disposed) : IHttpRequestLifetimeFeature
     {
         public CancellationToken RequestAborted
