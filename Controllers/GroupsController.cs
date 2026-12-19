@@ -271,9 +271,9 @@ namespace Integracao.ControlID.PoC.Controllers
 
             var groups = JsonSerializer.Deserialize<List<GroupRecord>>(groupsElement.GetRawText(), JsonOptions()) ?? [];
 
-            return groups.Select(group => new GroupViewModel
+            return groups.Where(group => group is { Id: > 0 }).Select(group => new GroupViewModel
             {
-                Id = group.Id,
+                Id = group.Id.GetValueOrDefault(),
                 Name = group.Name
             }).ToList();
         }
@@ -307,7 +307,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         private sealed class GroupRecord
         {
-            public long Id { get; set; }
+            public long? Id { get; set; }
             public string Name { get; set; } = string.Empty;
         }
     }

@@ -92,6 +92,21 @@ public class FeatureFlowTests
         Assert.Empty(scenario.Handler.Requests);
     }
 
+    [Theory]
+    [InlineData("invalid")]
+    [InlineData("9223372036854775808")]
+    public async Task Invalid_online_server_id_never_selects_a_device(string serverId)
+    {
+        var scenario = new DeviceScenario();
+        scenario.Handler.Respond = request => (HttpStatusCode.OK, new Uri(request.Url).AbsolutePath == "/get_configuration.fcgi"
+            ? JsonSerializer.Serialize(new { online_client = new { server_id = serverId, max_request_attempts = "9" } })
+            : "{}");
+        var model = Model<DocumentedFeaturesViewModel>(await Features(scenario).Index());
+        Assert.Null(model.OnlineCurrentServerId);
+        Assert.Null(model.OnlineExistingDeviceId);
+        Assert.Equal(9, model.OnlineMaxRequestAttempts);
+    }
+
     [Fact]
     public async Task Documented_index_combines_one_configuration_with_cloud_and_alarm_state()
     {

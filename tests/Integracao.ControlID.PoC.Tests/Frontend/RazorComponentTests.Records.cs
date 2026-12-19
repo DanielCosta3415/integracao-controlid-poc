@@ -1,4 +1,5 @@
 using System.Net;
+using Integracao.ControlID.PoC.Controllers;
 using Integracao.ControlID.PoC.Services.ControlIDApi;
 using Integracao.ControlID.PoC.ViewModels.Cards;
 using Integracao.ControlID.PoC.ViewModels.Devices;
@@ -117,6 +118,26 @@ public sealed partial class RazorComponentTests
             Assert.Contains("name=\"Id\"", html);
             Assert.Contains("__RequestVerificationToken", html);
         }
+    }
+
+    [Fact]
+    public async Task Device_inventory_only_links_rows_with_an_explicit_identity()
+    {
+        var scenario = new GuardianApi.DeviceScenario();
+        scenario.Handler.EnqueueJson("""{"devices":[{"name":"A"},{"name":"B","id":"bad"},{"name":"C","id":0}]}""");
+        using var controller = scenario.Attach(new DevicesController(scenario.Api,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<DevicesController>.Instance));
+        var model = GuardianApi.DeviceScenario.Model<DeviceListViewModel>(await controller.Index());
+        var html = await RenderAsync("Devices/Index", model);
+        var rows = html.Split("<tbody>")[1].Split("<tr>").Skip(1).Select(row => row.Split("</tr>")[0]).ToArray();
+        Assert.Equal(3, rows.Length);
+        Assert.All(rows.Take(2), row =>
+        {
+            Assert.Contains("Sem ID", row);
+            Assert.DoesNotContain("href=", row);
+        });
+        foreach (var action in new[] { "Details", "Edit", "Delete" })
+            Assert.Contains($"/Devices/{action}/0", rows[2]);
     }
 
     [Theory]

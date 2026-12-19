@@ -287,9 +287,9 @@ namespace Integracao.ControlID.PoC.Controllers
 
             var qrcodes = JsonSerializer.Deserialize<List<QRCodeRecord>>(qrcodesElement.GetRawText(), JsonOptions()) ?? [];
 
-            return qrcodes.Select(qrCode => new QRCodeViewModel
+            return qrcodes.Where(row => row?.Id != null).Select(qrCode => new QRCodeViewModel
             {
-                Id = qrCode.Id,
+                Id = qrCode.Id.GetValueOrDefault(),
                 UserId = qrCode.OfficialUserId ?? qrCode.UserId,
                 Value = qrCode.Value
             }).ToList();
@@ -324,7 +324,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         private sealed class QRCodeRecord
         {
-            public long Id { get; set; }
+            public long? Id { get; set; }
             [JsonPropertyName("user_id")]
             public long? OfficialUserId { get; set; }
             public long UserId { get; set; }

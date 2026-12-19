@@ -267,6 +267,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
             return ExtractArray(document.RootElement, "cards")
                 .Select(MapCard)
+                .OfType<CardRecord>()
                 .Where(record => !id.HasValue || record.Id == id.Value)
                 .ToList();
         }
@@ -288,11 +289,14 @@ namespace Integracao.ControlID.PoC.Controllers
             return values;
         }
 
-        private static CardRecord MapCard(JsonElement element)
+        private static CardRecord? MapCard(JsonElement element)
         {
+            if (element.ValueKind != JsonValueKind.Object || GetNullableInt64(element, "id") is not long id)
+                return null;
+
             return new CardRecord
             {
-                Id = GetInt64(element, "id"),
+                Id = id,
                 UserId = GetInt64(element, "user_id", "userId"),
                 Value = GetString(element, "value") ?? string.Empty,
                 Type = GetString(element, "type") ?? string.Empty,

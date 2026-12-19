@@ -93,6 +93,7 @@ Critérios:
 - AC-F03-03: Dado JSON inválido em qualquer operação de objeto, quando o formulário é enviado, então a PoC deve exibir erro e não deve chamar o equipamento.
 - AC-F03-04: Dado operação `destroy-objects`, quando a confirmação textual não corresponde a `DESTROY <objeto>`, então a PoC deve bloquear a chamada.
 - AC-F03-05: Dado operação `destroy-objects` com JSON válido e confirmação correta, quando há conexão ativa, então a PoC pode chamar o equipamento e deve exibir a resposta oficial.
+- AC-F03-06: Nas consultas de grupos, regras de acesso, cartões, dispositivos e QR Codes, um ID ausente ou nulo não equivale a zero. Grupos exigem ID positivo. As demais telas aceitam zero explícito. Sem correspondência, a consulta de detalhes retorna HTTP 404. A lista de dispositivos preserva registros sem ID válido para diagnóstico, mas não oferece ações para eles. As demais listas omitem esses registros.
 
 ### F04 - Operações administrativas de alto impacto
 
@@ -240,7 +241,7 @@ Critérios:
 - Prioridade: Alta.
 - Fluxo associado: F03.
 - Regra de negócio associada: `destroy-objects` exige confirmação `DESTROY <objeto>`.
-- Critérios de aceite: AC-F03-01 a AC-F03-05.
+- Critérios de aceite: AC-F03-01 a AC-F03-06.
 - Dados válidos: objeto do catálogo, JSON de filtro/valores válido, confirmação correta para destroy.
 - Dados inválidos: JSON inválido, objeto não selecionado, confirmação ausente/incorreta.
 - Estados esperados: objeto selecionado, erro local, resposta oficial exibida.
@@ -351,7 +352,7 @@ Critérios:
 | --- | --- | --- | --- | --- | --- | --- |
 | REQ-001 | F01 | `AuthController`, `SessionController` | `tests/Integracao.ControlID.PoC.Tests/Controllers/AuthControllerTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Controllers/SessionControllerTests.cs` | AC-F01-01 a AC-F01-06 | Sessão inválida liberar ação autenticada | Manter testes dos controladores e smoke com stub; homologar expiração no equipamento real |
 | REQ-002 | F02 | `OfficialApiController`, `Services/ControlIDApi/*` | `tests/Integracao.ControlID.PoC.Tests/Services/ControlIDApi/OfficialApiContractDocumentationServiceTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Services/ControlIDApi/OfficialApiInvokerServiceTests.cs` | AC-F02-01 a AC-F02-05 | Chamar endpoint errado ou expor resposta insegura | Ampliar contrato por endpoint crítico e cobrir a orquestração do controlador |
-| REQ-003 | F03 | `OfficialObjectsController`, `HighImpactOperationGuard` | `tests/Integracao.ControlID.PoC.Tests/Controllers/OfficialObjectsControllerTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Helpers/HighImpactOperationGuardTests.cs` | AC-F03-01 a AC-F03-05 | Destruição acidental de registros remotos | Preservar bloqueios para confirmação, destruição e JSON inválido |
+| REQ-003 | F03 | `OfficialObjectsController`, `HighImpactOperationGuard` e controladores de cadastro | `tests/Integracao.ControlID.PoC.Tests/Controllers/OfficialObjectsControllerTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Helpers/HighImpactOperationGuardTests.cs`; `tests/Integracao.ControlID.PoC.Tests/GuardianApi/RecordIdentityTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Frontend/RazorComponentTests.Records.cs` | AC-F03-01 a AC-F03-06 | Exibir ou excluir o registro errado | Validar a identidade, o JSON e a confirmação de exclusão |
 | REQ-004 | F04 | `SystemController`, `OfficialEventsController`, `PushCenterController` | `tests/Integracao.ControlID.PoC.Tests/Controllers/SystemControllerTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Controllers/OfficialEventsControllerTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Controllers/PushCenterControllerTests.cs` | AC-F04-01 a AC-F04-04 | Reinicialização, restauração ou rede alterada por erro humano | Exigir frase de confirmação e manter testes por ação |
 | REQ-005 | F05 | `OperationModesController`, `OperationModesPayloadFactory`, `OperationModesProfileResolver` | `tests/Integracao.ControlID.PoC.Tests/Services/OperationModes/OperationModesPayloadFactoryTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Services/OperationModes/OperationModesProfileResolverTests.cs` | AC-F05-01 a AC-F05-07 | Aplicar modo incorreto no equipamento | Adicionar teste do controlador com stub e preservar roteiro manual por firmware |
 | REQ-006 | F06 | `OfficialCallbacksController`, `CallbackIngressService`, `CallbackSecurityEvaluator`, `MonitorEventRepository` | `tests/Integracao.ControlID.PoC.Tests/Services/Callbacks/CallbackIngressServiceTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Services/Callbacks/CallbackSecurityEvaluatorTests.cs`; `tests/Integracao.ControlID.PoC.Tests/Services/Callbacks/CallbackRequestBodyReaderTests.cs` | AC-F06-01 a AC-F06-06 | Persistir payload não autorizado ou perder evento crítico | Validar chave compartilhada, IP, assinatura, limite e fluxo integrado |

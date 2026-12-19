@@ -290,9 +290,9 @@ namespace Integracao.ControlID.PoC.Controllers
 
             var rules = JsonSerializer.Deserialize<List<AccessRuleRecord>>(rulesElement.GetRawText(), JsonOptions()) ?? [];
 
-            return rules.Select(dto => new AccessRuleViewModel
+            return rules.Where(row => row?.Id != null).Select(dto => new AccessRuleViewModel
             {
-                Id = dto.Id,
+                Id = dto.Id.GetValueOrDefault(),
                 Name = dto.Name,
                 Type = dto.Type,
                 Priority = dto.Priority
@@ -328,7 +328,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         private sealed class AccessRuleRecord
         {
-            public long Id { get; set; }
+            public long? Id { get; set; }
             public string Name { get; set; } = string.Empty;
             public int Type { get; set; }
             public int Priority { get; set; }

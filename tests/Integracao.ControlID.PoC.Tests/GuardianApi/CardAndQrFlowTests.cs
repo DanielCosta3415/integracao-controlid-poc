@@ -43,6 +43,18 @@ public sealed class CardAndQrFlowTests
     }
 
     [Fact]
+    public async Task Edit_does_not_infer_a_status_when_the_device_omits_it()
+    {
+        var device = new DeviceScenario();
+        using var controller = Cards(device);
+        device.Handler.EnqueueJson("""{"cards":[{"id":41,"user_id":9,"value":"00071"}]}""");
+        var edit = Model<CardEditViewModel>(await controller.Edit(41));
+        Assert.Empty(edit.Status);
+        Assert.Equal("00071", edit.Value);
+        AssertRequest(Assert.Single(device.Handler.Requests), "load", "cards", 41);
+    }
+
+    [Fact]
     public async Task CardReadsReturnDetailsEditAndDeleteModelsFilteredById()
     {
         var device = new DeviceScenario();

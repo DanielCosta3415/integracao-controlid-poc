@@ -190,7 +190,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 {
                     return View(new DeviceDeleteViewModel
                     {
-                        Id = device.Id,
+                        Id = device.Id.GetValueOrDefault(),
                         Name = device.Name
                     });
                 }
@@ -254,6 +254,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 return [];
 
             return ExtractArray(document.RootElement, "devices")
+                .Where(row => row.ValueKind == JsonValueKind.Object)
                 .Select(MapDevice)
                 .Where(record => !id.HasValue || record.Id == id.Value)
                 .ToList();
@@ -286,7 +287,7 @@ namespace Integracao.ControlID.PoC.Controllers
         {
             return new DeviceRecord
             {
-                Id = GetInt64(element, "id"),
+                Id = GetNullableInt64(element, "id"),
                 Name = GetString(element, "name") ?? string.Empty,
                 Ip = GetString(element, "ip", "ip_address") ?? string.Empty,
                 SerialNumber = GetString(element, "serial_number", "serialNumber") ?? string.Empty,
@@ -302,7 +303,8 @@ namespace Integracao.ControlID.PoC.Controllers
         {
             return new DeviceViewModel
             {
-                Id = device.Id,
+                Id = device.Id.GetValueOrDefault(),
+                MissingId = !device.Id.HasValue,
                 Name = device.Name,
                 Ip = device.Ip,
                 SerialNumber = device.SerialNumber,
@@ -318,7 +320,7 @@ namespace Integracao.ControlID.PoC.Controllers
         {
             return new DeviceEditViewModel
             {
-                Id = device.Id,
+                Id = device.Id.GetValueOrDefault(),
                 Name = device.Name,
                 Ip = device.Ip,
                 SerialNumber = device.SerialNumber,
@@ -366,7 +368,7 @@ namespace Integracao.ControlID.PoC.Controllers
             return null;
         }
 
-        private static long GetInt64(JsonElement element, params string[] propertyNames)
+        private static long? GetNullableInt64(JsonElement element, params string[] propertyNames)
         {
             foreach (var propertyName in propertyNames)
             {
@@ -380,7 +382,7 @@ namespace Integracao.ControlID.PoC.Controllers
                     return number;
             }
 
-            return 0;
+            return null;
         }
 
         private static DateTime? GetFlexibleDateTime(JsonElement element, params string[] propertyNames)
@@ -412,7 +414,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         private sealed class DeviceRecord
         {
-            public long Id { get; init; }
+            public long? Id { get; init; }
             public string Name { get; init; } = string.Empty;
             public string Ip { get; init; } = string.Empty;
             public string SerialNumber { get; init; } = string.Empty;

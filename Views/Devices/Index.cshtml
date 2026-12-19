@@ -55,7 +55,7 @@
                     foreach (var device in Model.Devices)
                     {
                         <tr>
-                            <td>@device.Id</td>
+                            <td>@(device.MissingId ? "Sem ID" : device.Id.ToString())</td>
                             <td><strong>@device.Name</strong></td>
                             <td>@device.Ip</td>
                             <td>@device.SerialNumber</td>
@@ -65,9 +65,16 @@
                             <td>@(device.LastSeenAt?.ToString("dd/MM/yyyy HH:mm") ?? "-")</td>
                             <td>@device.Description</td>
                             <td>
-                                <a asp-action="Details" asp-route-id="@device.Id" class="btn btn-sm btn-info">Detalhes</a>
-                                <a asp-action="Edit" asp-route-id="@device.Id" class="btn btn-sm btn-primary">Editar</a>
-                                <a asp-action="Delete" asp-route-id="@device.Id" class="btn btn-sm btn-danger">Excluir</a>
+                                @if (device.MissingId)
+                                {
+                                    <span>Ações indisponíveis</span>
+                                }
+                                else
+                                {
+                                    <a asp-action="Details" asp-route-id="@device.Id" class="btn btn-sm btn-info">Detalhes</a>
+                                    <a asp-action="Edit" asp-route-id="@device.Id" class="btn btn-sm btn-primary">Editar</a>
+                                    <a asp-action="Delete" asp-route-id="@device.Id" class="btn btn-sm btn-danger">Excluir</a>
+                                }
                             </td>
                         </tr>
                     }
