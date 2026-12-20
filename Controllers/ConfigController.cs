@@ -343,6 +343,7 @@ namespace Integracao.ControlID.PoC.Controllers
         // POST: /Config/Edit/5
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Integracao.ControlID.PoC.Middlewares.RequireDeviceRecordId]
         public async Task<IActionResult> Edit(long id, ConfigEditViewModel model)
         {
             if (model.Id != id)

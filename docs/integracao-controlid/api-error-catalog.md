@@ -89,9 +89,9 @@ O modelo da tela não recebe mais o corpo bruto em `CatraInfoRawJson`.
 
 ## Respostas HTTP locais
 
-Nos formulários MVC de exclusão por ID numérico do equipamento, HTTP 400
+Nos formulários MVC de edição ou exclusão por ID numérico do equipamento, HTTP 400
 pode indicar ID ausente, inválido, em formato de lista, repetido na mesma fonte ou divergente
-entre rota, consulta e formulário. A PoC não encaminha essa exclusão.
+entre rota, consulta e formulário. A PoC não encaminha essa alteração.
 O mesmo código pode indicar falha de antifalsificação. Não desative essa
 proteção para repetir o pedido.
 

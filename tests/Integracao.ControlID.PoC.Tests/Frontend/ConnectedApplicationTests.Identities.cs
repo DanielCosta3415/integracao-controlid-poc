@@ -11,6 +11,119 @@ namespace Integracao.ControlID.PoC.Tests.Frontend;
 public sealed partial class ConnectedApplicationTests
 {
     [Theory]
+    [InlineData("Groups", "groups")]
+    [InlineData("Users", "users")]
+    [InlineData("Devices", "devices")]
+    [InlineData("Cards", "cards")]
+    [InlineData("QRCodes", "qrcodes")]
+    [InlineData("AccessRules", "access_rules")]
+    [InlineData("Config", "config_groups")]
+    [InlineData("BiometricTemplates", "templates")]
+    public async Task Edit_requires_consistent_identity_and_preserves_the_target(string module, string collection)
+    {
+        using var factory = new PocWebApplicationFactory();
+        var targets = new List<long>();
+        using var app = WithDevice(factory, new Stub(), (request, bytes) =>
+        {
+            if (request.Path != "/modify_objects.fcgi")
+                return;
+            var payload = JsonNode.Parse(bytes)!;
+            Assert.Equal(collection, payload["object"]!.GetValue<string>());
+            targets.Add(payload["where"]![collection]!["id"]!.GetValue<long>());
+        });
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        var path = $"/{module}/Edit";
+        var form = PostForm(await Page(client, path + "/1"), path + "/1");
+        var fields = new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = AntiforgeryToken(form),
+            ["Name"] = "SyntheticChange",
+            ["Registration"] = "U-99",
+            ["UserTypeId"] = "1",
+            ["Ip"] = "192.0.2.31",
+            ["Type"] = "1",
+            ["Priority"] = "37",
+            ["UserId"] = "1",
+            ["Value"] = "123",
+            ["Status"] = "active",
+            ["Group"] = "general",
+            ["Key"] = "show_logo",
+            ["FingerPosition"] = "4",
+            ["Template"] = "c3ludGhldGlj"
+        };
+        async Task<HttpStatusCode> Submit(string suffix, params string[] ids)
+        {
+            using var content = new FormUrlEncodedContent(fields.Concat(ids.Select(id => KeyValuePair.Create("Id", id))));
+            using var response = await client.PostAsync(path + suffix, content, _token);
+            return response.StatusCode;
+        }
+
+        Assert.Equal(HttpStatusCode.BadRequest, await Submit("/1", "2"));
+        Assert.Equal(HttpStatusCode.BadRequest, await Submit("/1?id=2", "1"));
+        Assert.Equal(HttpStatusCode.BadRequest, await Submit("/1?model.Id=2", "1"));
+        Assert.Equal(HttpStatusCode.BadRequest, await Submit("/1?model.Id%5B%5D=2", "1"));
+        using var aliases = new FormUrlEncodedContent(fields.Concat(new[]
+        {
+            KeyValuePair.Create("model[Id]", "1"),
+            KeyValuePair.Create("model[Id]", "2")
+        }));
+        using var rejected = await client.PostAsync(path + "/1", aliases, _token);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, await Submit("/1", "1", ""));
+        Assert.Equal(HttpStatusCode.BadRequest, await Submit("/1", "invalid"));
+        Assert.Equal(HttpStatusCode.BadRequest, await Submit(""));
+        Assert.DoesNotContain("/modify_objects.fcgi", _devicePosts);
+        Assert.Equal(HttpStatusCode.Redirect, await Submit("/1", "1"));
+        Assert.Equal(1, Assert.Single(targets));
+    }
+
+    [Fact]
+    public async Task Edit_changes_only_the_selected_group_when_another_group_exists()
+    {
+        using var factory = new PocWebApplicationFactory();
+        var runtime = new Stub();
+        runtime.Device.CreateObjects(JsonNode.Parse("""{"object":"groups","values":[{"id":37,"name":"BeforeEdit"}]}"""));
+        using var app = WithDevice(factory, runtime);
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        const string path = "/Groups/Edit/37";
+        var form = PostForm(await Page(client, path), path);
+        Assert.Contains("BeforeEdit", form);
+        using var fields = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = AntiforgeryToken(form),
+            ["Id"] = "37",
+            ["Name"] = "AfterEdit"
+        });
+        using var response = await client.PostAsync(FormAction(form), fields, _token);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Contains("AfterEdit", await Page(client, "/Groups/Details/37"));
+        Assert.Contains("Administrators", await Page(client, "/Groups/Details/1"));
+        Assert.Single(_devicePosts, post => post == "/modify_objects.fcgi");
+    }
+
+    [Fact]
+    public async Task Edit_with_valid_identity_and_invalid_name_redisplays_the_field_error()
+    {
+        using var factory = new PocWebApplicationFactory();
+        using var app = WithDevice(factory, new Stub());
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        const string path = "/Groups/Edit/1";
+        using var fields = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = AntiforgeryToken(PostForm(await Page(client, path), path)),
+            ["Id"] = "1",
+            ["Name"] = ""
+        });
+        using var response = await client.PostAsync(path, fields, _token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("Nome do grupo obrigatório.", WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(_token)));
+        Assert.DoesNotContain("/modify_objects.fcgi", _devicePosts);
+    }
+
+    [Theory]
     [InlineData("Users", "/destroy_objects.fcgi")]
     [InlineData("Groups", "/destroy_objects.fcgi")]
     [InlineData("AccessRules", "/destroy_objects.fcgi")]

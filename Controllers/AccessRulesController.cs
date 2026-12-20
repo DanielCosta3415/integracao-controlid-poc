@@ -145,6 +145,7 @@ namespace Integracao.ControlID.PoC.Controllers
         // POST: /AccessRules/Edit/5
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Integracao.ControlID.PoC.Middlewares.RequireDeviceRecordId]
         public async Task<IActionResult> Edit(long id, AccessRuleEditViewModel model)
         {
             if (model.Id != id)

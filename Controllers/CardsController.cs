@@ -144,6 +144,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Integracao.ControlID.PoC.Middlewares.RequireDeviceRecordId]
         public async Task<IActionResult> Edit(long id, CardEditViewModel model)
         {
             if (id != model.Id)

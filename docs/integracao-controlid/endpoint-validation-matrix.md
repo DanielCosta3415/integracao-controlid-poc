@@ -50,6 +50,12 @@ nem comprova o formato da imagem recebida.
 
 Antes da bancada, execute o [ensaio sintético](../primeiros-passos/validation-without-device.md).
 
+Para conferir uma edição em modo de leitura, escolha dois registros
+sintéticos distintos, abra cada formulário pela listagem e compare o ID e
+os campos com o registro selecionado. Cancele sem salvar. No simulador,
+confirme que alterar o segundo registro preserva o primeiro. Essa evidência
+não comprova proteção contra edições simultâneas no equipamento.
+
 Para conferir o destino de uma exclusão, abra a prévia de um registro
 sintético autorizado, confira o equipamento e a identificação e cancele.
 Não confirme a operação na bancada de leitura. Teste IDs omitidos, repetidos

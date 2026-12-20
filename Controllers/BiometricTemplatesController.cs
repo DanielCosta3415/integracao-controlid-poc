@@ -138,6 +138,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Integracao.ControlID.PoC.Middlewares.RequireDeviceRecordId]
         public async Task<IActionResult> Edit(long id, BiometricTemplateEditViewModel model)
         {
             if (id != model.Id)

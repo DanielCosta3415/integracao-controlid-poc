@@ -489,6 +489,17 @@ dispara o segundo clique ao observar o primeiro aviso. A área de transferência
 
 ## Falhas sem confirmação de resultado
 
+**Edição por ID.** Nos formulários de usuários, grupos, dispositivos, cartões,
+QR Codes, regras de acesso, templates e grupos de configuração, um POST com
+sessão e token antifalsificação válidos deve rejeitar identificação ausente,
+inválida, repetida na mesma fonte ou conflitante entre fontes com HTTP 400,
+sem chamar `modify_objects.fcgi`. Um erro em outro campo deve manter o
+formulário e sua mensagem de validação. Com dados válidos, conferir na leitura
+seguinte que só o registro selecionado mudou.
+Testes: `Edit_requires_consistent_identity_and_preserves_the_target`,
+`Edit_with_valid_identity_and_invalid_name_redisplays_the_field_error` e
+`Edit_changes_only_the_selected_group_when_another_group_exists`.
+
 **Exclusão por ID.** Nos formulários de usuários, grupos, dispositivos,
 cartões, QR Codes, regras de acesso, templates, grupos de configuração,
 eventos de catraca, fotos e logotipos, a confirmação deve identificar o

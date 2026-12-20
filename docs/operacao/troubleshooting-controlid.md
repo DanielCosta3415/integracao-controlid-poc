@@ -122,11 +122,12 @@ do registro, sem copiar o template para o chamado. O campo é limpo após
 erro e precisa ser preenchido novamente se houver novo envio autorizado.
 Uma consulta indisponível não comprova exclusão.
 
-### Exclusão recusada ou ação indisponível
+### Edição ou exclusão recusada ou ação indisponível
 
 “Sem ID” indica que a linha não possui identificação utilizável. Não substitua
 o ID por zero. Em caso de HTTP 400, recarregue a lista, confira o equipamento
-conectado e reabra a confirmação. Se houver dúvida sobre a identidade ou o
+conectado e reabra o formulário a partir do registro atual. Não reutilize
+uma aba antiga após mudar de equipamento. Se houver dúvida sobre a identidade ou o
 resultado de uma tentativa anterior, interrompa a operação e consulte o
 estado atual antes de qualquer nova gravação.
 
