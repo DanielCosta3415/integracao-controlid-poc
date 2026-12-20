@@ -64,7 +64,9 @@ Resolve-DnsName <host-do-equipamento>
 $env:CONTROLID_DEVICE_URL = "http://<host>:<porta>"
 $env:CONTROLID_USERNAME = "<usuario-autorizado>"
 $env:CONTROLID_PASSWORD = "<senha-autorizada>"
-powershell -ExecutionPolicy Bypass -File .\tools\contract-controlid-device.ps1
+$env:CONTROLID_EXPECTED_PRODUCT = "<produto-do-inventário>"
+$env:CONTROLID_EXPECTED_VERSION = "<versão-do-inventário>"
+powershell -ExecutionPolicy Bypass -File .\tools\contract-controlid-device.ps1 -RequireHardwareContract
 ```
 
 O script físico valida login, sessão, informações e logout. Execute somente em

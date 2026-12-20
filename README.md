@@ -287,7 +287,9 @@ O teste físico é opcional, não roda na CI e exige credenciais somente no ambi
 $env:CONTROLID_DEVICE_URL = "http://<equipamento-ou-host>:8080"
 $env:CONTROLID_USERNAME = "<usuario>"
 $env:CONTROLID_PASSWORD = "<senha>"
-powershell -ExecutionPolicy Bypass -File .\tools\contract-controlid-device.ps1
+$env:CONTROLID_EXPECTED_PRODUCT = "<produto-do-inventário>"
+$env:CONTROLID_EXPECTED_VERSION = "<versão-do-inventário>"
+powershell -ExecutionPolicy Bypass -File .\tools\contract-controlid-device.ps1 -RequireHardwareContract
 ```
 
 Consulte a [matriz de compatibilidade](docs/integracao-controlid/device-compatibility-matrix.md),

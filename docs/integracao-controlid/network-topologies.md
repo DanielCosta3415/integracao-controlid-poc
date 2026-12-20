@@ -143,11 +143,12 @@ mal configurada.
 ```powershell
 Test-NetConnection <host-do-equipamento> -Port <porta>
 Resolve-DnsName <host-do-equipamento>
-powershell -ExecutionPolicy Bypass -File .\tools\contract-controlid-device.ps1
+powershell -ExecutionPolicy Bypass -File .\tools\contract-controlid-device.ps1 -RequireHardwareContract
 ```
 
-O contrato físico exige `CONTROLID_DEVICE_URL`, `CONTROLID_USERNAME` e
-`CONTROLID_PASSWORD` no ambiente e executa apenas sessão e leitura. Não coloque os
+O contrato físico exige `CONTROLID_DEVICE_URL`, `CONTROLID_USERNAME`,
+`CONTROLID_PASSWORD`, `CONTROLID_EXPECTED_PRODUCT` e `CONTROLID_EXPECTED_VERSION`
+no ambiente e executa apenas sessão e leitura. Não coloque os
 valores na linha de comando compartilhada, no Git ou em relatório público.
 
 ## Lista de verificação para implantação de rede

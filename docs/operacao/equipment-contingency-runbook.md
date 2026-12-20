@@ -52,7 +52,9 @@ Use somente quando aprovado por responsável humano autorizado:
 $env:CONTROLID_DEVICE_URL = "http://<ip-ou-host-do-equipamento>:8080"
 $env:CONTROLID_USERNAME = "<usuario-autorizado>"
 $env:CONTROLID_PASSWORD = "<senha-autorizada>"
-powershell -ExecutionPolicy Bypass -File .\tools\contract-controlid-device.ps1
+$env:CONTROLID_EXPECTED_PRODUCT = "<produto-do-inventário>"
+$env:CONTROLID_EXPECTED_VERSION = "<versão-do-inventário>"
+powershell -ExecutionPolicy Bypass -File .\tools\contract-controlid-device.ps1 -RequireHardwareContract
 ```
 
 4. Não colar session string, senha, shared key, payload de usuário, foto ou

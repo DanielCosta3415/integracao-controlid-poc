@@ -255,12 +255,18 @@ $env:OBSERVABILITY_METRICS_COOKIE = ".IntegracaoControlID.Auth=<cookie-local>"
 powershell -ExecutionPolicy Bypass -File .\tools\observability-check.ps1 -RequireMetrics
 ```
 
-Para bloquear release sem equipamento físico:
+O modo `-OfflineValidateOnly` não comprova métricas on-line nem contrato
+de bancada. Combiná-lo com `-RequireMetrics` ou `-RequireHardwareContract`
+interrompe a execução antes da coleta.
+
+Para bloquear a liberação sem equipamento físico:
 
 ```powershell
 $env:CONTROLID_DEVICE_URL = "http://<ip-ou-host-do-equipamento>:8080"
 $env:CONTROLID_USERNAME = "<usuario>"
 $env:CONTROLID_PASSWORD = "<senha>"
+$env:CONTROLID_EXPECTED_PRODUCT = "<produto-do-inventário>"
+$env:CONTROLID_EXPECTED_VERSION = "<versão-do-inventário>"
 powershell -ExecutionPolicy Bypass -File .\tools\observability-check.ps1 -RequireHardwareContract
 ```
 

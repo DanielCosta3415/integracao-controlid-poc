@@ -5,6 +5,7 @@ param(
     [string]$Password = $env:CONTROLID_PASSWORD,
     [ValidateRange(1, 2147483647)]
     [int]$TimeoutSec = 10,
+    [switch]$RequireHardwareContract,
     [string]$ReportPath = ".\artifacts\reports\controlid-device-contract-latest.md"
 )
 
@@ -145,7 +146,9 @@ function Write-Report {
 
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add("# Control iD device contract check")
-    if ($deviceBaseUri.IsLoopback) {
+    if ($RequireHardwareContract) {
+        $lines.Add("Modo: contrato de bancada. Identidade fisica exige verificacao independente.")
+    } elseif ($deviceBaseUri.IsLoopback) {
         $lines.Add("Origem: loopback. Nao comprova homologacao fisica.")
     } else {
         $lines.Add("Origem: rede. Identidade e compatibilidade fisica exigem verificacao independente.")
@@ -165,6 +168,18 @@ function Write-Report {
 Assert-Configured
 Add-Type -AssemblyName System.Runtime.Serialization
 $deviceBaseUri = Get-ControlIdBaseUri -RawUrl $DeviceUrl
+if ($RequireHardwareContract) {
+    . (Join-Path $scriptRoot "controlid-hardware-policy.ps1")
+    try {
+        Assert-HardwareTarget $deviceBaseUri $env:CONTROLID_EXPECTED_PRODUCT $env:CONTROLID_EXPECTED_VERSION
+        if ($deviceBaseUri.HostNameType -eq [UriHostNameType]::Dns) {
+            Assert-HardwareAddresses ([Net.Dns]::GetHostAddresses($deviceBaseUri.DnsSafeHost))
+        }
+    } catch {
+        Write-Host "Hardware target rejected. Check non-loopback address and expected product/version."
+        exit 2
+    }
+}
 
 $session = ""
 $failed = $false
@@ -184,8 +199,10 @@ try {
 
     $step = "system_information.fcgi"
     $systemInformation = Invoke-ControlIdPost -Path "/system_information.fcgi"
-    foreach ($field in @("product_name", "version")) {
-        Read-RequiredField $systemInformation $field | Out-Null
+    $product = Read-RequiredField $systemInformation "product_name"
+    $firmware = Read-RequiredField $systemInformation "version"
+    if ($RequireHardwareContract) {
+        Assert-HardwareIdentity $product $firmware $env:CONTROLID_EXPECTED_PRODUCT $env:CONTROLID_EXPECTED_VERSION
     }
     # Match the connection panel without making optional aliases mandatory.
     foreach ($field in @("serial", "device_serial", "sn", "device_name", "name", "firmware_version")) {
@@ -193,7 +210,11 @@ try {
             throw "Duplicate device identification field."
         }
     }
-    Add-Result $step "PASS" "Produto e versao informados. Compatibilidade fisica nao comprovada."
+    if ($RequireHardwareContract) {
+        Add-Result $step "PASS" "Produto e versao conferem com o inventario. Compatibilidade fisica nao comprovada."
+    } else {
+        Add-Result $step "PASS" "Produto e versao informados. Compatibilidade fisica nao comprovada."
+    }
 }
 catch {
     $failed = $true

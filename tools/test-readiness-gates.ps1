@@ -232,16 +232,11 @@ try {
 
     if ($RequireHardwareContract) {
         Invoke-Step "physical-device-contract" {
-            powershell -ExecutionPolicy Bypass -File ".\tools\contract-controlid-device.ps1"
-        }
-    }
-    elseif ($env:CONTROLID_DEVICE_URL -and $env:CONTROLID_USERNAME -and $env:CONTROLID_PASSWORD) {
-        Invoke-Step "physical-device-contract" {
-            powershell -ExecutionPolicy Bypass -File ".\tools\contract-controlid-device.ps1"
+            powershell -ExecutionPolicy Bypass -File ".\tools\contract-controlid-device.ps1" -RequireHardwareContract
         }
     }
     else {
-        Write-Host "INFO physical-device-contract: real hardware not configured; simulated-device-contract already ran. Use -RequireHardwareContract for lab release."
+        Write-Host "INFO physical-device-contract: not requested. Use -RequireHardwareContract for lab release."
     }
 
     Write-Host "Test readiness gates completed."

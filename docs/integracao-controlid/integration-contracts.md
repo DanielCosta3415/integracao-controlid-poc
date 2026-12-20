@@ -346,7 +346,7 @@ Não há loader `.env` configurado. Use `appsettings.json`, User Secrets ou vari
   A sonda não exige número de série. Entre nomes alternativos distintos no painel,
   prevalece o primeiro texto não vazio na ordem indicada. O teste de
   comunicação não altera a sessão.
-- Ambiente: local/laboratório; exige `CONTROLID_DEVICE_URL`, `CONTROLID_USERNAME` e `CONTROLID_PASSWORD`.
+- Ambiente: local/laboratório; exige `CONTROLID_DEVICE_URL`, `CONTROLID_USERNAME` e `CONTROLID_PASSWORD`. O [modo de bancada](../qualidade/external-validation-runbook.md#contrato-de-equipamento) exige também `CONTROLID_EXPECTED_PRODUCT` e `CONTROLID_EXPECTED_VERSION`.
 - Persistência: gera relatório em `artifacts/reports/controlid-device-contract-latest.md` por padrão, fora do Git, omitindo host, credenciais e token. A origem indica apenas se o endereço é de loopback ou de rede. Nenhum desses rótulos comprova a identidade do equipamento.
 - O prazo `TimeoutSec` deve ser positivo (padrão: 10 segundos por chamada). O ensaio estrito no simulador verifica a rejeição de zero e de valores negativos antes do envio.
 - Na tela de validação, a PoC lê o primeiro campo presente na ordem `session_is_valid`, `sessionIsValid`, `valid`. Aceita como confirmação o booleano verdadeiro, o inteiro 1 e as respectivas formas textuais. Um campo prioritário malformado impede a confirmação. Os nomes alternativos são tolerâncias locais, não garantias do fabricante. O ensaio de bancada exige o campo oficial.

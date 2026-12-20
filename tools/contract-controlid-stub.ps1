@@ -189,6 +189,25 @@ try {
         }
         $checks.Add("TimeoutSec zero e negativo recusados antes da execucao.")
         $probeRun = [Guid]::NewGuid().ToString("N")
+        & (Join-Path $root "tests/scripts/controlid-hardware-policy.ps1")
+        Invoke-Fixture "/__stub/reset" -Body @{} | Out-Null
+        $rejectedReport = "artifacts/reports/$probeRun/rejected-loopback.md"
+        $previousProduct = $env:CONTROLID_EXPECTED_PRODUCT
+        $previousVersion = $env:CONTROLID_EXPECTED_VERSION
+        try {
+            $env:CONTROLID_EXPECTED_PRODUCT = "Model A"
+            $env:CONTROLID_EXPECTED_VERSION = "1.0"
+            $rejection = & $ProbeShell -NoProfile -ExecutionPolicy Bypass -File $probe -DeviceUrl $StubUrl -Username "fixture" -Password $syntheticPassword -ReportPath $rejectedReport -RequireHardwareContract
+        } finally {
+            $env:CONTROLID_EXPECTED_PRODUCT = $previousProduct
+            $env:CONTROLID_EXPECTED_VERSION = $previousVersion
+        }
+        if ($LASTEXITCODE -ne 2 -or ($rejection -join " ") -notmatch "non-loopback" -or
+            (Test-Path -LiteralPath (Join-Path $root $rejectedReport)) -or
+            (Invoke-Fixture "/__stub/status" -Method GET).arrivals -ne 0) {
+            throw "Hardware mode must reject loopback before login or report creation."
+        }
+        $checks.Add("Modo de bancada: loopback recusado antes do login; politica de inventario verificada.")
         $probeCases = [ordered]@{
             "normal" = ""
             "duplicate-validity" = "session_is_valid.fcgi"

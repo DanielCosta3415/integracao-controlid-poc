@@ -242,7 +242,9 @@ A validação real do hardware não deve usar credenciais versionadas. Configure
 $env:CONTROLID_DEVICE_URL = "http://<ip-ou-host-do-equipamento>:8080"
 $env:CONTROLID_USERNAME = "<usuario>"
 $env:CONTROLID_PASSWORD = "<senha>"
-powershell -ExecutionPolicy Bypass -File .\tools\contract-controlid-device.ps1
+$env:CONTROLID_EXPECTED_PRODUCT = "<produto-do-inventário>"
+$env:CONTROLID_EXPECTED_VERSION = "<versão-do-inventário>"
+powershell -ExecutionPolicy Bypass -File .\tools\contract-controlid-device.ps1 -RequireHardwareContract
 ```
 
 O script executa apenas operações de leitura e sessão: `system_information.fcgi`, `login.fcgi`, `session_is_valid.fcgi` e `logout.fcgi`. O valor da sessão não é exibido e o relatório padrão fica em `artifacts/`, fora do Git. Sem equipamento e credenciais reais, esta validação permanece bloqueada pelo ambiente, não pelo código.

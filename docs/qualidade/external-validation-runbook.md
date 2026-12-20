@@ -72,10 +72,30 @@ sem configuração:
 $env:CONTROLID_DEVICE_URL = "http://<ip-ou-host-do-equipamento>:8080"
 $env:CONTROLID_USERNAME = "<usuario-autorizado>"
 $env:CONTROLID_PASSWORD = "<senha-autorizada>"
+$env:CONTROLID_EXPECTED_PRODUCT = "<produto-do-inventário>"
+$env:CONTROLID_EXPECTED_VERSION = "<versão-do-inventário>"
 powershell -ExecutionPolicy Bypass -File .\tools\test-readiness-gates.ps1 -RequireHardwareContract
 ```
 
 Não use credenciais reais em docs, commits, reports versionados ou screenshots.
+
+O gate padrão não acessa o equipamento, mesmo com as variáveis definidas.
+Use `-RequireHardwareContract` somente com autorização; `-ReleaseGate` também
+ativa essa verificação. A sonda direta sem a opção é apenas diagnóstica.
+Obtenha os valores esperados de uma fonte independente antes do ensaio.
+A comparação de `product_name` e `version` distingue maiúsculas de minúsculas
+e desconsidera apenas espaços nas extremidades.
+
+Antes do login, a sonda de bancada recusa loopback, endereços não especificados
+e inventário ausente ou com marcadores do simulador. Para nomes DNS, verifica
+todos os endereços resolvidos nessa etapa. Uma recusa nessa pré-verificação
+não atualiza o relatório: confira o código de saída e a data antes de usar
+qualquer arquivo anterior. Se a identificação divergir após o login, a sonda
+registra falha e tenta encerrar a sessão.
+
+Use rede de bancada isolada e prefira HTTPS com certificado válido.
+DNS pode mudar entre consultas; o nome e a versão não autenticam o aparelho.
+Confirme a unidade, o firmware e os efeitos físicos por evidência independente.
 
 ## Artefatos
 

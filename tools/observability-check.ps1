@@ -14,6 +14,10 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+if ($OfflineValidateOnly -and ($RequireHardwareContract -or $RequireMetrics)) {
+    throw "OfflineValidateOnly cannot verify required hardware or online metrics."
+}
+
 $root = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($BaseUrl)) {
     $BaseUrl = "http://localhost:5000"
@@ -353,12 +357,12 @@ if ($parsedMetrics.Count -gt 0) {
 
 if ($RequireHardwareContract) {
     try {
-        powershell -ExecutionPolicy Bypass -File (Join-Path $root "tools\contract-controlid-device.ps1")
+        powershell -ExecutionPolicy Bypass -File (Join-Path $root "tools\contract-controlid-device.ps1") -RequireHardwareContract
         if ($LASTEXITCODE -ne 0) {
             throw "contract-controlid-device.ps1 exited with code $LASTEXITCODE."
         }
 
-        Add-Result -Results $results -Name "hardware-contract" -Status "PASS" -Detail "Contrato fisico executado sem falha."
+        Add-Result -Results $results -Name "hardware-contract" -Status "PASS" -Detail "Produto e versao conferem. Homologacao fisica independente ainda necessaria."
     }
     catch {
         $hasFailure = $true
