@@ -148,6 +148,13 @@ Não há nova tentativa automática.
 4. Confirme o encerramento local e resolva a causa antes de iniciar outra
    execução autorizada. Nunca reutilize o relatório que excedeu o prazo.
 
+O ensaio automatizado usa um prazo reduzido de 10 segundos por processo
+travado. Além do caso normal de interrupção, simula uma falha ao confirmar
+o fechamento dos canais após o encerramento real do processo local.
+Verifica o código interno 124, a preservação das duas causas, a ausência de
+detalhes privados no diagnóstico e a recuperação com outro identificador.
+Não simula uma recusa do sistema operacional em encerrar o processo.
+
 A sonda avulsa continua usando o arquivo com sufixo `latest` por padrão.
 Nunca reutilize um arquivo anterior para aprovar uma execução sem relatório.
 Preserve a evidência da rodada com a revisão do código e o registro de bancada.

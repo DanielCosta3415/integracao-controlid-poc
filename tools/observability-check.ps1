@@ -120,7 +120,7 @@ function Invoke-HealthProbe {
     return [pscustomobject]@{
         Uri = $uri
         Passed = [string]::Equals($status, $ExpectedStatus, [StringComparison]::OrdinalIgnoreCase)
-        Status = $status
+        Status = if ($status -in @('Healthy', 'Degraded', 'Unhealthy')) { $status } else { 'Unknown' }
     }
 }
 
@@ -159,26 +159,38 @@ function Parse-Metrics {
 
         $metricMatch = [regex]::Match(
             $trimmed,
-            '^(?<name>[a-zA-Z_:][a-zA-Z0-9_:]*)(?<labels>\{[^}]*\})?\s+(?<value>[-+]?[0-9]*\.?[0-9]+)')
+            '^(?<name>[a-zA-Z_:][a-zA-Z0-9_:]*)(?<labels>\{.*\})?\s+(?<value>[-+]?[0-9]*\.?[0-9]+(?:[eE][+-]?[0-9]+)?)$')
         if (-not $metricMatch.Success) {
-            continue
+            throw 'Invalid metric sample.'
         }
 
         $labels = @{}
         $labelText = $metricMatch.Groups['labels'].Value
-        if (-not [string]::IsNullOrWhiteSpace($labelText)) {
-            foreach ($labelMatch in [regex]::Matches($labelText.Trim("{}"), '([^=,]+)="((?:\\"|[^"])*)"')) {
-                $labels[$labelMatch.Groups[1].Value] = $labelMatch.Groups[2].Value.Replace('\"', '"')
+        if ($labelText) {
+            # Consume the writer's entire label list, including escaped quotes and commas.
+            $position = 0
+            foreach ($labelMatch in [regex]::Matches($labelText, '\G(?:\A\{|,)([A-Za-z_][A-Za-z0-9_]*)="((?:\\["\\n]|[^"\\])*)"')) {
+                $name = $labelMatch.Groups[1].Value
+                if ($labels.ContainsKey($name)) { throw 'Duplicate metric label.' }
+                $labels[$name] = [regex]::Unescape($labelMatch.Groups[2].Value)
+                $position += $labelMatch.Length
             }
+            if ($position -ne $labelText.Length - 1) { throw 'Invalid metric label.' }
         }
 
+        $value = [double]::Parse($metricMatch.Groups['value'].Value, [System.Globalization.CultureInfo]::InvariantCulture)
+        if ([double]::IsInfinity($value)) { throw 'Invalid metric value.' }
         $metrics.Add([pscustomobject]@{
             Name = $metricMatch.Groups['name'].Value
             Labels = $labels
-            Value = [double]::Parse($metricMatch.Groups['value'].Value, [System.Globalization.CultureInfo]::InvariantCulture)
+            Value = $value
         })
     }
 
+    $snapshot = @($metrics | Where-Object { $_.Name -ceq 'controlid_observability_snapshot_unix_time_seconds' })
+    if ($snapshot.Count -ne 1 -or $snapshot[0].Labels.Count -or $snapshot[0].Value -le 0) {
+        throw 'Invalid snapshot marker.'
+    }
     return $metrics
 }
 
@@ -261,7 +273,6 @@ function Write-Report {
     $lines.Add("# Observability check")
     $lines.Add("")
     $lines.Add("Data: $(Get-Date -Format "yyyy-MM-dd HH:mm:ss zzz")")
-    $lines.Add("BaseUrl: $BaseUrl")
     $lines.Add("")
     foreach ($result in $Results) {
         $lines.Add("- [$($result.Status)] $($result.Name): $($result.Detail)")
@@ -300,7 +311,7 @@ foreach ($alert in ($rules.alerts | Where-Object { $_.source -eq "health" })) {
     }
     catch {
         $hasFailure = $true
-        Add-Result -Results $results -Name $alert.id -Status "FAIL" -Detail "Probe de health falhou: $($_.Exception.Message)"
+        Add-Result -Results $results -Name $alert.id -Status "FAIL" -Detail "Falha na sonda de saude. Verifique conectividade e resposta do servico."
     }
 }
 
@@ -309,18 +320,15 @@ $parsedMetrics = @()
 try {
     $metricsResponse = Read-Metrics
     $metricsText = [string]$metricsResponse.Content
-    $parsedMetrics = Parse-Metrics -Text $metricsText
+    $parsedMetrics = @(Parse-Metrics -Text $metricsText)
     Add-Result -Results $results -Name "metrics-endpoint" -Status "PASS" -Detail "Endpoint /metrics respondeu com $($parsedMetrics.Count) series."
 }
 catch {
-    $metricsFailureDetail = "$($_.Exception.GetType().FullName): $($_.Exception.Message)"
-    if (-not [string]::IsNullOrWhiteSpace($_.ScriptStackTrace)) {
-        $metricsFailureDetail += " Linha: $($_.ScriptStackTrace -replace '[\r\n]+', ' ')"
-    }
+    $parsedMetrics = @()
 
     if ($RequireMetrics) {
         $hasFailure = $true
-        Add-Result -Results $results -Name "metrics-endpoint" -Status "FAIL" -Detail "Endpoint /metrics indisponivel ou sem autorizacao: $metricsFailureDetail"
+        Add-Result -Results $results -Name "metrics-endpoint" -Status "FAIL" -Detail "Verifique acesso a /metrics, autorizacao e formato do snapshot."
     }
     else {
         Add-Result -Results $results -Name "metrics-endpoint" -Status "SKIP" -Detail "Endpoint /metrics nao acessivel sem credencial; use OBSERVABILITY_METRICS_COOKIE ou OBSERVABILITY_METRICS_BEARER_TOKEN."
@@ -363,7 +371,7 @@ if ($RequireHardwareContract) {
     }
     catch [TimeoutException] {
         $hasFailure = $true
-        Add-Result -Results $results -Name "hardware-contract" -Status "FAIL" -Detail "Tempo limite da sonda excedido. Verifique a sessao no equipamento antes de repetir."
+        Add-Result -Results $results -Name "hardware-contract" -Status "FAIL" -Detail (Format-HardwareTimeout $_.Exception)
     }
     catch {
         $hasFailure = $true
@@ -381,3 +389,4 @@ if ($hasFailure) {
 }
 
 Write-Host "Observability check completed."
+exit 0

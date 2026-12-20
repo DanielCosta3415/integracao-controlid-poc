@@ -193,6 +193,7 @@ try {
         $probeRun = [Guid]::NewGuid().ToString("N")
         & (Join-Path $root "tests/scripts/controlid-hardware-policy.ps1")
         & (Join-Path $root "tests/scripts/controlid-hardware-report.ps1")
+        & (Join-Path $root "tests/scripts/observability-report.ps1")
         Invoke-Fixture "/__stub/reset" -Body @{} | Out-Null
         $rejectedReport = "artifacts/reports/$probeRun/rejected-loopback.md"
         $previousProduct = $env:CONTROLID_EXPECTED_PRODUCT

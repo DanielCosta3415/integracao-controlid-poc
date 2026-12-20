@@ -275,9 +275,26 @@ Em caso de sucesso, o item `hardware-contract` inclui o `RunId` do
 [relatório da sonda](../qualidade/external-validation-runbook.md#como-conferir-a-execução).
 Em caso de falha, consulte o identificador exibido no console; a recusa
 antes do login não gera arquivo de bancada.
-Se o limite de 90 segundos for excedido, o item fica em `FAIL` mesmo com
-relatório completo. Siga o [procedimento para sonda travada](../qualidade/external-validation-runbook.md#se-a-sonda-não-terminar)
+Se o limite de 90 segundos for excedido, o item fica em `FAIL` e inclui o
+`RunId` mesmo com relatório completo. Se houver também falha de limpeza,
+confirme o encerramento local antes de verificar a sessão remota.
+Siga o [procedimento para sonda travada](../qualidade/external-validation-runbook.md#se-a-sonda-não-terminar)
 antes de repetir a verificação.
+
+O relatório omite a URL da instância, mensagens brutas de exceção e pilhas
+de execução. Uma resposta de saúde desconhecida aparece como `Unknown`.
+Investigue o identificador da regra nos logs protegidos da instância.
+
+Com `-RequireMetrics`, a resposta de `/metrics` precisa conter exatamente um
+marcador positivo `controlid_observability_snapshot_unix_time_seconds` sem
+rótulos. Esse marcador identifica o formato esperado, não a atualidade da
+coleta. O leitor aceita o formato do exportador da PoC, inclusive notação
+científica, e rejeita amostras inválidas ou rótulos repetidos. Se a leitura
+falhar, confira a autorização, o destino e a versão do exportador. Sem a
+opção obrigatória, `SKIP` indica que os limites não foram avaliados.
+
+Para testar essas decisões sem acesso à rede, execute
+`pwsh -NoProfile -File .\tests\scripts\observability-report.ps1`.
 
 Na validação local de 2026-08-04, o modo on-line processou 25 séries de métricas,
 15 regras de alerta e seis painéis sem violar limiares. O leitor aceita valores

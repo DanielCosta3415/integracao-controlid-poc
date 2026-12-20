@@ -224,10 +224,35 @@ try {
         $marker = [IO.File]::ReadAllText((Join-Path $tools 'waiting.txt')).Split('|')
         $stalledId = [guid]$marker[1]
         if ($LASTEXITCODE -ne 124 -or $_.Exception.Message -ne "Hardware probe timed out. RunId: $stalledId") { throw }
+        $message = Format-HardwareTimeout $_.Exception
+        if (!$message.Contains("$stalledId") -or $message.Contains('Falha na limpeza')) { throw }
         if (Get-Process -Id ([int]$marker[0]) -ErrorAction SilentlyContinue) {
             throw 'Synthetic subprocess still running.'
         }
         Assert-HardwareReport (Join-Path $reports "$stalledId.md") $stalledId
+    }
+    # Fail only the drain completion check, in a child scope, after real process termination.
+    & {
+        function Wait-HardwareOutput {
+            param([Threading.Tasks.Task[]]$Tasks, [guid]$RunId)
+            if (![Threading.Tasks.Task]::WaitAll($Tasks, 2000)) { throw 'Unexpected drain delay.' }
+            throw [IO.IOException]::new('synthetic-private-drain')
+        }
+        try {
+            Invoke-HardwareGate -ProcessTimeoutSec 10
+            throw 'Combined failure was accepted.'
+        } catch [TimeoutException] {
+            $failure = $_.Exception
+            $marker = [IO.File]::ReadAllText((Join-Path $tools 'waiting.txt')).Split('|')
+            $combinedId = [guid]$marker[1]
+            $message = Format-HardwareTimeout $failure
+            if ($combinedId -eq $stalledId -or $LASTEXITCODE -ne 124 -or
+                $failure.InnerException.Message -ne 'synthetic-private-drain' -or
+                !$message.Contains("$combinedId") -or !$message.Contains('Falha na limpeza') -or
+                $message.Contains('synthetic-private')) { throw }
+            if (Get-Process -Id ([int]$marker[0]) -ErrorAction SilentlyContinue) { throw 'Stalled child survived.' }
+            Assert-HardwareReport (Join-Path $reports "$combinedId.md") $combinedId
+        }
     }
     $env:CONTROLID_TEST_REPORT_CASE = 'match'
     $recovered = Invoke-HardwareGate

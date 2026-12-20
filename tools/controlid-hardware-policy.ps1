@@ -86,6 +86,20 @@ function Assert-HardwareReport {
     }
 }
 
+function Wait-HardwareOutput {
+    param([Threading.Tasks.Task[]]$Tasks, [guid]$RunId)
+    if (![Threading.Tasks.Task]::WaitAll($Tasks, 2000)) {
+        throw "Hardware probe output did not close. RunId: $RunId"
+    }
+}
+
+function Format-HardwareTimeout([TimeoutException]$Failure) {
+    $detail = "Tempo limite da sonda excedido."
+    if ($Failure.Data['RunId'] -is [guid]) { $detail += " RunId: $($Failure.Data['RunId'])." }
+    if ($Failure.InnerException) { $detail += " Falha na limpeza. Confirme o encerramento local." }
+    return "$detail Verifique a sessao no equipamento antes de repetir."
+}
+
 function Invoke-HardwareGate {
     param([ValidateRange(1, 3600)][int]$ProcessTimeoutSec = 90)
 
@@ -126,20 +140,25 @@ function Invoke-HardwareGate {
                 }
                 if (!$child.WaitForExit(5000)) { throw "Hardware probe shutdown not confirmed. RunId: $id" }
             }
-            if ($null -ne $stdout -and $null -ne $stderr -and
-                ![Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($stdout, $stderr), 2000)) {
-                throw "Hardware probe output did not close. RunId: $id"
+            if ($null -ne $stdout -and $null -ne $stderr) {
+                Wait-HardwareOutput -Tasks @($stdout, $stderr) -RunId $id
             }
         } catch {
             if ($timedOut) {
-                throw [TimeoutException]::new("Hardware probe timed out; cleanup failed. RunId: $id", $_.Exception)
+                $failure = [TimeoutException]::new("Hardware probe timed out; cleanup failed. RunId: $id", $_.Exception)
+                $failure.Data['RunId'] = $id
+                throw $failure
             }
             throw
         } finally {
             $child.Dispose()
         }
     }
-    if ($timedOut) { throw [TimeoutException]::new("Hardware probe timed out. RunId: $id") }
+    if ($timedOut) {
+        $failure = [TimeoutException]::new("Hardware probe timed out. RunId: $id")
+        $failure.Data['RunId'] = $id
+        throw $failure
+    }
     if ($LASTEXITCODE -ne 0) {
         Write-Host "Hardware probe exit: $LASTEXITCODE. RunId: $id"
         throw "Hardware probe failed."
