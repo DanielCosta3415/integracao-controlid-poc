@@ -146,6 +146,35 @@ public class HardwareCoverageTests
         Assert.Empty(request.BodyBytes);
     }
 
+    private sealed class UnavailableRequestLifetime : Microsoft.AspNetCore.Http.Features.IHttpRequestLifetimeFeature
+    {
+        public CancellationToken RequestAborted
+        {
+            get => throw new ObjectDisposedException("internal-marker");
+            set => throw new NotSupportedException();
+        }
+
+        public void Abort() => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task Relay_reports_uncertain_state_without_dispatch_when_request_lifetime_is_unavailable()
+    {
+        var scenario = new DeviceScenario();
+        var controller = Hardware(scenario);
+        var form = Model<RelayActionViewModel>(controller.RelayAction());
+        form.DoorNumber = 1;
+        scenario.Context.Features.Set<Microsoft.AspNetCore.Http.Features.IHttpRequestLifetimeFeature>(
+            new UnavailableRequestLifetime());
+
+        var redirect = Assert.IsType<RedirectToActionResult>(await controller.RelayAction(form));
+        Assert.Equal("Status", redirect.ActionName);
+        Assert.Equal("danger", controller.TempData["StatusType"]);
+        Assert.Equal("Não foi possível confirmar o comando. Confira o estado da saída antes de repetir.",
+            controller.TempData["StatusMessage"]);
+        Assert.Empty(scenario.Handler.Requests);
+    }
+
     [Fact]
     public async Task Invalid_binding_blocks_relay_even_with_a_positive_door()
     {

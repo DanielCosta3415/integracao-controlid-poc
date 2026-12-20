@@ -310,6 +310,28 @@ Ao reiniciar, apenas a notificação interrompida deve ser aceita uma vez.
 Esses cenários não reproduzem queda de energia, falha de disco nem a
 política de reenvio do firmware.
 
+### Recibos após restaurar uma cópia anterior
+
+O teste `Restored_snapshot_rejects_only_receipts_committed_before_its_cutoff`
+integra o comando anterior. Ele captura duas cópias do SQLite em operação,
+cada uma com seu chaveiro sintético. Ambas contêm um sinal de vida. Apenas
+a segunda contém a notificação de cartão. A verificação de recuperação deve
+falhar com um chaveiro sem as chaves originais.
+
+| Solicitação assinada, ainda dentro da janela de tempo | Cópia anterior | Cópia posterior |
+| --- | --- | --- |
+| Repetir o sinal de vida | 409 | 409 |
+| Reenviar a notificação de cartão | 200 | 409 |
+| Repetir a mesma notificação novamente | 409 | 409 |
+| Enviar uma nova notificação com outro nonce | 200 | 200 |
+
+Uma cópia íntegra pode não conter os recibos mais recentes. Antes de retomar
+o processamento, identifique o intervalo entre a cópia e a interrupção,
+compare os eventos disponíveis com os registros da origem e documente
+divergências. Não interprete o HTTP 200 como prova de que um efeito externo
+nunca ocorreu. Se não houver histórico suficiente, encaminhe a decisão ao
+responsável pela operação antes de repetir ações físicas.
+
 ### Reinicialização do servidor web
 
 Para validar a fila pela camada HTTP sem navegador, execute após compilar:

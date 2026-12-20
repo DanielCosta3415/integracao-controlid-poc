@@ -215,6 +215,98 @@ public sealed class SignedCallbackProcessTests
         }
     }
 
+    [Fact]
+    public async Task Restored_snapshot_rejects_only_receipts_committed_before_its_cutoff()
+    {
+        const string heartbeat = "/device_is_alive.fcgi";
+        const string card = "/api/notifications/card";
+        var root = Directory.CreateTempSubdirectory("poc-receipt-snapshot-");
+        try
+        {
+            var keys = root.CreateSubdirectory("keys");
+            var source = new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(root.FullName, "source.db"),
+                Pooling = false
+            };
+            var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+            var baseline = Guid.NewGuid().ToString("N");
+            var delivery = Guid.NewGuid().ToString("N");
+            var before = root.CreateSubdirectory("before");
+            var after = root.CreateSubdirectory("after");
+
+            void Capture(DirectoryInfo target)
+            {
+                SqliteMaintenanceCommand.Snapshot(source.DataSource, Path.Combine(target.FullName, "copy.db"));
+                var ring = target.CreateSubdirectory("keys");
+                foreach (var key in keys.GetFiles("*.xml"))
+                    key.CopyTo(Path.Combine(ring.FullName, key.Name));
+            }
+
+            await RunHost(root, keys, source, async (client, token, _) =>
+            {
+                await Send(client, heartbeat, timestamp, baseline, HttpStatusCode.OK, token);
+                Capture(before);
+                await Send(client, card, timestamp, delivery, HttpStatusCode.OK, token);
+                Capture(after);
+            });
+
+            var original = await ReadEvents(source, keys);
+            var control = Assert.Single(original, row => row.Type == "callback:" + heartbeat);
+            var receipt = Assert.Single(original, row => row.Type == "monitor:card:" + card);
+            Assert.Equal(2, original.Length);
+            var unrelatedKeys = root.CreateSubdirectory("unrelated");
+            foreach (var snapshot in new[] { before, after })
+            {
+                var includesCard = snapshot == after;
+                var copy = new SqliteConnectionStringBuilder
+                {
+                    DataSource = Path.Combine(snapshot.FullName, "copy.db"),
+                    Mode = SqliteOpenMode.ReadWrite,
+                    Pooling = false
+                };
+                var ring = new DirectoryInfo(Path.Combine(snapshot.FullName, "keys"));
+                SqliteMaintenanceCommand.VerifyBeforeMigration(copy.DataSource);
+                Assert.ThrowsAny<CryptographicException>(() =>
+                    SqliteMaintenanceCommand.Verify(copy.DataSource, unrelatedKeys.FullName, null, null, Application));
+                Assert.Equal(includesCard ? 2 : 1,
+                    SqliteMaintenanceCommand.Verify(copy.DataSource, ring.FullName, null, null, Application));
+                var initial = await ReadEvents(copy, ring);
+                Assert.Equal(includesCard ? 2 : 1, initial.Length);
+                Assert.Contains(control, initial);
+                Assert.Equal(includesCard, initial.Contains(receipt));
+
+                async Task AssertReceipts((Guid Id, string Type)[] expected)
+                {
+                    var actual = await ReadEvents(copy, ring);
+                    Assert.Equal(expected.OrderBy(row => row.Id), actual.OrderBy(row => row.Id));
+                }
+
+                await RunHost(snapshot, ring, copy, async (client, token, _) =>
+                {
+                    await Send(client, heartbeat, timestamp, baseline, HttpStatusCode.Conflict, token);
+                    await AssertReceipts(initial);
+                    await Send(client, card, timestamp, delivery,
+                        includesCard ? HttpStatusCode.Conflict : HttpStatusCode.OK, token);
+                    await AssertReceipts(original);
+                    await Send(client, card, timestamp, delivery, HttpStatusCode.Conflict, token);
+                    await AssertReceipts(original);
+                    await Send(client, card, timestamp, Guid.NewGuid().ToString("N"), HttpStatusCode.OK, token);
+                });
+                var recovered = await ReadEvents(copy, ring);
+                Assert.Equal(3, recovered.Length);
+                Assert.All(original, row => Assert.Contains(row, recovered));
+                var fresh = Assert.Single(recovered.Except(original));
+                Assert.Equal(receipt.Type, fresh.Type);
+                Assert.DoesNotContain(original, row => row.Id == fresh.Id);
+            }
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
     private async Task<(Guid Id, string Type)[]> ReadEvents(SqliteConnectionStringBuilder connection, DirectoryInfo keys)
     {
         var provider = DataProtectionProvider.Create(keys, b => b.SetApplicationName(Application).DisableAutomaticKeyGeneration());

@@ -234,17 +234,35 @@ public sealed class RemoteAndDevelopmentFlowTests
         Assert.Equal(status == HttpStatusCode.NoContent ? "Operação concluída sem corpo de resposta." : body, model.ResponseJson);
     }
 
-    [Fact]
-    public async Task Execute_TransportFailureDoesNotRetryOrDisplayDiagnostics()
+    [Theory]
+    [InlineData("open_door")]
+    [InlineData("activate_buzzer")]
+    public async Task Execute_TransportFailureDoesNotRetryOrDisplayDiagnostics(string action)
     {
         var device = new DeviceScenario();
         device.Handler.Respond = _ => throw new HttpRequestException("internal-marker");
         var controller = Remote(device);
-        var result = await controller.Execute(new() { Action = "open_door", Door = 3 });
+        var result = await controller.Execute(new() { Action = action, Door = 3 });
         var message = AssertFlash(controller, result, "Index", "danger");
         Assert.Contains("Erro ao executar ação remota", message);
+        Assert.Equal(action == "open_door", message.Contains("Confira a porta", StringComparison.Ordinal));
         Assert.DoesNotContain("internal-marker", message);
         Assert.Single(device.Handler.Requests);
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    [InlineData("""{"actions":{}}""")]
+    public async Task Allowed_door_response_cannot_confirm_a_missing_action_list(string body)
+    {
+        var device = new DeviceScenario();
+        device.Handler.EnqueueJson("""{"actions":[{"action":"door","status":"allowed"}]}""");
+        var result = await device.Api.InvokeAsync("execute-actions",
+            System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(body),
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.False(result.Success);
+        Assert.Equal(body, Assert.Single(device.Handler.Requests).Body);
     }
 
     [Theory]
