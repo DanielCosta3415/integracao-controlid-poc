@@ -142,6 +142,29 @@ O arquivo `razor-summary.json` registra a cobertura do JavaScript nas páginas R
 
 O último comando é um diagnóstico local separado. Inclui a aplicação, as migrações instrumentáveis, o simulador e o proxy, sem as exclusões por arquivo do perfil histórico. Mede apenas o que roda no processo de testes; não soma execuções externas do servidor. Não combine esses percentuais com os do JavaScript ou do perfil histórico. Esses perfis não medem CSS, Docker ou equipamento físico. A retenção em PowerShell tem medição separada, sem piso percentual.
 
+#### Testes de mutação da sessão simulada
+
+Para verificar se as asserções detectam regressões mesmo em linhas já cobertas,
+execute na raiz com Python 3 e o SDK definido em `global.json`. Restaure antes a
+solução e o simulador para preencher o cache local do NuGet.
+
+```powershell
+python -X utf8 -B tests/scripts/test_stub_mutations.py
+```
+
+O diagnóstico local opcional compila uma cópia temporária do simulador com
+`StubPipelineTests` e `StubRouterJourneyTests`, sem a aplicação nem o proxy.
+Usa apenas os pacotes em cache. Primeiro exige a aprovação da base; depois
+introduz uma alteração por vez no prazo de validade, na rotação, na consulta
+de validade, no encerramento da sessão ou nos contadores após a reinicialização.
+Confira o total de detecções e o código de saída: somente zero indica sucesso.
+Uma mutação precisa compilar, executar o mesmo conjunto de testes e provocar
+falha de asserção no método previsto. Se o alvo mudar, revise o trecho e o
+comportamento esperado antes de atualizar o teste.
+
+Essa amostra não mede todos os defeitos possíveis, não integra a CI nem
+substitui o ensaio de sessão por modelo e versão de firmware.
+
 #### Conferência do perfil completo
 
 Após a aprovação dos testes, informe o diretório de anexos da mesma execução,
