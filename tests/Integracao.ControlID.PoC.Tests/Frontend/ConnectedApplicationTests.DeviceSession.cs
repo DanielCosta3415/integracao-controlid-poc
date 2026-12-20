@@ -8,6 +8,55 @@ namespace Integracao.ControlID.PoC.Tests.Frontend;
 
 public sealed partial class ConnectedApplicationTests
 {
+    [Fact]
+    public async Task Stale_device_context_allows_local_logout_only_with_valid_antiforgery()
+    {
+        using var factory = new PocWebApplicationFactory();
+        using var app = WithDevice(factory, new Stub());
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        const string logout = "/Auth/LocalLogout";
+        var oldToken = AntiforgeryToken(PostForm(await Page(client, "/"), logout));
+        await Post(client, "/Session/Status", "/Session/Clear", new());
+        using var blocked = await client.PostAsync(logout, null, _token);
+        Assert.Equal(HttpStatusCode.BadRequest, blocked.StatusCode);
+        using var result = await client.PostAsync(logout, new FormUrlEncodedContent(
+            new Dictionary<string, string> { ["__RequestVerificationToken"] = oldToken }), _token);
+        Assert.Equal(HttpStatusCode.Redirect, result.StatusCode);
+        using var protectedPage = await client.GetAsync("/Session/Status", _token);
+        Assert.StartsWith("/Auth/LocalLogin", protectedPage.Headers.Location!.AbsolutePath);
+    }
+
+    [Theory]
+    [InlineData("/Groups/Create", "/create_objects.fcgi", true)]
+    [InlineData("/Groups/Edit/1", "/modify_objects.fcgi", true)]
+    [InlineData("/Groups/Delete/1", "/destroy_objects.fcgi", true)]
+    [InlineData("/Groups/Edit/1", "/modify_objects.fcgi", false)]
+    [InlineData("/Auth/Login", "/login.fcgi", true)]
+    public async Task Stale_device_form_requires_reload_before_sending_to_new_session(string path, string endpoint, bool switchDevice)
+    {
+        using var factory = new PocWebApplicationFactory();
+        using var app = WithDevice(factory, new Stub());
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var password = await ConnectAdministratorAsync(client);
+        var oldForm = PostForm(await Page(client, path), path);
+        if (switchDevice)
+            await Post(client, "/", "/Home/ConnectToDevice", new() { ["Scheme"] = "http", ["Host"] = "127.0.0.1", ["Port"] = "6601" });
+        Dictionary<string, string> credentials = new() { ["Username"] = "fixture", ["Password"] = password };
+        if (path != "/Auth/Login")
+            await Post(client, "/Auth/Login", "/Auth/Login", new(credentials));
+
+        _devicePosts.Clear();
+        Dictionary<string, string> fields = path == "/Auth/Login" ? credentials : new() { ["Id"] = "1", ["Name"] = "SyntheticGroup" };
+        fields["__RequestVerificationToken"] = AntiforgeryToken(oldForm);
+        using var stale = await client.PostAsync(FormAction(oldForm), new FormUrlEncodedContent(fields), _token);
+        Assert.Equal(HttpStatusCode.BadRequest, stale.StatusCode);
+        Assert.Empty(_devicePosts);
+
+        await Post(client, path, path, fields);
+        Assert.Single(_devicePosts, call => call == endpoint);
+    }
+
     [Theory]
     [InlineData("/Session/Validate", HttpStatusCode.Redirect)]
     [InlineData("/OperationModes/ValidateSession", HttpStatusCode.OK)]

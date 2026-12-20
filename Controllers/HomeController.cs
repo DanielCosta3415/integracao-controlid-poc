@@ -222,6 +222,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
                 _officialApi.InvalidateDeviceSessionOnDestinationChange(baseUrl);
                 HttpContext.Session.SetString(SessionDeviceAddressKey, baseUrl);
+                Services.Security.DeviceFormContext.Renew(HttpContext.Session);
                 HttpContext.Session.SetString(SessionDeviceNameKey, deviceName);
                 HttpContext.Session.SetString(SessionDeviceSerialKey, serial ?? string.Empty);
                 HttpContext.Session.SetString(SessionDeviceFirmwareKey, version ?? string.Empty);

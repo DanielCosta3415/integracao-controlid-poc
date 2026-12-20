@@ -107,6 +107,7 @@ namespace Integracao.ControlID.PoC.Controllers
             var hadSession = _officialApi.TryGetConnection(out _, out _);
             _officialApi.ClearDeviceSession();
             HttpContext.Session.Remove(SessionDeviceAddressKey);
+            Services.Security.DeviceFormContext.Renew(HttpContext.Session);
             HttpContext.Session.Remove(SessionConnectionOriginKey);
             HttpContext.Session.Remove("ControlID_DeviceName");
             HttpContext.Session.Remove("ControlID_DeviceSerial");

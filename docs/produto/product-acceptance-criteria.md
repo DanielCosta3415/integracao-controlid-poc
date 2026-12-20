@@ -487,6 +487,19 @@ O teste em `tests/Integracao.ControlID.PoC.E2E/CriticalJourneysTests.Interaction
 dispara o segundo clique ao observar o primeiro aviso. A área de transferência
 é simulada; o teste não altera o conteúdo copiado pelo usuário.
 
+## Formulários em abas antigas
+
+Dado um formulário aberto antes de uma nova conexão, de um novo login no
+equipamento ou da limpeza da conexão, quando o operador o envia depois da
+mudança, então a PoC deve responder com HTTP 400 antes de chamar o equipamento.
+Isso inclui a troca de sessão no mesmo endereço. Ao reabrir a tela e conferir o
+destino, o operador pode enviar o formulário atual. A saída da conta local
+continua disponível com um token antifalsificação válido.
+
+Evidência: testes HTTP de login, criação, edição, exclusão e saída local em
+[ConnectedApplicationTests.DeviceSession.cs](../../tests/Integracao.ControlID.PoC.Tests/Frontend/ConnectedApplicationTests.DeviceSession.cs).
+O controle não cancela operações já iniciadas.
+
 ## Falhas sem confirmação de resultado
 
 **Edição por ID.** Nos formulários de usuários, grupos, dispositivos, cartões,

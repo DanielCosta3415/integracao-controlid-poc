@@ -88,6 +88,7 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
 
             session.SetString(SessionDeviceOriginKey, origin);
             session.SetString(SessionSessionStringKey, token);
+            DeviceFormContext.Renew(session);
         }
 
         public void ClearDeviceSession()

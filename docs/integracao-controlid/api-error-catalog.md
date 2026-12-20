@@ -89,6 +89,12 @@ O modelo da tela não recebe mais o corpo bruto em `CatraInfoRawJson`.
 
 ## Respostas HTTP locais
 
+Um HTTP 400 na validação antifalsificação pode indicar que o formulário
+pertence a um contexto anterior. A PoC associa ao token uma referência
+aleatória de sessão, sem endereço nem credenciais do equipamento. A referência
+muda ao conectar, autenticar no equipamento ou limpar a conexão. Essa
+verificação ocorre antes da ação MVC e não altera o protocolo `.fcgi`.
+
 Nos formulários MVC de edição ou exclusão por ID numérico do equipamento, HTTP 400
 pode indicar ID ausente, inválido, em formato de lista, repetido na mesma fonte ou divergente
 entre rota, consulta e formulário. A PoC não encaminha essa alteração.

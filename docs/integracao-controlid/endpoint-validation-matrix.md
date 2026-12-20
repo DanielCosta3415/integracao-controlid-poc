@@ -50,6 +50,13 @@ nem comprova o formato da imagem recebida.
 
 Antes da bancada, execute o [ensaio sintético](../primeiros-passos/validation-without-device.md).
 
+Na bancada autorizada, abra um formulário de login sem preenchê-lo. Em outra
+aba do mesmo navegador, reconecte-se. Na primeira, use apenas dados fictícios
+e confirme HTTP 400 local e ausência de chamada a `/login.fcgi` no intervalo
+do envio. Registre somente horários, resultado e contagem de chamadas. Se não
+houver como observar a saída, marque essa parte como não verificada. O ensaio
+com simulador não comprova o comportamento do firmware.
+
 Para conferir uma edição em modo de leitura, escolha dois registros
 sintéticos distintos, abra cada formulário pela listagem e compare o ID e
 os campos com o registro selecionado. Cancele sem salvar. No simulador,

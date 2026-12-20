@@ -122,6 +122,14 @@ do registro, sem copiar o template para o chamado. O campo é limpo após
 erro e precisa ser preenchido novamente se houver novo envio autorizado.
 Uma consulta indisponível não comprova exclusão.
 
+### HTTP 400 após mudar de equipamento em outra aba
+
+Confira o destino em `/Session/Status`. Reabra a tela pela navegação da PoC,
+confirme o registro no equipamento correto e só então preencha o novo
+formulário. Não reenvie a página antiga. Se o problema persistir, verifique
+os cookies da sessão e a validação antifalsificação sem copiar tokens para
+o chamado. O código 400 isolado não identifica a causa.
+
 ### Edição ou exclusão recusada ou ação indisponível
 
 “Sem ID” indica que a linha não possui identificação utilizável. Não substitua

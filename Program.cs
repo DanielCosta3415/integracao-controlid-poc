@@ -154,6 +154,7 @@ builder.Services.AddControllersWithViews(options =>
     options.Filters.Add(new AuthorizeFilter(authenticatedUserPolicy));
 });
 builder.Services.AddRazorPages();
+builder.Services.AddSingleton<Microsoft.AspNetCore.Antiforgery.IAntiforgeryAdditionalDataProvider, DeviceFormContext>();
 builder.Services.AddSingleton<CookieTempDataProvider>();
 builder.Services.AddSingleton<ITempDataProvider>(services => new StatusTempDataProvider(
     services.GetRequiredService<CookieTempDataProvider>(),
