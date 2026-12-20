@@ -297,9 +297,18 @@ confere os registros por uma conexão somente de leitura.
 
 No segundo processo, repetir as solicitações deve produzir HTTP 409 sem
 alterar os três recibos. Uma notificação de cartão com novo nonce deve gerar
-um quarto registro, legível após outra interrupção. O ensaio não simula
-queda de energia, interrupção durante o commit nem a política de reenvio
-do firmware.
+um quarto registro, legível após outra interrupção.
+
+O mesmo comando também testa a interrupção antes da confirmação de uma
+notificação de cartão. Um gatilho exclusivo do banco temporário modifica
+256 registros de controle durante a inserção. Em modo WAL, o teste observa
+o crescimento do diário durante uma escrita ampliada artificialmente. Em
+modo DELETE, mantém um leitor ativo e exige que o escritor bloqueie novas
+leituras enquanto aguarda a confirmação. Após encerrar o processo, verifica
+a integridade do SQLite, os registros de controle e o recibo anterior.
+Ao reiniciar, apenas a notificação interrompida deve ser aceita uma vez.
+Esses cenários não reproduzem queda de energia, falha de disco nem a
+política de reenvio do firmware.
 
 ### Reinicialização do servidor web
 

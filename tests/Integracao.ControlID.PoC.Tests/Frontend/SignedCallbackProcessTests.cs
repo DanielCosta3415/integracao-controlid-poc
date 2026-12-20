@@ -35,7 +35,7 @@ public sealed class SignedCallbackProcessTests
             string[] paths = ["/new_user_identified.fcgi", "/device_is_alive.fcgi", "/api/notifications/card"];
             var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
             var nonces = paths.ToDictionary(path => path, _ => Guid.NewGuid().ToString("N"));
-            await RunHost(root, keys, connection, async (client, token) =>
+            await RunHost(root, keys, connection, async (client, token, _) =>
             {
                 // A falha deve liberar a reserva do nonce no mesmo processo.
                 await using var db = new SqliteConnection(connection.ToString());
@@ -61,7 +61,7 @@ public sealed class SignedCallbackProcessTests
             Assert.Single(original, e => e.Type == "monitor:card:" + paths[2]);
             Assert.Equal(3, original.Length);
 
-            await RunHost(root, keys, connection, async (client, token) =>
+            await RunHost(root, keys, connection, async (client, token, _) =>
             {
                 foreach (var path in paths)
                     await Send(client, path, timestamp, nonces[path], HttpStatusCode.Conflict, token);
@@ -75,6 +75,139 @@ public sealed class SignedCallbackProcessTests
             Assert.Equal(4, recovered.Length);
             Assert.All(original, e => Assert.Contains(e, recovered));
             Assert.Equal("monitor:card:" + paths[2], Assert.Single(recovered.Except(original)).Type);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Interrupted_write_preserves_prior_receipt_and_allows_exactly_one_retry(bool useWal)
+    {
+        const string path = "/api/notifications/card";
+        var root = Directory.CreateTempSubdirectory("poc-interrupted-commit-");
+        try
+        {
+            var keys = root.CreateSubdirectory("keys");
+            var connection = new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(root.FullName, "events.db"),
+                Pooling = false
+            };
+            var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+            var saved = Guid.NewGuid().ToString("N");
+            var interrupted = Guid.NewGuid().ToString("N");
+            Guid originalId = default;
+            await RunHost(root, keys, connection, async (client, token, process) =>
+            {
+                await Send(client, path, timestamp, saved, HttpStatusCode.OK, token);
+                originalId = Assert.Single(await ReadEvents(connection, keys)).Id;
+
+                await using var reader = new SqliteConnection(connection.ToString());
+                await reader.OpenAsync(token);
+                await using var command = reader.CreateCommand();
+                command.CommandText = useWal ? "PRAGMA journal_mode" : "PRAGMA journal_mode=DELETE";
+                Assert.Equal(useWal ? "wal" : "delete", await command.ExecuteScalarAsync(token));
+
+                // Apenas a inserção de cartão modifica as páginas da tabela de prova.
+                command.CommandText = """
+                    CREATE TABLE ReceiptProbe (marker BLOB);
+                    WITH RECURSIVE ids(n) AS (
+                        VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<256
+                    ) INSERT INTO ReceiptProbe SELECT zeroblob(1024) FROM ids;
+                    CREATE TRIGGER TraceCard AFTER INSERT ON MonitorEvents
+                    WHEN NEW.EventType = 'monitor:card:/api/notifications/card'
+                    BEGIN
+                        UPDATE ReceiptProbe SET marker = randomblob(1024);
+                    END;
+                    """;
+                await command.ExecuteNonQueryAsync(token);
+                if (useWal)
+                {
+                    // Força páginas não confirmadas a sair do cache e mantém a instrução
+                    // ativa por tempo limitado enquanto o processo de teste observa o WAL.
+                    command.CommandText = """
+                        CREATE TRIGGER SpillCard AFTER UPDATE ON ReceiptProbe
+                        WHEN NEW.rowid = 1
+                        BEGIN
+                            INSERT INTO ReceiptProbe VALUES (zeroblob(8388608));
+                            WITH RECURSIVE tick(n) AS (
+                                VALUES(0) UNION ALL SELECT n+1 FROM tick WHERE n<5000000
+                            ) SELECT max(n) FROM tick;
+                        END;
+                        PRAGMA wal_checkpoint(TRUNCATE);
+                        """;
+                    await command.ExecuteNonQueryAsync(token);
+                }
+                var journal = connection.DataSource + (useWal ? "-wal" : "-journal");
+                Assert.False(File.Exists(journal) && new FileInfo(journal).Length > 0);
+                using var transaction = reader.BeginTransaction(deferred: true);
+                command.Transaction = transaction;
+                const string query = "SELECT COUNT(*) FROM MonitorEvents";
+                command.CommandText = query;
+                Assert.Equal(1L, await command.ExecuteScalarAsync(token));
+
+                await using var probe = new SqliteConnection(connection.ToString());
+                await probe.OpenAsync(token);
+                Assert.Equal(SQLitePCL.raw.SQLITE_OK, SQLitePCL.raw.sqlite3_exec(probe.Handle!, query));
+                var pending = Send(client, path, timestamp, interrupted, HttpStatusCode.OK, token);
+                try
+                {
+                    while (true)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        Assert.False(pending.IsCompleted);
+                        var file = new FileInfo(journal);
+                        if (file.Exists && file.Length > 200_000)
+                        {
+                            if (useWal)
+                                break;
+                            // No modo DELETE, o escritor pendente impede novas leituras.
+                            var result = SQLitePCL.raw.sqlite3_exec(probe.Handle!, query);
+                            if (result == SQLitePCL.raw.SQLITE_BUSY)
+                                break;
+                            Assert.Equal(SQLitePCL.raw.SQLITE_OK, result);
+                        }
+                        await Task.Delay(10, token);
+                    }
+                    Assert.Equal(1L, await command.ExecuteScalarAsync(token));
+                    Assert.False(pending.IsCompleted);
+                }
+                finally
+                {
+                    if (!process.HasExited)
+                        process.Kill(entireProcessTree: true);
+                }
+                await process.WaitForExitAsync(token);
+                await Assert.ThrowsAnyAsync<HttpRequestException>(() => pending);
+            }, useWal);
+
+            await using (var recovery = new SqliteConnection(connection.ToString()))
+            {
+                await recovery.OpenAsync(_token);
+                await using var check = recovery.CreateCommand();
+                check.CommandText = "PRAGMA integrity_check";
+                Assert.Equal("ok", await check.ExecuteScalarAsync(_token));
+                check.CommandText = "SELECT COUNT(*) FROM ReceiptProbe WHERE marker = zeroblob(1024)";
+                Assert.Equal(256L, await check.ExecuteScalarAsync(_token));
+                check.CommandText = "DROP TRIGGER TraceCard";
+                await check.ExecuteNonQueryAsync(_token);
+            }
+
+            Assert.Equal(originalId, Assert.Single(await ReadEvents(connection, keys)).Id);
+            await RunHost(root, keys, connection, async (client, token, _) =>
+            {
+                await Send(client, path, timestamp, saved, HttpStatusCode.Conflict, token);
+                await Send(client, path, timestamp, interrupted, HttpStatusCode.OK, token);
+                await Send(client, path, timestamp, interrupted, HttpStatusCode.Conflict, token);
+            });
+            var recovered = await ReadEvents(connection, keys);
+            Assert.Equal(2, recovered.Length);
+            Assert.Single(recovered, row => row.Id == originalId);
+            Assert.All(recovered, row => Assert.Equal("monitor:card:" + path, row.Type));
         }
         finally
         {
@@ -119,7 +252,7 @@ public sealed class SignedCallbackProcessTests
     }
 
     private async Task RunHost(DirectoryInfo root, DirectoryInfo keys, SqliteConnectionStringBuilder connection,
-        Func<HttpClient, CancellationToken, Task> exercise)
+        Func<HttpClient, CancellationToken, Process, Task> exercise, bool useWal = true)
     {
         var start = new ProcessStartInfo("dotnet")
         {
@@ -138,6 +271,7 @@ public sealed class SignedCallbackProcessTests
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
         start.Environment["ASPNETCORE_URLS"] = "http://127.0.0.1:0";
         start.Environment["ConnectionStrings__DefaultConnection"] = connection.ToString();
+        start.Environment["Database__Sqlite__WriteAheadLoggingEnabled"] = useWal.ToString();
         start.Environment["DataProtection__KeyPath"] = keys.FullName;
         start.Environment["DataProtection__ApplicationName"] = Application;
         start.Environment["CallbackSecurity__RequireSignedRequests"] = "true";
@@ -166,14 +300,14 @@ public sealed class SignedCallbackProcessTests
                 {
                     BaseAddress = new Uri($"http://127.0.0.1:{port}")
                 };
-                await exercise(client, timeout.Token);
+                await exercise(client, timeout.Token, process);
                 return;
             }
             throw new InvalidOperationException("O processo de teste terminou antes de anunciar a porta local.");
         }
         finally
         {
-            // Simula uma interrupção após a resposta, sem desligamento gracioso do host.
+            // Encerra somente o host sintético, inclusive se uma asserção falhar.
             if (!process.HasExited)
                 process.Kill(entireProcessTree: true);
             using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(10));
