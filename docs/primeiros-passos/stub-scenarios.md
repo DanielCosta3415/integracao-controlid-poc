@@ -106,9 +106,32 @@ Sem uma falha injetada, `session_is_valid.fcgi` só retorna `true` para a
 sessão ativa, com um único parâmetro `session` e sem parâmetros adicionais.
 Um logout com identificador antigo não encerra a sessão atual. No modo
 permissivo, a resposta padrão de validade continua positiva. Nenhum dos
-modos implementa autorização geral das rotas ou expiração por tempo.
+modos implementa autorização geral das rotas.
 Essa convenção de teste não determina quantas sessões um equipamento
 real aceita nem como o firmware as encerra.
+
+### Expiração por tempo no modo estrito
+
+Para iniciar uma simulação com prazo de dez segundos, execute na raiz:
+
+```powershell
+dotnet run --project tools/ControlIdDeviceStub/ControlIdDeviceStub.csproj --no-launch-profile -- --Stub:StrictContract=true --Stub:SessionLifetimeSeconds=10
+```
+
+O prazo é absoluto e começa quando o simulador processa o login, mesmo se
+a resposta se perder. Consultas não renovam o prazo. Ao atingir o limite,
+`probe_session_active` e a consulta de validade passam a indicar sessão
+inativa. Um novo login inicia outro prazo. O reset encerra a sessão e
+preserva a configuração. Para observar sem receber o identificador, use
+`session-response-drop` no login e consulte `GET /__stub/status` antes
+e depois do prazo.
+
+O valor padrão é zero (sem expiração automática); valores negativos são
+recusados. O modo permissivo ignora prazos positivos. O contrato automatizado
+de linha de comando fixa zero para evitar dependência da velocidade da máquina.
+Os testes HTTP usam um relógio controlado. O cenário `session-expired` continua
+sendo uma resposta forçada, independente da passagem do tempo. O prazo do
+exemplo não representa uma configuração recomendada de equipamento.
 
 No modo estrito, `probe_query_mismatches` conta requisições que divergem
 da consulta esperada pela sonda de bancada. O contador é atualizado na

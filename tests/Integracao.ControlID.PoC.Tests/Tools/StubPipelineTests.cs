@@ -6,12 +6,106 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using Runtime = ControlIdDeviceStub::StubRuntimeState;
 
 namespace Integracao.ControlID.PoC.Tests.Tools;
 
 public sealed class StubPipelineTests
 {
+    private sealed class SessionClock : TimeProvider
+    {
+        private long _ticks;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+        public void Advance(TimeSpan elapsed) => Interlocked.Add(ref _ticks, elapsed.Ticks);
+    }
+
+    [Fact]
+    public void Lost_login_response_expires_without_client_cleanup_and_does_not_expire_a_replacement()
+    {
+        var clock = new SessionClock();
+        var runtime = new Runtime(true, 10, clock);
+        const string login = "/login.fcgi";
+        runtime.ConfigureScenario("session-response-drop", endpoint: login);
+        void DropResponse()
+        {
+            var request = new Microsoft.AspNetCore.Http.DefaultHttpContext().Request;
+            Assert.IsType<ControlIdDeviceStub::StubNetworkDropResult>(
+                ControlIdDeviceStub::StubEndpointRouter.Route(request, login, null, runtime.BeginRequest(login)));
+        }
+        bool Active() => JsonSerializer.SerializeToElement(runtime.CreateStatus()).GetProperty("probe_session_active").GetBoolean();
+
+        DropResponse();
+        Assert.True(Active());
+        clock.Advance(TimeSpan.FromSeconds(10));
+        Assert.False(Active());
+        DropResponse();
+        clock.Advance(TimeSpan.FromSeconds(9));
+        DropResponse();
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.True(Active());
+        clock.Advance(TimeSpan.FromSeconds(9));
+        Assert.False(Active());
+    }
+
+    [Fact]
+    public void Negative_session_lifetime_is_not_silently_disabled()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Runtime(true, -1));
+    }
+
+    [Theory]
+    [InlineData(true, 3)]
+    [InlineData(true, 10)]
+    [InlineData(true, 0)]
+    [InlineData(false, 10)]
+    public async Task Session_lifetime_is_absolute_and_preserved_across_reset(bool strict, int seconds)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = new SessionClock();
+        using var factory = new WebApplicationFactory<Runtime>();
+        using var app = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Stub:StrictContract", strict.ToString());
+            builder.UseSetting("Stub:SessionLifetimeSeconds", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            builder.ConfigureServices(services => services.AddSingleton<TimeProvider>(clock));
+        });
+        using var client = app.CreateClient();
+        async Task<string> Login()
+        {
+            using var login = await client.PostAsJsonAsync("/login.fcgi",
+                new { login = "fixture", password = Guid.NewGuid().ToString("N") }, ct);
+            return "?session=" + Uri.EscapeDataString((await ReadAsync(login)).GetProperty("session").GetString()!);
+        }
+
+        async Task Check(string query, bool active)
+        {
+            using var validity = await client.PostAsync("/session_is_valid.fcgi" + query, null, ct);
+            Assert.Equal(active, (await ReadAsync(validity)).GetProperty("session_is_valid").GetBoolean());
+            using var status = await client.GetAsync("/__stub/status", ct);
+            Assert.Equal(active, (await ReadAsync(status)).GetProperty("probe_session_active").GetBoolean());
+        }
+
+        var expires = strict && seconds > 0;
+        var window = TimeSpan.FromSeconds(seconds == 0 ? 10 : seconds);
+        var first = await Login();
+        clock.Advance(window - TimeSpan.FromTicks(1));
+        await Check(first, true);
+        clock.Advance(TimeSpan.FromTicks(1));
+        await Check(first, !expires);
+        var second = await Login();
+        clock.Advance(window / 2);
+        await Check(second, true);
+        using var reset = await client.PostAsJsonAsync("/__stub/reset", new { datasetSize = 1 }, ct);
+        Assert.False((await ReadAsync(reset)).GetProperty("probe_session_active").GetBoolean());
+        var third = await Login();
+        clock.Advance(window / 2);
+        await Check(third, true);
+        clock.Advance(window / 2 + TimeSpan.FromTicks(1));
+        await Check(third, !expires);
+    }
+
     private static async Task<JsonElement> ReadAsync(HttpResponseMessage response, HttpStatusCode status = HttpStatusCode.OK)
     {
         Assert.Equal(status, response.StatusCode);

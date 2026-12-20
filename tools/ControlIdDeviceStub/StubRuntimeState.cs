@@ -1,14 +1,14 @@
 internal readonly record struct StubArrival(StubState Device, StubDeviceProfile Profile, int DatasetSize,
     StubScenario Scenario, bool StrictContract, StubRequestStatistics Statistics);
 
-internal sealed class StubRuntimeState(bool strictContract = false)
+internal sealed class StubRuntimeState(bool strictContract = false, int sessionLifetimeSeconds = 0, TimeProvider? clock = null)
 {
     private readonly Dictionary<string, StubRequestStatistics> _requests = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _configurationGate = new();
     private readonly List<string> _firstRoutes = new(4);
     private long _arrivals;
     private long _probeQueryMismatches;
-    private StubState _device = new(strictContract);
+    private StubState _device = new(strictContract, sessionLifetimeSeconds, clock);
     private StubScenario _scenario = StubScenario.Normal;
     private StubDeviceProfile _profile = StubDeviceProfile.Default;
     private int _datasetSize = 1;
@@ -29,7 +29,7 @@ internal sealed class StubRuntimeState(bool strictContract = false)
     {
         StubDatasetFactory.ValidateSize(datasetSize);
         var profile = StubDeviceProfile.Resolve(profileName);
-        var device = new StubState(StrictContract);
+        var device = new StubState(StrictContract, sessionLifetimeSeconds, clock);
         StubDatasetFactory.Populate(device, datasetSize);
 
         lock (_configurationGate)

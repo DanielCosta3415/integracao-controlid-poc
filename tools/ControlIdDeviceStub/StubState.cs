@@ -4,10 +4,13 @@ using System.Text.Json.Nodes;
 
 sealed partial class StubState
 {
-    private volatile string _session = "stub-session";
-    private volatile bool _probeSessionActive;
-    public string Session => _session;
-    public bool ProbeSessionActive => _probeSessionActive;
+    private sealed record SessionState(string Id, long? Started);
+    private volatile SessionState _session;
+    private readonly TimeProvider _clock;
+    private readonly TimeSpan _sessionLifetime;
+    public string Session => _session.Id;
+    public bool ProbeSessionActive => _session.Started is long started &&
+        (_sessionLifetime == TimeSpan.Zero || _clock.GetElapsedTime(started) < _sessionLifetime);
 
     private static string NewFixtureSession() => $"fixture+/{Guid.NewGuid():N}&check=%23#=";
 
@@ -18,15 +21,13 @@ sealed partial class StubState
     // Session transitions run under the device lock in the endpoint dispatcher.
     public void StartSession()
     {
-        if (_strictContract)
-            _session = NewFixtureSession();
-        _probeSessionActive = true;
+        _session = new(_strictContract ? NewFixtureSession() : Session, _clock.GetTimestamp());
     }
 
     public void EndSession(IQueryCollection query)
     {
         if (_strictContract ? MatchesSession(query) : query["session"].Count == 1 && query["session"][0] == Session)
-            _probeSessionActive = false;
+            _session = _session with { Started = null };
     }
 
     private readonly bool _strictContract;
@@ -44,12 +45,14 @@ sealed partial class StubState
     private bool _sipInCall;
     private int _sipStatus = 200;
 
-    public StubState(bool strictContract = false)
+    public StubState(bool strictContract = false, int sessionLifetimeSeconds = 0, TimeProvider? clock = null)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(sessionLifetimeSeconds);
+        _clock = clock ?? TimeProvider.System;
+        _sessionLifetime = strictContract ? TimeSpan.FromSeconds(sessionLifetimeSeconds) : TimeSpan.Zero;
         // Reserved characters exercise URL encoding; reset must invalidate the previous fixture.
         _strictContract = strictContract;
-        if (strictContract)
-            _session = NewFixtureSession();
+        _session = new(strictContract ? NewFixtureSession() : "stub-session", null);
         _objects = new Dictionary<string, JsonArray>(StringComparer.OrdinalIgnoreCase)
         {
             ["users"] =

@@ -4,7 +4,8 @@ builder.WebHost.UseUrls(StubHosting.ResolveUrl(
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 
 var app = builder.Build();
-var runtime = new StubRuntimeState(builder.Configuration.GetValue<bool>("Stub:StrictContract"));
+var runtime = new StubRuntimeState(app.Configuration.GetValue<bool>("Stub:StrictContract"),
+    app.Configuration.GetValue<int>("Stub:SessionLifetimeSeconds"), app.Services.GetService<TimeProvider>());
 
 StubManagementEndpoints.Map(app, runtime);
 

@@ -145,6 +145,7 @@ try {
     $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
     $start.EnvironmentVariables["CONTROLID_STUB_URL"] = $baseUri.GetLeftPart([UriPartial]::Authority)
     $start.EnvironmentVariables["Stub__StrictContract"] = [string][bool]$StrictContract
+    $start.EnvironmentVariables["Stub__SessionLifetimeSeconds"] = "0"
     $startedProcess = [Diagnostics.Process]::Start($start)
 
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSec)
