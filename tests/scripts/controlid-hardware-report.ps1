@@ -66,6 +66,29 @@ try {
         Assert-HardwareReport $file $id
         Assert-InvalidReport $file ([guid]::NewGuid())
         $modified = Join-Path $repo "$relative/changed.md"
+        if ($case -eq 'match') {
+            $lines = [IO.File]::ReadAllLines($file)
+            $lines[4] = 'Data: 2026-01-01 21:00:00 -03:00'
+            [IO.File]::WriteAllLines($modified, $lines, [Text.UTF8Encoding]::new($true))
+            $instant = [DateTimeOffset]::new(2026, 1, 2, 0, 0, 0, [TimeSpan]::Zero)
+            Assert-HardwareReport $modified $id $instant.AddMilliseconds(100) $instant.AddMilliseconds(900)
+            Assert-HardwareReport $modified $id $instant.AddSeconds(-1) $instant
+            Assert-HardwareReport $modified $id $instant $instant.AddSeconds(1)
+            foreach ($window in @(
+                @{ StartedAt = $instant.AddSeconds(1); FinishedAt = $instant.AddSeconds(2) }
+                @{ StartedAt = $instant.AddSeconds(-1); FinishedAt = $instant.AddTicks(-1) }
+                @{ StartedAt = $instant.AddTicks(1); FinishedAt = $instant }
+                @{ StartedAt = $instant }
+                @{ FinishedAt = $instant }
+            )) {
+                try {
+                    Assert-HardwareReport $modified $id @window
+                    throw 'Invalid time window accepted.'
+                } catch {
+                    if ($_.Exception.Message -ne 'Hardware report outside probe window.') { throw }
+                }
+            }
+        }
         foreach ($change in @(
             $report.Replace('Modo:', 'Origem:'),
             $report.Replace('logout.fcgi', 'login.fcgi'),
@@ -133,6 +156,8 @@ try {
     $env:CONTROLID_EXPECTED_SERIAL = $null
     Assert-InvalidReport $verifiedPath $verified
     $failures = [ordered]@{
+        'before-run' = 'Hardware report outside probe window.'
+        'after-run' = 'Hardware report outside probe window.'
         'wrong-unit' = 'Hardware probe failed.'
         'missing-serial' = 'Hardware probe failed.'
         'missing' = 'Missing hardware report.'
@@ -150,7 +175,7 @@ try {
         } catch {
             if ($_.Exception.Message -ne $failures[$scenario]) { throw }
         }
-        $expectedExit = if ($scenario -in @('missing', 'stale')) { 0 } else { 1 }
+        $expectedExit = if ($scenario -in @('missing', 'stale', 'before-run', 'after-run')) { 0 } else { 1 }
         if ($LASTEXITCODE -ne $expectedExit) { throw "Unexpected child exit: $scenario" }
         $added = @(Get-ChildItem -LiteralPath $reports -File | Where-Object { $_.Name -notin $before })
         if ($scenario -eq 'missing') {
@@ -165,6 +190,10 @@ try {
             throw 'Subprocess report disclosed fixture data.'
         }
         switch ($scenario) {
+            { $_ -in @('before-run', 'after-run') } {
+                # All non-temporal checks must pass with the original run identifier.
+                Assert-HardwareReport $newFile $newId
+            }
             { $_ -in @('wrong-unit', 'missing-serial') } {
                 if (!$content.Contains("RunId: $newId") -or !$content.Contains('[FAIL] system_information.fcgi:') -or
                     !$content.Contains('[PASS] logout.fcgi:')) { throw 'Wrong unit failure or missing logout.' }

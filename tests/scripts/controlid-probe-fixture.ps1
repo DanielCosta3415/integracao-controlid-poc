@@ -19,4 +19,12 @@ if (($calls -join ',') -cne '/login.fcgi,/session_is_valid.fcgi,/system_informat
     throw 'Unexpected synthetic request sequence.'
 }
 if ($case -eq 'failed-exit') { exit 1 }
+if ($case -in @('before-run', 'after-run')) {
+    $file = Join-Path (Split-Path -Parent $PSScriptRoot) $ReportPath
+    $lines = [IO.File]::ReadAllLines($file)
+    $days = if ($case -eq 'before-run') { -1 } else { 1 }
+    $lines[4] = [DateTimeOffset]::UtcNow.AddDays($days).ToString(
+        "'Data: 'yyyy-MM-dd HH:mm:ss zzz", [Globalization.CultureInfo]::InvariantCulture)
+    [IO.File]::WriteAllLines($file, $lines, [Text.UTF8Encoding]::new($true))
+}
 exit 0

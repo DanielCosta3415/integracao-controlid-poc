@@ -39,7 +39,12 @@ function Assert-HardwareIdentity {
 }
 
 function Assert-HardwareReport {
-    param([string]$Path, [guid]$RunId)
+    param(
+        [string]$Path,
+        [guid]$RunId,
+        [DateTimeOffset]$StartedAt,
+        [DateTimeOffset]$FinishedAt
+    )
 
     if ($RunId -eq [guid]::Empty -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) {
         throw "Missing hardware report."
@@ -70,6 +75,15 @@ function Assert-HardwareReport {
             throw "Invalid hardware report."
         }
     }
+    # Offline inspection has no process clock. Live gates must pass both boundaries.
+    if ($PSBoundParameters.ContainsKey('StartedAt') -or $PSBoundParameters.ContainsKey('FinishedAt')) {
+        if (!$PSBoundParameters.ContainsKey('StartedAt') -or !$PSBoundParameters.ContainsKey('FinishedAt') -or
+            $FinishedAt -lt $StartedAt -or
+            $timestamp.ToUnixTimeSeconds() -lt $StartedAt.ToUnixTimeSeconds() -or
+            $timestamp.ToUnixTimeSeconds() -gt $FinishedAt.ToUnixTimeSeconds()) {
+            throw "Hardware report outside probe window."
+        }
+    }
 }
 
 function Invoke-HardwareGate {
@@ -82,8 +96,10 @@ function Invoke-HardwareGate {
     # Validate the exit code explicitly, including under strict PowerShell 7 profiles.
     $PSNativeCommandUseErrorActionPreference = $false
     $shell = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh' } else { 'powershell' }
+    $started = [DateTimeOffset]::UtcNow
     & $shell -NoProfile -ExecutionPolicy Bypass -File $probe -RequireHardwareContract -ReportPath $relative -RunId $id | Out-Host
+    $finished = [DateTimeOffset]::UtcNow
     if ($LASTEXITCODE -ne 0) { throw "Hardware probe failed." }
-    Assert-HardwareReport $path $id
+    Assert-HardwareReport $path $id -StartedAt $started -FinishedAt $finished
     return $id
 }

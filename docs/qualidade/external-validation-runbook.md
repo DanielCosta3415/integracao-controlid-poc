@@ -119,6 +119,17 @@ sonda com relatório completo da mesma execução permite prosseguir. As etapas
 são login, validação da sessão, identificação e logout, nessa ordem.
 Uma resposta de logout aceita não prova revogação remota.
 
+O gate compara a data do relatório com o início e o fim do subprocesso
+no computador que executa a sonda. A comparação considera o fuso informado
+e inclui os dois segundos de fronteira, pois o relatório não registra frações
+de segundo. Uma data fora desse intervalo ou um horário de término anterior
+ao de início bloqueia a aprovação. Não se usa o relógio do equipamento.
+
+Se houver divergência, preserve o relatório e confira a sincronização do
+relógio do computador. Após a correção, repita o ensaio autorizado com um
+novo identificador. Não edite a data da evidência. A leitura isolada do
+arquivo verifica o formato, mas não reconstitui a janela do subprocesso.
+
 A sonda avulsa continua usando o arquivo com sufixo `latest` por padrão.
 Nunca reutilize um arquivo anterior para aprovar uma execução sem relatório.
 Preserve a evidência da rodada com a revisão do código e o registro de bancada.
@@ -137,7 +148,8 @@ O teste inclui dois tipos de subprocesso:
 
 | Resultado do subprocesso | Evidência | Decisão esperada |
 | --- | --- | --- |
-| Saída zero | Quatro etapas aprovadas, na ordem correta, com o identificador atual | Aceitar no ensaio |
+| Saída zero | Quatro etapas aprovadas, na ordem correta, com o identificador atual e data dentro da execução | Aceitar no ensaio |
+| Saída zero | Identificador correto, mas data anterior ou posterior à execução | Recusar |
 | Saída zero | Arquivo ausente ou identificador divergente | Recusar |
 | Saída não zero | Relatório completo com todas as etapas aprovadas | Recusar |
 | Falha no logout | Três etapas aprovadas e falha no encerramento | Recusar |
