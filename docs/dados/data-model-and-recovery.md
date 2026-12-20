@@ -259,6 +259,27 @@ tardio e exige falha se faltar o chaveiro, se ele for outro ou se o nome
 da aplicação divergir. A validação do fluxo ocorre no processo de testes.
 Não há reinicialização do servidor web, queda de energia ou equipamento real.
 
+### Recibos de callbacks assinados
+
+Para verificar a recuperação dos eventos de identificação, confirmação simples e
+Monitor após compilar, execute:
+
+```powershell
+dotnet test tests/Integracao.ControlID.PoC.Tests --no-build --filter FullyQualifiedName~SignedCallbackRestartTests
+```
+
+O [teste de recibos](../../tests/Integracao.ControlID.PoC.Tests/Frontend/SignedCallbackRestartTests.cs)
+usa uma chave sintética por cenário e servidores em memória com o mesmo SQLite
+e chaveiro temporários. Uma solicitação sem assinatura deve receber 401 sem
+gravação. A primeira entrega válida recebe 200. A repetição, inclusive após
+recriar o servidor, deve receber 409 e preservar o evento original. Uma nova
+assinatura com outro nonce pode identificar um novo evento de mesmo conteúdo.
+
+Na disputa entre dois servidores, o teste sincroniza a entrada HTTP e exige
+uma aceitação, um conflito e um único registro após o reinício. Isso não garante
+gravações simultâneas no SQLite nem deduplicação após expurgo do recibo ou
+restauração de uma cópia anterior ao evento. Não equivale a um ensaio físico.
+
 ### Reinicialização do servidor web
 
 Para validar a fila pela camada HTTP sem navegador, execute após compilar:

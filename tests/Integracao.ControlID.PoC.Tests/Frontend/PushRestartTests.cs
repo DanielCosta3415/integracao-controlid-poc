@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text;
 using Integracao.ControlID.PoC.Services.Push;
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -15,28 +14,6 @@ public sealed class PushRestartTests
     private const string Payload = """{"synthetic":"restart-command"}""";
     private const string Result = """{"synthetic":"late-result"}""";
 
-    // Rendezvous inside TestServer, before MVC, without blocking a worker thread.
-    private sealed class PairGate(string path) : IStartupFilter
-    {
-        private readonly TaskCompletionSource _both = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private int _arrivals;
-
-        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
-        {
-            app.Use(async (context, proceed) =>
-            {
-                if (context.Request.Path == path)
-                {
-                    if (Interlocked.Increment(ref _arrivals) == 2)
-                        _both.TrySetResult();
-                    await _both.Task.WaitAsync(TimeSpan.FromSeconds(10), context.RequestAborted);
-                }
-                await proceed(context);
-            });
-            next(app);
-        };
-    }
-
     [Theory]
     [InlineData("completed", "failed", false)]
     [InlineData("failed", "completed", false)]
@@ -49,7 +26,7 @@ public sealed class PushRestartTests
         WebApplicationFactory<Program> Start(string? pairedPath = null) => root.WithWebHostBuilder(builder =>
         {
             if (pairedPath != null)
-                builder.ConfigureServices(services => services.AddSingleton<IStartupFilter>(new PairGate(pairedPath)));
+                builder.ConfigureServices(services => services.AddSingleton<IStartupFilter>(new HttpPairGate(pairedPath)));
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Push:Origins:0:RemoteIp"] = "127.0.0.1",
