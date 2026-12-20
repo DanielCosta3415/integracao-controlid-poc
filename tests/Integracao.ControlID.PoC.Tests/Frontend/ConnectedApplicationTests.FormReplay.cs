@@ -16,6 +16,70 @@ namespace Integracao.ControlID.PoC.Tests.Frontend;
 public sealed partial class ConnectedApplicationTests
 {
     [Theory]
+    [InlineData(null)]
+    [InlineData("future-command")]
+    [InlineData("login")]
+    [InlineData("reboot")]
+    [InlineData("destroy-objects")]
+    public void FormReplay_catalog_never_exempts_unknown_or_mutating_commands(string? id)
+    {
+        var action = new ActionContext(new DefaultHttpContext(), new RouteData(), new ActionDescriptor());
+        var arguments = new Dictionary<string, object?>();
+        if (id != null)
+            arguments["model"] = new ViewModels.OfficialApi.OfficialApiInvokeViewModel { EndpointId = id };
+        var executing = new ActionExecutingContext(action, [], arguments, new object());
+        new CatalogSubmissionAttribute().OnActionExecuting(executing);
+        Assert.IsType<BadRequestResult>(executing.Result);
+    }
+
+    [Theory]
+    [InlineData("execute-actions", "/execute_actions.fcgi", false)]
+    [InlineData("create-objects", "/create_objects.fcgi", true)]
+    [InlineData("set-configuration", "/set_configuration.fcgi", false)]
+    public async Task FormReplay_manual_catalog_allows_reads_but_reserves_commands(string id, string endpoint, bool lost)
+    {
+        using var factory = new PocWebApplicationFactory();
+        using var app = WithDevice(factory, new Stub(), loseResponseAt: lost ? endpoint : null);
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        const string path = "/OfficialApi/Invoke";
+        var html = await Page(client, $"{path}/{id}");
+        var token = AntiforgeryToken(html);
+        Task<HttpResponseMessage> Submit(string operation, string body) =>
+            client.PostAsync(path, new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["EndpointId"] = operation,
+                ["DeviceAddress"] = "http://127.0.0.1:6600",
+                ["RequestBody"] = body,
+                ["__RequestVerificationToken"] = token
+            }), _token);
+        _devicePosts.Clear();
+        for (var i = 0; i < 2; i++)
+        {
+            using var read = await Submit("LOAD-OBJECTS", """{"object":"groups"}""");
+            Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        }
+        Assert.Equal(2, _devicePosts.Count(call => call == "/load_objects.fcgi"));
+        var payload = id switch
+        {
+            "execute-actions" => """{"actions":[{"action":"door","parameters":"door=1"}]}""",
+            "create-objects" => """{"object":"groups","values":[{"name":"SyntheticGroup"}]}""",
+            _ => """{"general":{"name":"SyntheticDevice"}}"""
+        };
+        using var first = await Submit(id, payload);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Single(_devicePosts, call => call == endpoint);
+        using var repeat = await Submit(id.ToUpperInvariant(), payload);
+        Assert.Equal(HttpStatusCode.Conflict, repeat.StatusCode);
+        Assert.True(repeat.Headers.CacheControl?.NoStore);
+        Assert.Single(_devicePosts, call => call == endpoint);
+        token = AntiforgeryToken(await first.Content.ReadAsStringAsync(_token));
+        using var next = await Submit(id, payload);
+        Assert.Equal(HttpStatusCode.OK, next.StatusCode);
+        Assert.Equal(2, _devicePosts.Count(call => call == endpoint));
+    }
+
+    [Theory]
     [InlineData("/OperationModes/ApplyPro")]
     [InlineData("/OperationModes/ApplyEnterprise")]
     public async Task FormReplay_mode_selection_does_not_repeat_configuration(string action)

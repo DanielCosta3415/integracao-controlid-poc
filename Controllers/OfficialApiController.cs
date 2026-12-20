@@ -85,12 +85,15 @@ namespace Integracao.ControlID.PoC.Controllers
             if (endpoint == null)
                 return NotFound();
 
+            // O login manual pode ser o primeiro envio, antes de selecionar um equipamento.
+            DeviceFormContext.EnsureInitialized(HttpContext.Session);
             return View(BuildInvokeViewModel(endpoint));
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
         [Authorize(Roles = AppSecurityRoles.Administrator)]
+        [CatalogSubmission]
         public async Task<IActionResult> Invoke(OfficialApiInvokeViewModel model)
         {
             var endpoint = _catalogService.GetById(model.EndpointId);

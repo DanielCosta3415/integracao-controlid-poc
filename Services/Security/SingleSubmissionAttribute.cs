@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 namespace Integracao.ControlID.PoC.Services.Security;
 
 [AttributeUsage(AttributeTargets.Method)]
-internal sealed class SingleSubmissionAttribute : ActionFilterAttribute
+internal class SingleSubmissionAttribute : ActionFilterAttribute
 {
     private const int Capacity = 16;
 

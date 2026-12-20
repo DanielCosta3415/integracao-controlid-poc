@@ -52,6 +52,10 @@ Antes da bancada, execute o [ensaio sintético](../primeiros-passos/validation-w
 
 Para avaliar reenvios, use primeiro os testes de
 [cadastro e acionamento](../produto/product-acceptance-criteria.md#reenvio-de-formulários-de-cadastro-e-acionamento).
+No catálogo manual, compare a repetição de uma consulta de grupos fictícios
+com a repetição de uma criação no simulador. Conte as chamadas de saída,
+não apenas as respostas da PoC: duas consultas devem chegar ao simulador,
+mas só uma criação por referência dentro da janela protegida.
 Na bancada isolada e autorizada, use um cadastro fictício e confira a
 contagem de registros e chamadas antes e depois de reenviar o mesmo
 formulário. Espere um único envio ao dispositivo e HTTP 409 local na

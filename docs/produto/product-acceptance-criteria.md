@@ -498,11 +498,23 @@ mesmo um erro de preenchimento pode exigir o formulário reapresentado.
 Escopo: ações MVC de criação marcadas com `SingleSubmission`, criação ou
 alteração de objetos oficiais, configuração on-line e aplicação dos modos
 Pro e Enterprise, abertura de catraca, acionamento de saída e
-execução de ação remota. Não abrange todo o catálogo manual nem oferece
-execução única no dispositivo. A sessão guarda as últimas 16 referências
+execução de ação remota. No catálogo manual, a ação MVC de invocação
+compartilha uma janela entre os comandos, independentemente do dispositivo
+ou do identificador escolhido. A proteção não oferece execução única no
+dispositivo. A sessão guarda as últimas 16 referências
 aleatórias por ação, sem dados do formulário. A proteção depende da
 persistência da sessão e da fila local; não cobre perda de estado, outras
 sessões, réplicas ou referências que saíram da janela.
+
+Abrir a tela de invocação inicializa o contexto web sem autenticar no
+equipamento. Dois envios simultâneos do mesmo formulário de login manual
+devem gerar apenas uma chamada mesmo antes da seleção de equipamento.
+No catálogo, dada a mesma referência, repetir uma consulta permitida como
+`load-objects` não consome a reserva. Após enviar um comando, repetir o envio
+com a mesma referência deve retornar HTTP 409, inclusive se mudar a caixa
+do identificador. O formulário devolvido permite uma nova decisão. Operações
+novas ficam protegidas por padrão. Consulte a
+[lista de consultas repetíveis](../../Services/Security/CatalogSubmissionAttribute.cs).
 
 Evidência: [testes de reenvio](../../tests/Integracao.ControlID.PoC.Tests/Frontend/ConnectedApplicationTests.FormReplay.cs).
 

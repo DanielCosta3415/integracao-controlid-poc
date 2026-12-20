@@ -10,6 +10,12 @@ internal sealed class DeviceFormContext : IAntiforgeryAdditionalDataProvider
     // O mesmo endereço pode receber uma nova sessão. Não reutilize o token do equipamento.
     internal static void Renew(ISession session) => session.SetString(Key, Guid.NewGuid().ToString("N"));
 
+    internal static void EnsureInitialized(ISession session)
+    {
+        if (!session.TryGetValue(Key, out _))
+            Renew(session);
+    }
+
     public string GetAdditionalData(HttpContext context) =>
         $"{context.Features.Get<ISessionFeature>()?.Session.GetString(Key)}:{Guid.NewGuid():N}";
 

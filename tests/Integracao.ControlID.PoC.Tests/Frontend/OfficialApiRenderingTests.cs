@@ -134,6 +134,47 @@ public sealed class OfficialApiRenderingTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task FirstCatalogLogin_after_local_sign_in_sends_only_once_in_parallel()
+    {
+        await SignInAsync();
+        _device.Status = HttpStatusCode.OK;
+        var form = await PageAsync($"{Invoke}/login");
+        await PageAsync($"{Invoke}/system-information");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _device.BeforeResponse = ct =>
+        {
+            entered.TrySetResult();
+            return release.Task.WaitAsync(ct);
+        };
+        Task<HttpResponseMessage> Send() => PostAsync(Invoke, form, new()
+        {
+            ["EndpointId"] = "login",
+            ["DeviceAddress"] = Address,
+            ["RequestBody"] = "{}"
+        });
+        var first = Send();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), _token);
+        var second = Send();
+        var third = Send();
+        try
+        {
+            var overflow = await Task.WhenAny(second, third).WaitAsync(TimeSpan.FromSeconds(5), _token);
+            Assert.Equal(HttpStatusCode.TooManyRequests, (await overflow).StatusCode);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        using var initial = await first;
+        using var a = await second;
+        using var b = await third;
+        Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
+        Assert.Single(new[] { a, b }, response => response.StatusCode == HttpStatusCode.Conflict);
+        Assert.Equal("/login.fcgi", Assert.Single(_device.Paths));
+    }
+
     private async Task SignInAsync()
     {
         var password = Guid.NewGuid().ToString("N");
@@ -181,20 +222,24 @@ public sealed class OfficialApiRenderingTests : IDisposable
 
     private sealed class DeviceHandler : HttpMessageHandler
     {
-        public List<string> Paths { get; } = [];
+        public System.Collections.Concurrent.ConcurrentQueue<string> Paths { get; } = new();
         public HttpStatusCode Status { get; set; }
         public string MediaType { get; set; } = "application/json";
         public int Length { get; set; } = 4;
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        public Func<CancellationToken, Task>? BeforeResponse { get; set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Paths.Add(request.RequestUri!.AbsolutePath);
+            Paths.Enqueue(request.RequestUri!.AbsolutePath);
+            if (BeforeResponse != null)
+                await BeforeResponse(cancellationToken);
             Assert.Equal(HttpMethod.Post, request.Method);
             var content = MediaType == "application/octet-stream"
                 ? new ByteArrayContent([0, 1, 2, 255], 0, Length)
                 : new StringContent("""{"model":"<fixture>"}""");
             content.Headers.ContentType = new(MediaType);
-            return Task.FromResult(new HttpResponseMessage(Status) { Content = content });
+            return new HttpResponseMessage(Status) { Content = content };
         }
     }
 
