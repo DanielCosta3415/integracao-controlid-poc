@@ -501,10 +501,16 @@ Pro e Enterprise, abertura de catraca, acionamento de saída e
 execução de ação remota. No catálogo manual, a ação MVC de invocação
 compartilha uma janela entre os comandos, independentemente do dispositivo
 ou do identificador escolhido. A proteção não oferece execução única no
-dispositivo. A sessão guarda as últimas 16 referências
-aleatórias por ação, sem dados do formulário. A proteção depende da
-persistência da sessão e da fila local; não cobre perda de estado, outras
-sessões, réplicas ou referências que saíram da janela.
+dispositivo. A sessão guarda referências aleatórias, sem dados do formulário.
+Na 16ª reserva da mesma ação, a PoC encerra o lote, libera as referências
+e exige uma versão nova do formulário para essa ação. Reenviar a primeira
+referência após o 17º envio continua gerando HTTP 409. Uma aba antiga ainda
+não enviada também pode expirar. Outras ações mantêm seus próprios limites.
+
+A perda da sessão invalida o formulário vinculado ao contexto anterior
+(HTTP 400), mas não recupera o resultado do comando. Formulários emitidos
+antes desta versão precisam ser reabertos. A coordenação é local: não há
+deduplicação entre sessões, réplicas ou decisões com nova referência.
 
 Abrir a tela de invocação inicializa o contexto web sem autenticar no
 equipamento. Dois envios simultâneos do mesmo formulário de login manual

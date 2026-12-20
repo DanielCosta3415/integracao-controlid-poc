@@ -6,6 +6,8 @@ namespace Integracao.ControlID.PoC.Services.Security;
 internal sealed class DeviceFormContext : IAntiforgeryAdditionalDataProvider
 {
     private const string Key = "ControlID_DeviceFormContext";
+    internal const string VersionKey = "ControlID_FormVersion";
+    internal readonly record struct Submission(int Version, string Reference);
 
     // O mesmo endereço pode receber uma nova sessão. Não reutilize o token do equipamento.
     internal static void Renew(ISession session) => session.SetString(Key, Guid.NewGuid().ToString("N"));
@@ -16,8 +18,12 @@ internal sealed class DeviceFormContext : IAntiforgeryAdditionalDataProvider
             Renew(session);
     }
 
-    public string GetAdditionalData(HttpContext context) =>
-        $"{context.Features.Get<ISessionFeature>()?.Session.GetString(Key)}:{Guid.NewGuid():N}";
+    public string GetAdditionalData(HttpContext context)
+    {
+        var session = context.Features.Get<ISessionFeature>()?.Session;
+        var version = session?.GetInt32(VersionKey) ?? 0;
+        return $"{session?.GetString(Key)}:{version:X8}:{Guid.NewGuid():N}";
+    }
 
     public bool ValidateAdditionalData(HttpContext context, string additionalData)
     {
@@ -28,10 +34,14 @@ internal sealed class DeviceFormContext : IAntiforgeryAdditionalDataProvider
             return true;
 
         var generation = context.Session.GetString(Key) ?? string.Empty;
-        if (!additionalData.StartsWith(generation + ":", StringComparison.Ordinal))
+        var parts = additionalData.Split(':', 3);
+        if (parts.Length != 3 || parts[0] != generation ||
+            !int.TryParse(parts[1], System.Globalization.NumberStyles.HexNumber,
+                System.Globalization.CultureInfo.InvariantCulture, out var version) ||
+            !Guid.TryParseExact(parts[2], "N", out var reference))
             return false;
 
-        context.Items[typeof(SingleSubmissionAttribute)] = additionalData[(generation.Length + 1)..];
+        context.Items[typeof(SingleSubmissionAttribute)] = new Submission(version, reference.ToString("N"));
         return true;
     }
 }

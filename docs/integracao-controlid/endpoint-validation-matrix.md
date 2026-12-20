@@ -55,7 +55,9 @@ Para avaliar reenvios, use primeiro os testes de
 No catálogo manual, compare a repetição de uma consulta de grupos fictícios
 com a repetição de uma criação no simulador. Conte as chamadas de saída,
 não apenas as respostas da PoC: duas consultas devem chegar ao simulador,
-mas só uma criação por referência dentro da janela protegida.
+mas só uma criação por referência. Valide a passagem entre lotes apenas
+em software: no teste de histórico, a primeira referência continua recusada
+após 17 reservas, sem bloquear formulários válidos de outra ação.
 Na bancada isolada e autorizada, use um cadastro fictício e confira a
 contagem de registros e chamadas antes e depois de reenviar o mesmo
 formulário. Espere um único envio ao dispositivo e HTTP 409 local na

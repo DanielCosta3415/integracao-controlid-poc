@@ -173,13 +173,83 @@ public sealed partial class ConnectedApplicationTests
 
         Assert.IsType<BadRequestResult>(Submit(action, null));
         var first = provider.GetAdditionalData(new DefaultHttpContext { Session = session });
+        var other = new ActionDescriptor();
+        var anotherTab = provider.GetAdditionalData(new DefaultHttpContext { Session = session });
         Assert.Null(Submit(action, first));
-        Assert.Null(Submit(new ActionDescriptor(), first));
-        for (var i = 1; i < 16; i++)
+        Assert.Null(Submit(other, first));
+        var sixteenth = provider.GetAdditionalData(new DefaultHttpContext { Session = session });
+        for (var i = 1; i < 15; i++)
             Assert.Null(Submit(action, provider.GetAdditionalData(new DefaultHttpContext { Session = session })));
+        Assert.Null(Submit(action, sixteenth));
+        Assert.IsType<ConflictObjectResult>(Submit(action, anotherTab));
         Assert.IsType<ConflictObjectResult>(Submit(action, first));
         Assert.Null(Submit(action, provider.GetAdditionalData(new DefaultHttpContext { Session = session })));
-        Assert.Null(Submit(action, first));
+        Assert.IsType<ConflictObjectResult>(Submit(action, first));
+        Assert.IsType<ConflictObjectResult>(Submit(action, anotherTab));
+        Assert.Null(Submit(other, anotherTab));
+        Assert.IsType<ConflictObjectResult>(Submit(other, first));
+        for (var i = 0; i < 48; i++)
+            Assert.Null(Submit(action, provider.GetAdditionalData(new DefaultHttpContext { Session = session })));
+        Assert.IsType<ConflictObjectResult>(Submit(action, first));
+        Assert.True(session.Keys.Count() <= 5);
+    }
+
+    [Fact]
+    public async Task FormReplay_rollover_rejects_old_tabs_and_accepts_new_form_without_duplicate_creation()
+    {
+        using var factory = new PocWebApplicationFactory();
+        using var app = WithDevice(factory, new Stub());
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        const string path = "/Groups/Create";
+        async Task<string> Open() => AntiforgeryToken(PostForm(await Page(client, path), path));
+        async Task<HttpStatusCode> Send(string token, int index)
+        {
+            using var response = await client.PostAsync(path, new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["Name"] = $"SyntheticGroup{index}",
+                ["__RequestVerificationToken"] = token
+            }), _token);
+            return response.StatusCode;
+        }
+        var first = await Open();
+        var pending = await Open();
+        var last = await Open();
+        _devicePosts.Clear();
+        Assert.Equal(HttpStatusCode.Redirect, await Send(first, 1));
+        for (var i = 2; i <= 15; i++)
+            Assert.Equal(HttpStatusCode.Redirect, await Send(await Open(), i));
+        Assert.Equal(HttpStatusCode.Redirect, await Send(last, 16));
+        Assert.Equal(HttpStatusCode.Conflict, await Send(pending, 17));
+        Assert.Equal(HttpStatusCode.Redirect, await Send(await Open(), 17));
+        Assert.Equal(HttpStatusCode.Conflict, await Send(first, 1));
+        Assert.Equal(17, _devicePosts.Count(call => call == "/create_objects.fcgi"));
+    }
+
+    [Theory]
+    [InlineData(":legacy")]
+    [InlineData(":invalid:00000000000000000000000000000000")]
+    [InlineData(":00000000:missing")]
+    public void FormReplay_invalid_metadata_does_not_authorize_submission(string data)
+    {
+        var context = new DefaultHttpContext { Session = new TestSession() };
+        Assert.False(new DeviceFormContext().ValidateAdditionalData(context, data));
+        Assert.Empty(context.Items);
+    }
+
+    [Fact]
+    public void FormReplay_session_loss_rejects_previous_device_form_even_after_reconnection()
+    {
+        var session = new TestSession();
+        var provider = new DeviceFormContext();
+        var http = new DefaultHttpContext { Session = session };
+        DeviceFormContext.Renew(session);
+        var old = provider.GetAdditionalData(http);
+        session.Clear();
+        Assert.False(provider.ValidateAdditionalData(http, old));
+        DeviceFormContext.EnsureInitialized(session);
+        Assert.False(provider.ValidateAdditionalData(http, old));
+        Assert.True(provider.ValidateAdditionalData(http, provider.GetAdditionalData(http)));
     }
 
     [Theory]

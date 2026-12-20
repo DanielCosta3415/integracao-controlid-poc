@@ -11,7 +11,7 @@ internal class SingleSubmissionAttribute : ActionFilterAttribute
     public override void OnActionExecuting(ActionExecutingContext context)
     {
         var http = context.HttpContext;
-        if (http.Items[typeof(SingleSubmissionAttribute)] is not string reference)
+        if (http.Items[typeof(SingleSubmissionAttribute)] is not DeviceFormContext.Submission submission)
         {
             context.Result = new BadRequestResult();
             return;
@@ -21,14 +21,27 @@ internal class SingleSubmissionAttribute : ActionFilterAttribute
         // pode corresponder a um comando executado pelo equipamento.
         var key = $"ControlID_Submissions:{context.ActionDescriptor.Id}";
         var recent = http.Session.GetString(key) ?? string.Empty;
-        if (recent.Contains(reference + ";", StringComparison.Ordinal))
+        var minimumKey = key + ":minimum";
+        var entry = submission.Reference + ";";
+        if (submission.Version < (http.Session.GetInt32(minimumKey) ?? 0) ||
+            recent.Contains(entry, StringComparison.Ordinal))
         {
             http.Response.Headers.CacheControl = "no-store";
-            context.Result = new ConflictObjectResult("Formulário já enviado. Confira o resultado no equipamento antes de iniciar outra operação.");
+            context.Result = new ConflictObjectResult("Formulário já enviado ou expirado. Confira o resultado no equipamento antes de iniciar outra operação.");
             return;
         }
 
-        var updated = reference + ";" + recent;
-        http.Session.SetString(key, updated[..Math.Min(updated.Length, Capacity * (reference.Length + 1))]);
+        // O token é compartilhado pelos formulários da página. Avance a versão
+        // de emissão, mas expire os tokens antigos apenas para a ação que lotou.
+        var updated = entry + recent;
+        if (updated.Length >= Capacity * entry.Length)
+        {
+            var next = checked((http.Session.GetInt32(DeviceFormContext.VersionKey) ?? 0) + 1);
+            http.Session.SetInt32(DeviceFormContext.VersionKey, next);
+            http.Session.SetInt32(minimumKey, next);
+            http.Session.Remove(key);
+            return;
+        }
+        http.Session.SetString(key, updated);
     }
 }
