@@ -647,6 +647,121 @@ function Invoke-OfficialCatalog {
     }
 }
 
+function Get-CrudRows {
+    param([string]$Module)
+
+    $page = Invoke-WebRequest -Uri "$AppUrl/$Module" -WebSession $webSession -UseBasicParsing
+    $rows = @{}
+    foreach ($row in [regex]::Matches($page.Content, '(?s)<tr\b[^>]*>.*?</tr>')) {
+        if ($row.Value -match "href=`"/$Module/Details/([0-9]+)`"") {
+            $rows.Add($Matches[1], $row.Value)
+        }
+    }
+    if (-not $rows.ContainsKey('1')) { throw "Registro de referência ausente na listagem." }
+    return $rows
+}
+
+function Invoke-CrudLifecycle {
+    param([string]$Module)
+
+    $stage = 'Index'
+    try {
+        $before = Get-CrudRows $Module
+        $id = $null
+        foreach ($stage in @('Create', 'Edit', 'Delete')) {
+            $path = "/$Module/$stage"
+            if ($stage -ne 'Create') { $path += "/$id" }
+            $page = Invoke-WebRequest -Uri "$AppUrl$path" -WebSession $webSession -UseBasicParsing
+            $forms = @(Get-HtmlForms $page.Content | Where-Object { $_.Method -eq 'POST' -and $_.Action -eq $path })
+            if ($forms.Count -ne 1) { throw "Formulário ausente ou duplicado." }
+            $fields = $forms[0].Fields
+            $tokens = @($fields | Where-Object Name -eq '__RequestVerificationToken')
+            if ($tokens.Count -ne 1 -or -not $tokens[0].Value) { throw "Token de formulário inválido." }
+            $body = @{ __RequestVerificationToken = $tokens[0].Value }
+            if ($stage -eq 'Edit') {
+                $ids = @($fields | Where-Object Name -eq 'Id')
+                if ($ids.Count -ne 1 -or $ids[0].Value -ne $id) { throw "Identidade de edição divergente." }
+                $body.Id = $id
+            }
+            Add-Result "CRUD" $path "PASS" "GET com formulário e token da operação."
+            if ($stage -ne 'Delete') {
+                $marker = "Synthetic$Module$stage"
+                $expected = "<strong>$marker</strong>"
+                switch ($Module) {
+                    'BiometricTemplates' {
+                        $body.UserId = '1'
+                        $body.FingerPosition = if ($stage -eq 'Create') { '4' } else { '5' }
+                        $body.Template = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($marker))
+                    }
+                    'Cards' { $body.Value = $marker; $body.UserId = '1'; $body.Type = '1'; $body.Status = 'active' }
+                    'QRCodes' { $body.Value = $marker; $body.UserId = '1' }
+                    'Users' { $body.Name = $marker; $body.Registration = 'U-99'; $body.UserTypeId = '1' }
+                    'Devices' { $body.Name = $marker; $body.Ip = '192.0.2.31' }
+                    'AccessRules' { $body.Name = $marker; $body.Type = '1'; $body.Priority = '37' }
+                    'Groups' { $body.Name = $marker }
+                }
+                foreach ($name in $body.Keys) {
+                    if ($fields.Name -notcontains $name) { throw "Campo esperado ausente: $name." }
+                }
+            }
+            $response = Invoke-WebRequest -Uri "$AppUrl$path" -Method Post -WebSession $webSession -UseBasicParsing -ContentType 'application/x-www-form-urlencoded' -Body $body
+            $verb = @{ Create = 'criad[oa]'; Edit = 'atualizad[oa]'; Delete = 'excluíd[oa]' }[$stage]
+            $feedback = [regex]::Match($response.Content, '<div class="alert alert-success" role="status">([^<]+)</div>')
+            if ([Net.WebUtility]::HtmlDecode($feedback.Groups[1].Value) -notmatch " $verb com sucesso[!.]$") {
+                throw "Confirmação visual divergente da operação."
+            }
+            $rows = Get-CrudRows $Module
+            # Só editar/excluir a identidade nova, nunca o registro inicial do simulador.
+            $added = @($rows.Keys | Where-Object { -not $before.ContainsKey($_) })
+            foreach ($key in $before.Keys) {
+                if ($rows[$key] -cne $before[$key]) { throw "Registro anterior alterado ou removido." }
+            }
+            if ($stage -eq 'Delete') {
+                if ($added.Count -ne 0) { throw "O registro criado continua na lista." }
+                # MaximumRedirection persiste na sessão do PowerShell. Compartilhar
+                # apenas os cookies mantém os redirecionamentos dos demais POSTs.
+                $probe = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+                $probe.Cookies = $webSession.Cookies
+                try {
+                    $details = Invoke-WebRequest -Uri "$AppUrl/$Module/Details/$id" -WebSession $probe -UseBasicParsing -MaximumRedirection 0
+                    $code = [int]$details.StatusCode
+                } catch {
+                    if (-not $_.Exception.PSObject.Properties['Response'] -or
+                        -not $_.Exception.Response) { throw }
+                    $code = [int]$_.Exception.Response.StatusCode
+                } finally {
+                    if ($probe -is [IDisposable]) { $probe.Dispose() }
+                }
+                if ($code -ne 404) { throw "Detalhes após exclusão: esperado HTTP 404, recebido $code." }
+            } else {
+                if ($added.Count -ne 1) { throw "Quantidade inesperada de novos registros." }
+                if ($stage -eq 'Create') { $id = $added[0] }
+                if ($added[0] -ne $id) { throw "Identidade divergente após recarregar." }
+                $details = Invoke-WebRequest -Uri "$AppUrl/$Module/Details/$id" -WebSession $webSession -UseBasicParsing
+                if ($details.StatusCode -ne 200 -or $details.Content -notmatch "href=`"/$Module/Edit/$id`"") {
+                    throw "Detalhes sem vínculo de edição para o registro criado."
+                }
+                if ($Module -eq 'BiometricTemplates') {
+                    $cells = [regex]::Matches($rows[$id], '(?s)<td\b[^>]*>(.*?)</td>')
+                    if ($cells.Count -ne 8 -or $cells[3].Groups[1].Value -ne $body.FingerPosition -or
+                        -not $details.Content.Contains("<dt>Posição do dedo</dt><dd>$($body.FingerPosition)</dd>")) {
+                        throw "Posição do dedo divergente na lista ou nos detalhes."
+                    }
+                    if ($rows[$id].Contains($body.Template) -or $response.Content.Contains($body.Template) -or
+                        $details.Content.Contains($body.Template)) {
+                        throw "A resposta exibiu conteúdo biométrico sintético."
+                    }
+                } elseif (-not $rows[$id].Contains($expected) -or -not $details.Content.Contains($marker)) {
+                    throw "Conteúdo divergente após recarregar."
+                }
+            }
+            Add-Result "CRUD" "/$Module/$stage" "PASS" "Efeito confirmado em nova consulta ao simulador."
+        }
+    } catch {
+        Add-Result "CRUD" "/$Module/$stage" "FAIL" $_.Exception.Message
+    }
+}
+
 function Invoke-EdgeCases {
     # SECURITY/UX: exercita falhas criticas do fluxo real com o mesmo contrato publico,
     # para garantir que inputs vazios e falhas de rede nao gerem 500 nem corrompam a sessao global.
@@ -1025,14 +1140,10 @@ try {
         }
     }
 
+    foreach ($module in @('Users','Groups','Cards','BiometricTemplates','QRCodes','Devices','AccessRules')) {
+        Invoke-CrudLifecycle $module
+    }
     $postPages = @(
-        "/Users/Create", "/Users/Edit/1", "/Users/Delete/1",
-        "/Groups/Create", "/Groups/Edit/1", "/Groups/Delete/1",
-        "/Cards/Create", "/Cards/Edit/1", "/Cards/Delete/1",
-        "/BiometricTemplates/Create", "/BiometricTemplates/Edit/1", "/BiometricTemplates/Delete/1",
-        "/QRCodes/Create", "/QRCodes/Edit/1", "/QRCodes/Delete/1",
-        "/Devices/Create", "/Devices/Edit/1", "/Devices/Delete/1",
-        "/AccessRules/Create", "/AccessRules/Edit/1", "/AccessRules/Delete/1",
         "/Config/Create", "/Config/Edit/1", "/Config/Delete/1", "/Config/Diagnostics", "/Config/Official",
         "/Hardware/Gpio", "/Hardware/DoorState", "/Hardware/RelayAction",
         "/System/HashPassword", "/System/LoginCredentials", "/System/Network", "/System/Vpn",
