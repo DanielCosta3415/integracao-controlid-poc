@@ -4,7 +4,7 @@ internal sealed record StubScenario(string Name, int DelayMs, string Endpoint, i
 {
     public const int DefaultOversizedResponseBytes = 17 * 1024 * 1024;
 
-    private static readonly string[] SpecialNames = ["normal", "slow", "timeout", "session-expired"];
+    private static readonly string[] SpecialNames = ["normal", "slow", "timeout", "session-expired", "session-response-drop"];
 
     public static StubScenario Normal { get; } = new("normal", 0, string.Empty, DefaultOversizedResponseBytes);
     public static IReadOnlyCollection<string> Names => SpecialNames.Concat(StubScenarioResponder.Responses.Keys)
@@ -73,7 +73,8 @@ internal static class StubScenarioResponder
 
     public static async Task<IResult?> TryCreateAsync(HttpContext context, StubScenario scenario, string path)
     {
-        if (scenario.Name == "normal" || !scenario.AppliesTo(path))
+        // The session router applies this fault only after the simulated state change.
+        if (scenario.Name is "normal" or "session-response-drop" || !scenario.AppliesTo(path))
             return null;
 
         if (scenario.Name is "slow" or "timeout")

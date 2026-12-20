@@ -217,6 +217,8 @@ try {
         $checks.Add("Modo de bancada: loopback recusado antes do login; politica de inventario verificada.")
         $probeCases = [ordered]@{
             "normal" = ""
+            "session-response-drop@login.fcgi" = "login.fcgi"
+            "session-response-drop@logout.fcgi" = "logout.fcgi"
             "duplicate-validity" = "session_is_valid.fcgi"
             "duplicate-session" = "login.fcgi"
             "validity-error" = "session_is_valid.fcgi"
@@ -293,6 +295,12 @@ try {
                 throw "Unexpected probe arrival count: $probeCase (expected $($routes.Count), received $($sample.arrivals))"
             }
             if ($sample.probe_query_mismatches -ne 0) { throw "Unexpected probe session query: $probeCase" }
+            if ($scenario -in @("normal", "network-drop", "session-response-drop")) {
+                $active = $probeCase -in @("session-response-drop@login.fcgi", "network-drop@logout.fcgi")
+                if ($sample.probe_session_active -isnot [bool] -or $sample.probe_session_active -ne $active) {
+                    throw "Unexpected synthetic session state: $probeCase"
+                }
+            }
             if (($sample.first_routes -join '|') -cne ($routes -join '|')) { throw "Unexpected probe order: $probeCase" }
             foreach ($route in $received) {
                 if ($route.Name -cnotin $routes -or $route.Value.count -ne 1) {

@@ -85,6 +85,24 @@ repetir o ensaio, confira as sessões ativas pelo canal administrativo
 autorizado ou aguarde a expiração prevista para o modelo e o firmware.
 Não presuma que a queda de conexão encerrou a sessão.
 
+O contrato estrito compara duas interrupções em uma sessão sintética por
+vez. Em ambos os cenários, a sonda deve registrar falha na etapa afetada
+sem repeti-la. A diferença aparece em `probe_session_active`, no retorno
+de `GET /__stub/status`:
+
+| Etapa interrompida | `network-drop` (antes de processar) | `session-response-drop` (depois de processar) |
+| --- | --- | --- |
+| Login, partindo de uma sessão inativa | Inativa | Ativa |
+| Logout, partindo de uma sessão ativa | Ativa | Inativa |
+
+Para reproduzir, selecione o cenário e especifique `/login.fcgi` ou
+`/logout.fcgi`. Sem filtro, a primeira queda no login impede a sonda de
+chegar ao logout. O indicador acompanha o login simulado e o logout com
+o identificador correspondente. O comando `POST /__stub/reset` inicia uma
+nova simulação sem sessão ativa. O indicador não controla a autorização,
+não simula expiração nem altera a resposta padrão de `session_is_valid.fcgi`.
+Não use esse estado como evidência de uma sessão real.
+
 No modo estrito, `probe_query_mismatches` conta requisições que divergem
 da consulta esperada pela sonda de bancada. O contador é atualizado na
 entrada, antes de simular atrasos ou erros. O login e a consulta de informações
@@ -157,6 +175,7 @@ mesmo controle somente em `Development` e para administrador local.
 | `session-expired` | Sessão inválida ou `401` | Reautenticação |
 | `feature-unavailable` | `404` controlado | Firmware/licença sem recurso |
 | `network-drop` | Conexão encerrada | Falha de transporte |
+| `session-response-drop` | Conexão encerrada após processar login ou logout | Estado da sessão incerto para o cliente |
 
 `endpoint` restringe o cenário a uma rota, `delayMs` aceita de 0 a 60.000 e
 `responseBytes` controla respostas grandes entre 1 MiB e 64 MiB. O cenário

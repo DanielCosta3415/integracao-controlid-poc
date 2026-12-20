@@ -105,6 +105,7 @@ internal sealed class StubRuntimeState(bool strictContract = false)
             first_routes = _firstRoutes.ToArray(),
             arrivals = _arrivals,
             probe_query_mismatches = _probeQueryMismatches,
+            probe_session_active = _device.ProbeSessionActive,
             requests
         };
     }

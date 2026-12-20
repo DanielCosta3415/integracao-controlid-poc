@@ -27,10 +27,18 @@ internal static class StubEndpointRouter
                 return StubContract.Error(400, "invalid_body", "Informe os campos a alterar.");
         }
 
+        if (path is "/login.fcgi" or "/logout.fcgi")
+        {
+            var login = path == "/login.fcgi";
+            if (login || request.Query["session"].Count == 1 && request.Query["session"][0] == state.Session)
+                state.ProbeSessionActive = login;
+            if (runtime.Scenario.Name == "session-response-drop" && runtime.Scenario.AppliesTo(path))
+                return new StubNetworkDropResult();
+            return login ? Results.Json(new { session = state.Session }) : Results.Json(new { });
+        }
+
         return path switch
         {
-            "/login.fcgi" => Results.Json(new { session = state.Session }),
-            "/logout.fcgi" => Results.Json(new { }),
             "/session_is_valid.fcgi" => Results.Json(new { session_is_valid = true }),
             "/user_hash_password.fcgi" => Results.Json(new { password = "stub-hash", salt = "stub-salt" }),
 

@@ -12,6 +12,41 @@ namespace Integracao.ControlID.PoC.Tests.Tools;
 public sealed class StubStateCoverageTests
 {
     [Fact]
+    public async Task Lost_session_response_preserves_the_effect_only_in_the_original_device_generation()
+    {
+        const string login = "/login.fcgi";
+        const string logout = "/logout.fcgi";
+        var runtime = new StubRuntimeState(true);
+        bool Active() => JsonSerializer.SerializeToNode(runtime.CreateStatus())!["probe_session_active"]!.GetValue<bool>();
+        var context = new DefaultHttpContext();
+        runtime.ConfigureScenario("session-response-drop", endpoint: login);
+        var arrival = runtime.BeginRequest(login, context.Request.Query);
+        Assert.False(Active());
+        Assert.Null(await ControlIdDeviceStub::StubScenarioResponder.TryCreateAsync(context, runtime, login));
+        Assert.IsType<ControlIdDeviceStub::StubNetworkDropResult>(
+            ControlIdDeviceStub::StubEndpointRouter.Route(context.Request, login, null, arrival));
+        Assert.True(Active());
+
+        context.Request.QueryString = new QueryString("?session=unrelated");
+        var wrong = runtime.BeginRequest(logout, context.Request.Query);
+        Assert.IsNotType<ControlIdDeviceStub::StubNetworkDropResult>(
+            ControlIdDeviceStub::StubEndpointRouter.Route(context.Request, logout, null, wrong));
+        Assert.True(Active());
+
+        runtime.ConfigureScenario("session-response-drop", endpoint: logout);
+        context.Request.QueryString = QueryString.Create("session", runtime.Device.Session);
+        var valid = runtime.BeginRequest(logout, context.Request.Query);
+        Assert.IsType<ControlIdDeviceStub::StubNetworkDropResult>(
+            ControlIdDeviceStub::StubEndpointRouter.Route(context.Request, logout, null, valid));
+        Assert.False(Active());
+
+        runtime.Reset(1, null);
+        ControlIdDeviceStub::StubEndpointRouter.Route(new DefaultHttpContext().Request, login, null, arrival);
+        Assert.True(arrival.Device.ProbeSessionActive);
+        Assert.False(Active());
+    }
+
+    [Fact]
     public void Strict_probe_checks_session_placement_and_encoding_without_retaining_query_values()
     {
         var runtime = new StubRuntimeState(true);

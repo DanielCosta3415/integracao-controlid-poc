@@ -5,6 +5,8 @@ using System.Text.Json.Nodes;
 sealed partial class StubState
 {
     public string Session { get; } = "stub-session";
+    // Diagnostic for one synthetic session, not an authorization mechanism.
+    public volatile bool ProbeSessionActive;
     public long Timestamp { get; } = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     public byte[] PngBytes { get; } = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aR8kAAAAASUVORK5CYII=");
     public byte[] WavBytes { get; } = Encoding.ASCII.GetBytes("RIFFSTUBWAVEfmt data");

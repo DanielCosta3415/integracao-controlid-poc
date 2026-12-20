@@ -28,7 +28,17 @@ public sealed class ScenarioAndInputTests
             Assert.Empty(context.Response.Headers);
 
             var result = await Responder.TryCreateAsync(context, runtime, "/LOAD_OBJECTS.fcgi");
-            if (name is "normal" or "slow")
+            if (name == "session-response-drop")
+            {
+                // A perda da resposta de sessão não deve interromper consultas de objetos.
+                Assert.Null(result);
+                var arrival = runtime.BeginRequest("/load_objects.fcgi", context.Request.Query);
+                var response = ControlIdDeviceStub::StubEndpointRouter.Route(context.Request, "/load_objects.fcgi",
+                    System.Text.Json.Nodes.JsonNode.Parse("""{"object":"users"}"""), arrival);
+                Assert.IsNotType<ControlIdDeviceStub::StubNetworkDropResult>(response);
+                Assert.False(arrival.Device.ProbeSessionActive);
+            }
+            else if (name is "normal" or "slow")
                 Assert.Null(result);
             else
                 Assert.True(result is not null, $"Scenario '{name}' did not intercept the matching request.");

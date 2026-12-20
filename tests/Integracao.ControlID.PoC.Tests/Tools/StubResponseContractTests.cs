@@ -22,7 +22,7 @@ public sealed class StubResponseContractTests : IDisposable
             "conflict", "duplicate-serial", "duplicate-session", "duplicate-validity", "empty-success", "error-envelope",
             "feature-unavailable", "forbidden", "information-error", "invalid-json",
             "nested-information", "network-drop", "normal", "not-found", "oversized-response", "rate-limited", "scalar-validity", "server-error",
-            "session-expired", "slow", "timeout", "truncated-json", "unauthorized", "unexpected-json", "validity-error", "wrong-content-type"];
+            "session-expired", "session-response-drop", "slow", "timeout", "truncated-json", "unauthorized", "unexpected-json", "validity-error", "wrong-content-type"];
         Assert.Equal(names, Scenario.Names);
         var device = _runtime.Device;
         foreach (var name in names)
