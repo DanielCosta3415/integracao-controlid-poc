@@ -84,7 +84,7 @@
                     foreach (var log in Model.AccessLogs)
                     {
                         <tr>
-                            <td>@log.Id</td>
+                            <td>@(log.MissingId ? "Sem ID" : log.Id.ToString())</td>
                             <td>
                                 <div class="app-table-cell-stack">
                                     <strong>@(log.Time?.ToString("dd/MM/yyyy HH:mm") ?? "-")</strong>
@@ -97,7 +97,14 @@
                             <td>@log.PortalId</td>
                             <td>@(string.IsNullOrWhiteSpace(log.Info) ? "-" : log.Info)</td>
                             <td>
-                                <a href="@Url.Action("Details", new { id = log.Id })" class="btn btn-sm btn-info">Detalhes</a>
+                                @if (log.MissingId)
+                                {
+                                    <span>Ações indisponíveis</span>
+                                }
+                                else
+                                {
+                                    <a href="@Url.Action("Details", new { id = log.Id })" class="btn btn-sm btn-info">Detalhes</a>
+                                }
                             </td>
                         </tr>
                     }

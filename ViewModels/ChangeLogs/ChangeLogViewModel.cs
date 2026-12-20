@@ -8,6 +8,7 @@ namespace Integracao.ControlID.PoC.ViewModels.ChangeLogs
     public class ChangeLogViewModel
     {
         public long Id { get; set; }
+        internal bool MissingId { get; init; }
         public string OperationType { get; set; } = string.Empty;
         public string TableName { get; set; } = string.Empty;
         public long? TableId { get; set; }

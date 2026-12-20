@@ -46,13 +46,20 @@
                     foreach (var log in Model.ChangeLogs)
                     {
                         <tr>
-                            <td>@log.Id</td>
+                            <td>@(log.MissingId ? "Sem ID" : log.Id.ToString())</td>
                             <td><span class="app-chip app-chip--neutral">@log.OperationType</span></td>
                             <td>@log.TableName</td>
                             <td>@log.TableId</td>
                             <td>@(log.Timestamp?.ToString("dd/MM/yyyy HH:mm") ?? "-")</td>
                             <td>
-                                <a href="@Url.Action("Details", new { id = log.Id })" class="btn btn-sm btn-info">Detalhes</a>
+                                @if (log.MissingId)
+                                {
+                                    <span>Ações indisponíveis</span>
+                                }
+                                else
+                                {
+                                    <a href="@Url.Action("Details", new { id = log.Id })" class="btn btn-sm btn-info">Detalhes</a>
+                                }
                             </td>
                         </tr>
                     }

@@ -107,7 +107,7 @@
                     foreach (var evt in Model.CatraEvents)
                     {
                         <tr>
-                            <td>@evt.Id</td>
+                            <td>@(evt.MissingId ? "Sem ID" : evt.Id.ToString())</td>
                             <td><span class="app-chip app-chip--neutral">@(evt.Direction == 0 ? "Entrada" : evt.Direction == 1 ? "Saída" : evt.Direction.ToString())</span></td>
                             <td>@(evt.Time?.ToString("dd/MM/yyyy HH:mm") ?? "-")</td>
                             <td>@evt.UserId</td>
@@ -115,8 +115,15 @@
                             <td>@(string.IsNullOrWhiteSpace(evt.Info) ? "-" : evt.Info)</td>
                             <td>@(evt.CreatedAt?.ToString("dd/MM/yyyy HH:mm") ?? "-")</td>
                             <td>
-                                <a href="@Url.Action("Details", new { id = evt.Id })" class="btn btn-sm btn-info">Detalhes</a>
-                                <a href="@Url.Action("Delete", new { id = evt.Id })" class="btn btn-sm btn-danger">Excluir</a>
+                                @if (evt.MissingId)
+                                {
+                                    <span>Ações indisponíveis</span>
+                                }
+                                else
+                                {
+                                    <a href="@Url.Action("Details", new { id = evt.Id })" class="btn btn-sm btn-info">Detalhes</a>
+                                    <a href="@Url.Action("Delete", new { id = evt.Id })" class="btn btn-sm btn-danger">Excluir</a>
+                                }
                             </td>
                         </tr>
                     }

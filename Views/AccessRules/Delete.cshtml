@@ -5,7 +5,7 @@
     {
         Eyebrow = "Pessoas",
         Title = "Excluir regra de acesso",
-        Description = "Confirme a remoção da regra selecionada com uma zona de risco clara e sem ambiguidade operacional.",
+        Description = "Revise a regra de acesso antes de solicitar a exclusão no equipamento conectado.",
         BadgeText = "Ação destrutiva",
         BadgeTone = "danger",
         Actions = new[]
@@ -23,7 +23,7 @@
             <div class="entity-overview__item"><span>ID</span><strong>@Model.Id</strong></div>
             <div class="entity-overview__item"><span>Regra</span><strong>@Model.Name</strong></div>
         </div>
-        <div class="app-note">Esta operação remove a regra do contexto da PoC e do fluxo oficial correspondente. Confirme apenas se não houver dependência ativa desse registro.</div>
+        <div class="app-note">Esta operação remove a regra do equipamento. Confirme apenas se não houver dependência ativa desse registro.</div>
 
         <div class="detail-actions">
             <form action="@Url.Action("Delete", new { id = Model.Id })" asp-antiforgery="true" method="post" class="app-inline-form">

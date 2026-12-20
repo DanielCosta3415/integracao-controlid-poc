@@ -218,6 +218,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         [HttpPost, ActionName("Delete")]
         [ValidateAntiForgeryToken]
+        [Integracao.ControlID.PoC.Middlewares.RequireDeletionId]
         public async Task<IActionResult> DeleteConfirmed(long id)
         {
             if (!_officialApi.TryGetConnection(out _, out _))
@@ -332,9 +333,11 @@ namespace Integracao.ControlID.PoC.Controllers
 
         private static UserRecord MapUser(JsonElement element)
         {
+            var id = GetNullableInt64(element, "id");
             return new UserRecord
             {
-                Id = GetInt64(element, "id"),
+                Id = id.GetValueOrDefault(),
+                MissingId = !id.HasValue,
                 Registration = GetString(element, "registration") ?? string.Empty,
                 Name = GetString(element, "name") ?? string.Empty,
                 Email = GetString(element, "email"),
@@ -353,6 +356,7 @@ namespace Integracao.ControlID.PoC.Controllers
             return new UserViewModel
             {
                 Id = user.Id,
+                MissingId = user.MissingId,
                 Registration = user.Registration,
                 Name = user.Name,
                 Email = user.Email ?? string.Empty,
@@ -394,23 +398,6 @@ namespace Integracao.ControlID.PoC.Controllers
             }
 
             return null;
-        }
-
-        private static long GetInt64(JsonElement element, params string[] propertyNames)
-        {
-            foreach (var propertyName in propertyNames)
-            {
-                if (element.TryGetProperty(propertyName, out var property))
-                {
-                    if (property.ValueKind == JsonValueKind.Number && property.TryGetInt64(out var number))
-                        return number;
-
-                    if (property.ValueKind == JsonValueKind.String && long.TryParse(property.GetString(), out number))
-                        return number;
-                }
-            }
-
-            return 0;
         }
 
         private static long? GetNullableInt64(JsonElement element, params string[] propertyNames)
@@ -475,6 +462,7 @@ namespace Integracao.ControlID.PoC.Controllers
         private sealed class UserRecord
         {
             public long Id { get; init; }
+            public bool MissingId { get; init; }
             public string Registration { get; init; } = string.Empty;
             public string Name { get; init; } = string.Empty;
             public string? Email { get; init; }

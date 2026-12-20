@@ -489,6 +489,21 @@ dispara o segundo clique ao observar o primeiro aviso. A área de transferência
 
 ## Falhas sem confirmação de resultado
 
+**Exclusão por ID.** Nos formulários de usuários, grupos, dispositivos,
+cartões, QR Codes, regras de acesso, templates, grupos de configuração,
+eventos de catraca, fotos e logotipos, a confirmação deve identificar o
+equipamento como destino. Sem ID inteiro válido, com valores conflitantes
+entre fontes ou repetidos na mesma fonte, o POST autenticado com token
+antifalsificação válido deve retornar 400 sem enviar a exclusão. Para um
+ID consistente, verificar o destino, o ID transmitido e o retorno da PoC.
+Teste: `Delete_requires_one_consistent_identity_before_contacting_device`.
+
+**Identificação ausente.** Nas listagens de usuários, configurações e
+históricos de acesso, alterações e catraca, uma linha sem identificação
+deve permanecer visível como “Sem ID”, sem ações individuais. Não confundir
+ausência com um zero informado pelo equipamento. Teste:
+`Unidentified_rows_never_borrow_the_actions_of_an_explicit_zero`.
+
 **Históricos.** Ao consultar acessos, alterações ou eventos da catraca, uma
 coleção válida e vazia deve mostrar o estado vazio sem alerta. Se a coleção
 estiver ausente ou tiver IDs duplicados, a tela deve indicar indisponibilidade,

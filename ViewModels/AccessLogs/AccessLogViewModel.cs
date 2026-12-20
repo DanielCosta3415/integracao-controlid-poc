@@ -8,6 +8,7 @@ namespace Integracao.ControlID.PoC.ViewModels.AccessLogs
     public class AccessLogViewModel
     {
         public long Id { get; set; }
+        internal bool MissingId { get; init; }
         public DateTime? Time { get; set; }
         public int Event { get; set; }
         public long? DeviceId { get; set; }

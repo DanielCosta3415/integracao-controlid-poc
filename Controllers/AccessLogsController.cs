@@ -102,9 +102,11 @@ namespace Integracao.ControlID.PoC.Controllers
         {
             var timestamp = GetDateTime(element, "time", "timestamp");
 
+            var id = ReadInt64(element, "id");
             return new AccessLogViewModel
             {
-                Id = ReadInt64(element, "id") ?? 0,
+                Id = id.GetValueOrDefault(),
+                MissingId = !id.HasValue,
                 Event = GetInt32(element, "event"),
                 DeviceId = GetNullableInt64(element, "device_id", "deviceId"),
                 UserId = GetNullableInt64(element, "user_id", "userId"),

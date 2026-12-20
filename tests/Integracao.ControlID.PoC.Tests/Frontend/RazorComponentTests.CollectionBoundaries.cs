@@ -27,7 +27,7 @@ public sealed partial class RazorComponentTests
     [InlineData("Cards", "0 cartões", "Nenhum cartão encontrado")]
     [InlineData("Catra", "0 eventos", "Nenhum evento de catraca encontrado")]
     [InlineData("ChangeLogs", "0 mudanças", "Nenhum log de alteração encontrado")]
-    [InlineData("Config", "0 itens", "Nenhuma configuração local encontrada")]
+    [InlineData("Config", "0 itens", "Nenhuma configuração encontrada nesta página")]
     [InlineData("Devices", "0 equipamentos", "Nenhum dispositivo encontrado")]
     [InlineData("Errors", "0 incidentes", "Nenhum erro registrado")]
     [InlineData("Groups", "0 grupos", "Nenhum grupo encontrado")]

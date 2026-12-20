@@ -124,6 +124,10 @@ tempo com outro gerenciador pode sobrescrever dados ou gerar divergências.
 ## Exclusão e expiração
 
 - `destroy_objects.fcgi` é destrutivo e exige confirmação textual na PoC.
+- Os formulários de exclusão por ID de cadastros, grupos de configuração e
+  eventos de catraca enviam a solicitação ao equipamento. Fotos e logotipos
+  usam operações específicas de remoção no mesmo destino. A prévia não
+  reserva o registro nem impede alterações simultâneas.
 - A exclusão no equipamento não elimina automaticamente cópias locais, eventos,
   logs ou backups.
 - O expurgo de `MonitorEvents` e `PushCommands` é separado e exige confirmação.

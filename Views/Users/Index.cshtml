@@ -55,7 +55,7 @@
                     foreach (var user in Model.Users)
                     {
                         <tr>
-                            <td>@user.Id</td>
+                            <td>@(user.MissingId ? "Sem ID" : user.Id.ToString())</td>
                             <td>@user.Registration</td>
                             <td>
                                 <strong>@user.Name</strong>
@@ -68,9 +68,16 @@
                             <td>@(user.EndTime?.ToString("dd/MM/yyyy HH:mm") ?? "-")</td>
                             <td>@(user.CreatedAt?.ToString("dd/MM/yyyy HH:mm") ?? "-")</td>
                             <td>
-                                <a href="@Url.Action("Details", new { id = user.Id })" class="btn btn-sm btn-info">Detalhes</a>
-                                <a href="@Url.Action("Edit", new { id = user.Id })" class="btn btn-sm btn-primary">Editar</a>
-                                <a href="@Url.Action("Delete", new { id = user.Id })" class="btn btn-sm btn-danger" data-confirm="Deseja excluir este usuário?">Excluir</a>
+                                @if (user.MissingId)
+                                {
+                                    <span>Ações indisponíveis</span>
+                                }
+                                else
+                                {
+                                    <a href="@Url.Action("Details", new { id = user.Id })" class="btn btn-sm btn-info">Detalhes</a>
+                                    <a href="@Url.Action("Edit", new { id = user.Id })" class="btn btn-sm btn-primary">Editar</a>
+                                    <a href="@Url.Action("Delete", new { id = user.Id })" class="btn btn-sm btn-danger" data-confirm="Deseja excluir este usuário?">Excluir</a>
+                                }
                             </td>
                         </tr>
                     }

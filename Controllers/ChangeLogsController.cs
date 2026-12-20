@@ -89,9 +89,11 @@ namespace Integracao.ControlID.PoC.Controllers
         {
             var timestamp = GetDateTime(element, "timestamp", "time");
 
+            var id = GetNullableInt64(element, "id");
             return new ChangeLogViewModel
             {
-                Id = GetInt64(element, "id"),
+                Id = id.GetValueOrDefault(),
+                MissingId = !id.HasValue,
                 OperationType = GetString(element, "operation", "operation_type", "type") ?? string.Empty,
                 TableName = GetString(element, "table", "table_name", "object") ?? string.Empty,
                 TableId = GetNullableInt64(element, "table_id", "record_id", "object_id"),
@@ -105,23 +107,6 @@ namespace Integracao.ControlID.PoC.Controllers
         private static string BuildErrorMessage(string prefix, OfficialApiInvocationResult result)
         {
             return SecurityTextHelper.BuildApiFailureMessage(result, prefix);
-        }
-
-        private static long GetInt64(JsonElement element, params string[] propertyNames)
-        {
-            foreach (var propertyName in propertyNames)
-            {
-                if (element.TryGetProperty(propertyName, out var property))
-                {
-                    if (property.ValueKind == JsonValueKind.Number && property.TryGetInt64(out var number))
-                        return number;
-
-                    if (property.ValueKind == JsonValueKind.String && long.TryParse(property.GetString(), out number))
-                        return number;
-                }
-            }
-
-            return 0;
         }
 
         private static long? GetNullableInt64(JsonElement element, params string[] propertyNames)

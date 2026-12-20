@@ -103,6 +103,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         [HttpPost, ActionName("Delete")]
         [ValidateAntiForgeryToken]
+        [Integracao.ControlID.PoC.Middlewares.RequireDeletionId]
         public async Task<IActionResult> DeleteConfirmed(long id)
         {
             if (!_officialApi.TryGetConnection(out _, out _))
@@ -274,9 +275,11 @@ namespace Integracao.ControlID.PoC.Controllers
 
         private static CatraEventRecord MapCatraEvent(JsonElement element)
         {
+            var id = GetNullableInt64(element, "id");
             return new CatraEventRecord
             {
-                Id = GetNullableInt64(element, "id").GetValueOrDefault(),
+                Id = id.GetValueOrDefault(),
+                MissingId = !id.HasValue,
                 Direction = GetInt32(element, "direction"),
                 Time = GetFlexibleDateTime(element, "time", "event_time", "timestamp"),
                 Info = GetString(element, "info", "message", "reason") ?? string.Empty,
@@ -291,6 +294,7 @@ namespace Integracao.ControlID.PoC.Controllers
             return new CatraEventViewModel
             {
                 Id = catraEvent.Id,
+                MissingId = catraEvent.MissingId,
                 Direction = catraEvent.Direction,
                 Time = catraEvent.Time,
                 Info = catraEvent.Info,
@@ -394,6 +398,7 @@ namespace Integracao.ControlID.PoC.Controllers
         private sealed class CatraEventRecord
         {
             public long Id { get; init; }
+            public bool MissingId { get; init; }
             public int Direction { get; init; }
             public DateTime? Time { get; init; }
             public string Info { get; init; } = string.Empty;

@@ -8,6 +8,7 @@ namespace Integracao.ControlID.PoC.ViewModels.Catra
     public class CatraEventViewModel
     {
         public long Id { get; set; }
+        internal bool MissingId { get; init; }
         public int Direction { get; set; }
         public DateTime? Time { get; set; }
         public string Info { get; set; } = string.Empty;

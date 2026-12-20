@@ -147,6 +147,7 @@ public sealed partial class ConnectedApplicationTests
     [InlineData("Devices", "devices")]
     [InlineData("QRCodes", "qrcodes")]
     [InlineData("AccessRules", "access_rules")]
+    [InlineData("Config", "config_groups")]
     [InlineData("BiometricTemplates", "templates")]
     public async Task Ambiguous_identity_never_opens_a_record_or_publishes_a_partial_page(string module, string collection)
     {

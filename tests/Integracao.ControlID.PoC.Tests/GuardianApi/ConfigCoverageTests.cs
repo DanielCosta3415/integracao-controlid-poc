@@ -103,16 +103,20 @@ public class ConfigCoverageTests
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("{}")]
-    [InlineData("""{"config_groups":null}""")]
-    public async Task Successful_read_without_groups_returns_an_empty_list(string response)
+    [InlineData("", false)]
+    [InlineData("{}", false)]
+    [InlineData("""{"config_groups":null}""", false)]
+    [InlineData("""{"config_groups":[]}""", true)]
+    public async Task Only_confirmed_empty_config_groups_are_successful(string response, bool confirmed)
     {
         var scenario = new DeviceScenario();
         scenario.Handler.EnqueueJson(response);
         var list = Model<ConfigListViewModel>(await CreateController(scenario).Index());
         Assert.Empty(list.Configs);
-        Assert.Empty(list.ErrorMessage);
+        if (confirmed)
+            Assert.Empty(list.ErrorMessage);
+        else
+            Assert.Contains("Consulta indisponível", list.ErrorMessage);
         Assert.Single(scenario.Handler.Requests);
     }
 

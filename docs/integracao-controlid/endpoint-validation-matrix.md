@@ -50,6 +50,12 @@ nem comprova o formato da imagem recebida.
 
 Antes da bancada, execute o [ensaio sintético](../primeiros-passos/validation-without-device.md).
 
+Para conferir o destino de uma exclusão, abra a prévia de um registro
+sintético autorizado, confira o equipamento e a identificação e cancele.
+Não confirme a operação na bancada de leitura. Teste IDs omitidos, repetidos
+e conflitantes somente no simulador. Uma prévia não comprova a execução
+física nem a possibilidade de restaurar o registro.
+
 Para os históricos suportados, compare uma consulta conhecida com outra
 sem resultados. Confira o nome da coleção, o estado vazio e o retorno à
 lista. Na catraca, registre separadamente a disponibilidade dos eventos e

@@ -424,6 +424,7 @@ namespace Integracao.ControlID.PoC.Controllers
         // POST: /Config/Delete/5
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Integracao.ControlID.PoC.Middlewares.RequireDeletionId]
         public async Task<IActionResult> Delete(long id)
         {
             if (!_apiService.TryGetConnection(out _, out _))
@@ -483,17 +484,15 @@ namespace Integracao.ControlID.PoC.Controllers
                     @object = "config_groups"
                 };
 
-            var (result, document) = await _apiService.InvokeJsonAsync("load-objects", payload);
+            var (result, configsElement) = await _apiService.LoadValidatedObjectsAsync(payload, "config_groups", HttpContext.RequestAborted);
             EnsureSuccess(result, "Erro ao consultar configurações");
 
-            if (document == null || !document.RootElement.TryGetProperty("config_groups", out var configsElement))
-                return [];
-
-            var configs = JsonSerializer.Deserialize<List<ConfigRecord>>(configsElement.GetRawText(), JsonOptions()) ?? [];
+            var configs = configsElement.Deserialize<List<ConfigRecord>>(JsonOptions())!;
 
             return configs.Where(dto => !id.HasValue || dto.Id == id).Select(dto => new ConfigViewModel
             {
                 Id = dto.Id.GetValueOrDefault(),
+                MissingId = !dto.Id.HasValue,
                 Group = dto.Group,
                 Key = dto.Key,
                 Value = dto.Value

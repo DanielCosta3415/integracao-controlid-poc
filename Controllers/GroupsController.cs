@@ -213,6 +213,7 @@ namespace Integracao.ControlID.PoC.Controllers
         // POST: /Groups/Delete/5
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Integracao.ControlID.PoC.Middlewares.RequireDeletionId]
         public async Task<IActionResult> Delete(long id)
         {
             if (!_apiService.TryGetConnection(out _, out _))

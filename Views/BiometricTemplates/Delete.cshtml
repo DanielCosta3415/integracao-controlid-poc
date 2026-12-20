@@ -5,7 +5,7 @@
     {
         Eyebrow = "Pessoas",
         Title = "Excluir template biométrico",
-        Description = "Revise o template selecionado antes de confirmar a remoção do cadastro biométrico do usuário.",
+        Description = "Revise o template biométrico antes de solicitar a exclusão no equipamento conectado.",
         BadgeText = "Zona de risco",
         BadgeTone = "danger",
         Actions = new[] { new PageHeaderActionViewModel { Label = "Voltar para templates", Href = Url.Action("Index")!, ButtonClass = "btn btn-outline-secondary" } }
@@ -19,7 +19,7 @@
             <div class="entity-overview__item"><span>ID</span><strong>@Model.Id</strong></div>
             <div class="entity-overview__item"><span>Usuário</span><strong>@Model.UserId</strong></div>
         </div>
-        <div class="app-note">A exclusão remove o template biométrico persistido localmente e pode impactar validações faciais ou digitais associadas.</div>
+        <div class="app-note">A exclusão remove o template biométrico do equipamento e pode impactar validações faciais ou digitais associadas.</div>
     </section>
     <section class="app-surface-card app-stack">
         <div class="alert alert-warning mb-0">Deseja realmente excluir o template biométrico do usuário <strong>@Model.UserId</strong>?</div>

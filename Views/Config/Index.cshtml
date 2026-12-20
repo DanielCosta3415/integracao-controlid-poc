@@ -1,12 +1,12 @@
 ﻿@model Integracao.ControlID.PoC.ViewModels.Config.ConfigListViewModel
 @{
     ViewData["Title"] = "Configurações";
-    ViewData["Subtitle"] = "Configuração oficial do equipamento, diagnósticos e CRUD local de grupos de configuração.";
+    ViewData["Subtitle"] = "Configuração do equipamento, diagnósticos e grupos de configuração.";
     var header = new AppPageHeaderViewModel
     {
         Eyebrow = "Dispositivo e infraestrutura",
         Title = "Configurações",
-        Description = "Centralize diagnósticos, configuração oficial JSON e manutenção dos grupos persistidos localmente pela PoC.",
+        Description = "Consulte os diagnósticos e gerencie os grupos de configuração do equipamento conectado.",
         Actions = new[]
         {
             new PageHeaderActionViewModel { Label = "Diagnósticos", Href = Url.Action("Diagnostics")!, ButtonClass = "btn btn-outline-secondary" },
@@ -26,16 +26,16 @@
 
     @if (!string.IsNullOrEmpty(Model.ErrorMessage))
     {
-        <div class="alert alert-danger">@Model.ErrorMessage</div>
+        <div class="alert alert-danger" role="alert">@Model.ErrorMessage</div>
     }
 
     <section class="app-surface-card">
         <div class="app-toolbar">
             <div>
                 <strong>Grupos de configuração</strong>
-                <p>Use esta base para manter a trilha local sincronizada com a configuração oficial do equipamento.</p>
+                <p>As alterações são enviadas ao equipamento conectado.</p>
             </div>
-            <span class="app-chip app-chip--neutral">@(Model.Configs?.Count() ?? 0) itens</span>
+            <span class="app-chip app-chip--neutral">@(string.IsNullOrEmpty(Model.ErrorMessage) ? $"{Model.Configs?.Count() ?? 0} itens" : "Consulta indisponível")</span>
         </div>
 
         <table class="table table-borderless table-hover align-middle">
@@ -54,23 +54,30 @@
                     foreach (var cfg in Model.Configs)
                     {
                         <tr>
-                            <td>@cfg.Id</td>
+                            <td>@(cfg.MissingId ? "Sem ID" : cfg.Id.ToString())</td>
                             <td><strong>@cfg.Group</strong></td>
                             <td>@cfg.Key</td>
                             <td>@cfg.Value</td>
                             <td>
-                                <a href="@Url.Action("Details", new { id = cfg.Id })" class="btn btn-sm btn-info">Detalhes</a>
-                                <a href="@Url.Action("Edit", new { id = cfg.Id })" class="btn btn-sm btn-primary">Editar</a>
-                                <a href="@Url.Action("Delete", new { id = cfg.Id })" class="btn btn-sm btn-danger">Excluir</a>
+                                @if (cfg.MissingId)
+                                {
+                                    <span>Ações indisponíveis</span>
+                                }
+                                else
+                                {
+                                    <a href="@Url.Action("Details", new { id = cfg.Id })" class="btn btn-sm btn-info">Detalhes</a>
+                                    <a href="@Url.Action("Edit", new { id = cfg.Id })" class="btn btn-sm btn-primary">Editar</a>
+                                    <a href="@Url.Action("Delete", new { id = cfg.Id })" class="btn btn-sm btn-danger">Excluir</a>
+                                }
                             </td>
                         </tr>
                     }
                 }
-                else
+                else if (string.IsNullOrEmpty(Model.ErrorMessage))
                 {
                     <tr>
                         <td colspan="5">
-                            <div class="app-empty">Nenhuma configuração local encontrada. Você pode criar uma nova entrada ou operar diretamente pelo JSON oficial.</div>
+                            <div class="app-empty">Nenhuma configuração encontrada nesta página.</div>
                         </td>
                     </tr>
                 }
