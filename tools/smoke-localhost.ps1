@@ -655,7 +655,7 @@ function Invoke-EdgeCases {
     $homeForms = Get-HtmlForms $homePage.Content
     $connectionForm = Select-PreferredForm -Forms $homeForms -FieldName "Host" -ActionPattern "/Home/ConnectToDevice"
 
-    if ($connectionForm) {
+    if ($connectionForm -and $connectionForm.Action -eq '/Home/ConnectToDevice') {
         $context = New-SmokeContext
         $emptyPayload = @{}
         foreach ($field in $connectionForm.Fields) {
@@ -667,8 +667,11 @@ function Invoke-EdgeCases {
 
         try {
             $response = Invoke-WebRequest -Uri ([Uri]::new([Uri]$homeUrl, "/Home/ConnectToDevice").AbsoluteUri) -WebSession $webSession -Method Post -ContentType 'application/x-www-form-urlencoded' -Body $emptyPayload -UseBasicParsing
-            $status = if ($response.Content -match 'Revise protocolo, host e porta' -or $response.Content -match 'Informe um host') { "PASS" } else { "FAIL" }
-            Add-Result "EdgeCases" "Home/ConnectToDevice vazio" $status "Input vazio tratado sem quebra."
+            $feedback = [regex]::Match($response.Content, '<div class="alert alert-danger" role="status">([^<]+)</div>')
+            if ([Net.WebUtility]::HtmlDecode($feedback.Groups[1].Value) -cne 'Informe o IP, domínio ou URL do equipamento.') {
+                throw "Alerta de conexão vazia ausente."
+            }
+            Add-Result "EdgeCases" "Home/ConnectToDevice vazio" "PASS" "Conexão vazia rejeitada."
         }
         catch {
             Add-Result "EdgeCases" "Home/ConnectToDevice vazio" "FAIL" $_.Exception.Message
@@ -680,15 +683,28 @@ function Invoke-EdgeCases {
         }
 
         $networkPayload["Host"] = "127.0.0.1"
-        $networkPayload["Port"] = "1"
-
+        # Reservar sem escutar evita atingir outro serviço local ou depender da porta 1.
+        $socket = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::InterNetwork,
+            [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Tcp)
         try {
+            $socket.ExclusiveAddressUse = $true
+            $socket.Bind([Net.IPEndPoint]::new([Net.IPAddress]::Loopback, 0))
+            $networkPayload["Port"] = [string]$socket.LocalEndPoint.Port
             $response = Invoke-WebRequest -Uri ([Uri]::new([Uri]$homeUrl, "/Home/TestDeviceConnectivity").AbsoluteUri) -WebSession $webSession -Method Post -ContentType 'application/x-www-form-urlencoded' -Body $networkPayload -UseBasicParsing
-            Add-Result "EdgeCases" "Home/TestDeviceConnectivity falha de rede" "PASS" "Falha de rede tratada sem 500."
+            $feedback = [regex]::Match($response.Content, '<div class="alert alert-warning" role="status">([^<]+)</div>')
+            if (-not [Net.WebUtility]::HtmlDecode($feedback.Groups[1].Value).Contains('Falha ao invocar o endpoint oficial: falha de comunicação com o equipamento.')) {
+                throw "A página não confirmou a falha de comunicação."
+            }
+            Add-Result "EdgeCases" "Home/TestDeviceConnectivity falha de rede" "PASS" "Falha de comunicação confirmada pelo alerta."
         }
         catch {
             Add-Result "EdgeCases" "Home/TestDeviceConnectivity falha de rede" "FAIL" $_.Exception.Message
         }
+        finally {
+            $socket.Dispose()
+        }
+    } else {
+        Add-Result "EdgeCases" "Home/ConnectToDevice" "FAIL" "Formulário de conexão ausente."
     }
 
     $invokeUrl = [Uri]::new([Uri]$AppUrl, "/OfficialApi/Invoke?id=system-information").AbsoluteUri
@@ -696,7 +712,7 @@ function Invoke-EdgeCases {
     $invokeForms = Get-HtmlForms $invokePage.Content
     $invokeForm = Select-PreferredForm -Forms $invokeForms -FieldName "EndpointId" -ActionPattern "/OfficialApi/Invoke"
 
-    if ($invokeForm) {
+    if ($invokeForm -and $invokeForm.Action -like '/OfficialApi/Invoke*') {
         $context = New-SmokeContext
         $payload = @{}
         foreach ($field in $invokeForm.Fields) {
@@ -708,15 +724,17 @@ function Invoke-EdgeCases {
 
         try {
             $response = Invoke-WebRequest -Uri $targetUrl -WebSession $webSession -Method Post -ContentType 'application/x-www-form-urlencoded' -Body $payload -UseBasicParsing
-            $status = if ($response.Content -match 'Revise os dados informados' -or
-                $response.Content -match 'Endereço do equipamento' -or
-                $response.Content -match 'Informe o IP' -or
-                $response.Content -match 'host informado') { "PASS" } else { "FAIL" }
-            Add-Result "EdgeCases" "OfficialApi/Invoke sem endereco" $status "Validacao tratou endereco vazio sem quebra."
+            if ($response.Content -notmatch '<div class="alert alert-danger">(Revise os dados informados antes de invocar o endpoint\.|Informe o endereco do equipamento\.)</div>' -or
+                $response.Content -match 'data-invocation-success="true"') {
+                throw "A invocação sem endereço não confirmou a rejeição."
+            }
+            Add-Result "EdgeCases" "OfficialApi/Invoke sem endereco" "PASS" "Endereço vazio rejeitado."
         }
         catch {
             Add-Result "EdgeCases" "OfficialApi/Invoke sem endereco" "FAIL" $_.Exception.Message
         }
+    } else {
+        Add-Result "EdgeCases" "OfficialApi/Invoke" "FAIL" "Formulário de invocação ausente."
     }
 }
 
@@ -805,7 +823,45 @@ function Invoke-CallbackRoutes {
     }
 }
 
+function Assert-PushHistory {
+    param([Guid]$CommandId, [string]$Status, [string]$Payload, [string]$Result)
+
+    $history = Invoke-WebRequest -Uri "$AppUrl/PushCenter" -WebSession $webSession -UseBasicParsing
+    $rows = @([regex]::Matches($history.Content, '(?s)<tr\b[^>]*>.*?</tr>') |
+        Where-Object { $_.Value -match "<td>$CommandId</td>" })
+    if ($rows.Count -ne 1 -or $rows[0].Value -cnotmatch "<span[^>]*>$Status</span>" -or
+        $rows[0].Value -notmatch '<td>smoke-correlated</td>') {
+        throw "Histórico Push divergente para o estado $Status."
+    }
+    $details = Invoke-WebRequest -Uri "$AppUrl/PushCenter/Details/$CommandId" -WebSession $webSession -UseBasicParsing
+    if ($details.Content -notmatch "<dd[^>]*>$CommandId</dd>" -or
+        $details.Content -cnotmatch ">Status</dt>\s*<dd[^>]*>$Status</dd>") {
+        throw "Detalhes Push divergentes para o estado $Status."
+    }
+    foreach ($panel in @('payload','raw')) {
+        $expected = if ($panel -eq 'payload') { $Payload } else { $Result }
+        $values = [regex]::Matches($details.Content, "<pre id=`"push-center-details-$panel`"[^>]*>([^<]*)</pre>")
+        if ($values.Count -ne 1 -or [Net.WebUtility]::HtmlDecode($values[0].Groups[1].Value) -cne $expected) {
+            throw "Conteúdo divergente no painel Push $panel."
+        }
+    }
+}
+
+function Assert-PushResult {
+    param([string]$Url, [string]$Body, [int]$Expected)
+    try {
+        $response = Invoke-WebRequest -Uri $Url -Method Post -ContentType "application/json" -Body $Body -UseBasicParsing -MaximumRedirection 0
+        $code = [int]$response.StatusCode
+    } catch {
+        if (-not $_.Exception.Response) { throw }
+        $code = [int]$_.Exception.Response.StatusCode
+    }
+    if ($code -ne $Expected) { throw "Resultado Push: esperado HTTP $Expected, recebido $code." }
+}
+
 function Invoke-CorrelatedPush {
+    param([string]$Status)
+    $target = "Push: queue → poll → $Status"
     try {
         $queuePage = Invoke-WebRequest -Uri "$AppUrl/PushCenter" -WebSession $webSession -UseBasicParsing
         $form = Select-PreferredForm -Forms (Get-HtmlForms $queuePage.Content) -FieldName "QueueCommand.Payload" -ActionPattern "/PushCenter/Queue"
@@ -817,23 +873,38 @@ function Invoke-CorrelatedPush {
         $payload["QueueCommand.CommandType"] = "custom"
         $payload["QueueCommand.UserId"] = "1"
         $payload["QueueCommand.Payload"] = (@{ smoke = $marker } | ConvertTo-Json -Compress)
-        Invoke-WebRequest -Uri "$AppUrl/PushCenter/Queue" -Method Post -ContentType 'application/x-www-form-urlencoded' -WebSession $webSession -Body $payload -UseBasicParsing | Out-Null
+        $queued = Invoke-WebRequest -Uri "$AppUrl/PushCenter/Queue" -Method Post -ContentType 'application/x-www-form-urlencoded' -WebSession $webSession -Body $payload -UseBasicParsing
+        if ($queued.Content -notmatch 'class="alert alert-success">Comando push enfileirado com sucesso\.</div>') {
+            throw "A Central Push não confirmou o enfileiramento."
+        }
         $poll = Invoke-WebRequest -Uri "$AppUrl/push?device_id=smoke-correlated" -UseBasicParsing
         $commandId = [Guid]::Empty
         if (-not [Guid]::TryParse([string]$poll.Headers["X-ControlID-Command-Id"], [ref]$commandId) -or
             ($poll.Content | ConvertFrom-Json).smoke -ne $marker) {
             throw "O poll não retornou o comando sintético enfileirado."
         }
-        $resultUrl = "$AppUrl/result?device_id=smoke-correlated&status=completed&command_id=$commandId"
-        Invoke-WebRequest -Uri $resultUrl -Method Post -ContentType "application/json" -Body '{"result":"ok"}' -UseBasicParsing | Out-Null
-        $history = Invoke-WebRequest -Uri "$AppUrl/PushCenter" -WebSession $webSession -UseBasicParsing
-        if ($history.Content -notmatch [regex]::Escape($commandId.ToString()) -or $history.Content -notmatch 'completed') {
-            throw "O histórico não confirmou o resultado correlacionado."
+        $original = $payload['QueueCommand.Payload']
+        Assert-PushHistory $commandId 'delivery_uncertain' $original 'Sem JSON bruto disponível.'
+        $secondPoll = Invoke-WebRequest -Uri "$AppUrl/push?device_id=smoke-correlated" -UseBasicParsing
+        if ($secondPoll.Content -notmatch '^\s*\{\s*\}\s*$' -or $secondPoll.Headers['X-ControlID-Command-Id']) {
+            throw "O segundo poll não confirmou fila vazia."
         }
-        Add-Result "Callbacks" "Push: queue → poll → result" "PASS" "Comando e resultado correlacionados."
+        $resultUrl = "$AppUrl/result?device_id=smoke-correlated&command_id=$commandId"
+        $body = @{ result = $Status } | ConvertTo-Json -Compress
+        $other = if ($Status -eq 'completed') { 'failed' } else { 'completed' }
+        Assert-PushResult "$resultUrl&status=invalid" $body 400
+        Assert-PushHistory $commandId 'delivery_uncertain' $original 'Sem JSON bruto disponível.'
+        Assert-PushResult "$resultUrl&status=$Status" $body 200
+        Assert-PushHistory $commandId $Status $original $body
+        # Repetição idêntica é idempotente; estado ou corpo divergente não sobrescreve a confirmação.
+        Assert-PushResult "$resultUrl&status=$Status" $body 200
+        Assert-PushResult "$resultUrl&status=$other" $body 409
+        Assert-PushResult "$resultUrl&status=$Status" '{"result":"changed"}' 409
+        Assert-PushHistory $commandId $Status $original $body
+        Add-Result "Callbacks" $target "PASS" "Entrega única, estado, conteúdo, repetição e conflitos verificados."
     }
     catch {
-        Add-Result "Callbacks" "Push: queue → poll → result" "FAIL" $_.Exception.Message
+        Add-Result "Callbacks" $target "FAIL" $_.Exception.Message
     }
 }
 
@@ -867,6 +938,7 @@ function Write-Report {
 
     # Mantemos BOM explicito para que PowerShell 5 e visualizadores do Windows
     # leiam o relatorio em UTF-8 sem corromper acentuacao nas evidencias de QA.
+    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($reportFullPath)) | Out-Null
     [IO.File]::WriteAllLines($reportFullPath, $lines, [Text.UTF8Encoding]::new($true))
     return @{
         Total = $total
@@ -984,7 +1056,8 @@ try {
         }
     }
     Invoke-OfficialCatalog
-    Invoke-CorrelatedPush
+    Invoke-CorrelatedPush 'completed'
+    Invoke-CorrelatedPush 'failed'
     Invoke-CallbackRoutes
     Invoke-EdgeCases
     Invoke-SessionEnd
