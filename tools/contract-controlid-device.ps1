@@ -6,7 +6,8 @@ param(
     [ValidateRange(1, 2147483647)]
     [int]$TimeoutSec = 10,
     [switch]$RequireHardwareContract,
-    [string]$ReportPath = ".\artifacts\reports\controlid-device-contract-latest.md"
+    [string]$ReportPath = ".\artifacts\reports\controlid-device-contract-latest.md",
+    [guid]$RunId = [guid]::NewGuid()
 )
 
 Set-StrictMode -Version Latest
@@ -40,7 +41,7 @@ function Assert-Configured {
     if ([string]::IsNullOrWhiteSpace($DeviceUrl) -or
         [string]::IsNullOrWhiteSpace($Username) -or
         [string]::IsNullOrWhiteSpace($Password)) {
-        Write-Error "Configure CONTROLID_DEVICE_URL, CONTROLID_USERNAME e CONTROLID_PASSWORD para validar contrato contra equipamento real."
+        Write-Host "Configure CONTROLID_DEVICE_URL, CONTROLID_USERNAME e CONTROLID_PASSWORD para validar contrato contra equipamento real."
         exit 2
     }
 }
@@ -148,13 +149,14 @@ function Write-Report {
     $lines.Add("# Control iD device contract check")
     if ($RequireHardwareContract) {
         $lines.Add("Modo: contrato de bancada. Identidade fisica exige verificacao independente.")
+        $lines.Add("RunId: $RunId")
     } elseif ($deviceBaseUri.IsLoopback) {
         $lines.Add("Origem: loopback. Nao comprova homologacao fisica.")
     } else {
         $lines.Add("Origem: rede. Identidade e compatibilidade fisica exigem verificacao independente.")
     }
     $lines.Add("")
-    $lines.Add("Data: $(Get-Date -Format "yyyy-MM-dd HH:mm:ss zzz")")
+    $lines.Add("Data: " + [DateTimeOffset]::Now.ToString("yyyy-MM-dd HH:mm:ss zzz", [Globalization.CultureInfo]::InvariantCulture))
     $lines.Add("DeviceUrl: configurado; host omitido por seguranca.")
     $lines.Add("")
     foreach ($result in $results) {
@@ -167,7 +169,12 @@ function Write-Report {
 
 Assert-Configured
 Add-Type -AssemblyName System.Runtime.Serialization
-$deviceBaseUri = Get-ControlIdBaseUri -RawUrl $DeviceUrl
+try {
+    $deviceBaseUri = Get-ControlIdBaseUri -RawUrl $DeviceUrl
+} catch {
+    Write-Host "Invalid CONTROLID_DEVICE_URL. Check the configured HTTP or HTTPS origin."
+    exit 2
+}
 if ($RequireHardwareContract) {
     . (Join-Path $scriptRoot "controlid-hardware-policy.ps1")
     try {
@@ -234,3 +241,4 @@ finally {
 }
 Write-Report
 if ($failed) { exit 1 }
+exit 0

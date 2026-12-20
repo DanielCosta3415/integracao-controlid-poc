@@ -89,9 +89,28 @@ e desconsidera apenas espaços nas extremidades.
 Antes do login, a sonda de bancada recusa loopback, endereços não especificados
 e inventário ausente ou com marcadores do simulador. Para nomes DNS, verifica
 todos os endereços resolvidos nessa etapa. Uma recusa nessa pré-verificação
-não atualiza o relatório: confira o código de saída e a data antes de usar
-qualquer arquivo anterior. Se a identificação divergir após o login, a sonda
+não produz relatório. Se a identificação divergir após o login, a sonda
 registra falha e tenta encerrar a sessão.
+
+### Como conferir a execução
+
+Os gates de prontidão e observabilidade exibem um identificador em
+**Hardware run**. Procure em `artifacts/reports/hardware/` o arquivo Markdown
+com esse identificador no nome e no campo `RunId`. Somente a saída zero da
+sonda com relatório completo da mesma execução permite prosseguir. As etapas
+são login, validação da sessão, identificação e logout, nessa ordem.
+Uma resposta de logout aceita não prova revogação remota.
+
+A sonda avulsa continua usando o arquivo com sufixo `latest` por padrão.
+Nunca reutilize um arquivo anterior para aprovar uma execução sem relatório.
+Preserve a evidência da rodada com a revisão do código e o registro de bancada.
+O identificador correlaciona arquivos; não é assinatura nem prova de origem.
+
+Para testar o leitor e as falhas de inventário sem equipamento, execute
+`powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\scripts\controlid-hardware-report.ps1`.
+As respostas HTTP são simuladas em memória. O subprocesso real usa loopback
+e deve ser rejeitado antes do login. Os arquivos em diretórios com prefixo
+`synthetic-` sob `artifacts/test-readiness/` não são evidências de bancada.
 
 Use rede de bancada isolada e prefira HTTPS com certificado válido.
 DNS pode mudar entre consultas; o nome e a versão não autenticam o aparelho.

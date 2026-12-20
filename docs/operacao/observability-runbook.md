@@ -271,6 +271,10 @@ powershell -ExecutionPolicy Bypass -File .\tools\observability-check.ps1 -Requir
 ```
 
 O relatório padrão fica em `artifacts/observability/`, fora do Git.
+Em caso de sucesso, o item `hardware-contract` inclui o `RunId` do
+[relatório da sonda](../qualidade/external-validation-runbook.md#como-conferir-a-execução).
+Em caso de falha, consulte o identificador exibido no console; a recusa
+antes do login não gera arquivo de bancada.
 
 Na validação local de 2026-08-04, o modo on-line processou 25 séries de métricas,
 15 regras de alerta e seis painéis sem violar limiares. O leitor aceita valores

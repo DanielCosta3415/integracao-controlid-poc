@@ -16,6 +16,8 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+# Negative probes deliberately exit with 1 or 2; each expected code is checked below.
+$PSNativeCommandUseErrorActionPreference = $false
 
 $baseUri = [Uri]$StubUrl
 if (-not $baseUri.IsAbsoluteUri -or $baseUri.Scheme -ne "http" -or
@@ -190,6 +192,7 @@ try {
         $checks.Add("TimeoutSec zero e negativo recusados antes da execucao.")
         $probeRun = [Guid]::NewGuid().ToString("N")
         & (Join-Path $root "tests/scripts/controlid-hardware-policy.ps1")
+        & (Join-Path $root "tests/scripts/controlid-hardware-report.ps1")
         Invoke-Fixture "/__stub/reset" -Body @{} | Out-Null
         $rejectedReport = "artifacts/reports/$probeRun/rejected-loopback.md"
         $previousProduct = $env:CONTROLID_EXPECTED_PRODUCT

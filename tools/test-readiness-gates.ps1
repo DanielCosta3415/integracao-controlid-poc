@@ -232,7 +232,8 @@ try {
 
     if ($RequireHardwareContract) {
         Invoke-Step "physical-device-contract" {
-            powershell -ExecutionPolicy Bypass -File ".\tools\contract-controlid-device.ps1" -RequireHardwareContract
+            . (Join-Path $root "tools/controlid-hardware-policy.ps1")
+            Invoke-HardwareGate | Out-Null
         }
     }
     else {

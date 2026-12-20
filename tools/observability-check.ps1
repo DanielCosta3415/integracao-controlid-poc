@@ -357,16 +357,13 @@ if ($parsedMetrics.Count -gt 0) {
 
 if ($RequireHardwareContract) {
     try {
-        powershell -ExecutionPolicy Bypass -File (Join-Path $root "tools\contract-controlid-device.ps1") -RequireHardwareContract
-        if ($LASTEXITCODE -ne 0) {
-            throw "contract-controlid-device.ps1 exited with code $LASTEXITCODE."
-        }
-
-        Add-Result -Results $results -Name "hardware-contract" -Status "PASS" -Detail "Produto e versao conferem. Homologacao fisica independente ainda necessaria."
+        . (Join-Path $root "tools/controlid-hardware-policy.ps1")
+        $hardwareRun = Invoke-HardwareGate
+        Add-Result -Results $results -Name "hardware-contract" -Status "PASS" -Detail "RunId: $hardwareRun. Produto e versao conferem. Homologacao fisica independente ainda necessaria."
     }
     catch {
         $hasFailure = $true
-        Add-Result -Results $results -Name "hardware-contract" -Status "FAIL" -Detail "Contrato fisico falhou ou nao foi configurado: $($_.Exception.Message)"
+        Add-Result -Results $results -Name "hardware-contract" -Status "FAIL" -Detail "Falha de configuracao, contrato ou evidencia. Consulte o identificador da execucao."
     }
 }
 else {

@@ -37,3 +37,52 @@ function Assert-HardwareIdentity {
         throw "Device response differs from the lab inventory."
     }
 }
+
+function Assert-HardwareReport {
+    param([string]$Path, [guid]$RunId)
+
+    if ($RunId -eq [guid]::Empty -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "Missing hardware report."
+    }
+    $lines = [IO.File]::ReadAllLines($Path)
+    $timestamp = [DateTimeOffset]::MinValue
+    if ($lines.Count -ne 11 -or -not [DateTimeOffset]::TryParseExact(
+        $lines[4], "'Data: 'yyyy-MM-dd HH:mm:ss zzz", [Globalization.CultureInfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::None, [ref]$timestamp)) {
+        throw "Invalid hardware report."
+    }
+    $expected = @(
+        "# Control iD device contract check"
+        "Modo: contrato de bancada. Identidade fisica exige verificacao independente."
+        "RunId: $RunId"
+        ""
+        $lines[4]
+        "DeviceUrl: configurado; host omitido por seguranca."
+        ""
+        "- [PASS] login.fcgi: Sessao retornada sem expor credencial."
+        "- [PASS] session_is_valid.fcgi: Validade da sessao confirmada."
+        "- [PASS] system_information.fcgi: Produto e versao conferem com o inventario. Compatibilidade fisica nao comprovada."
+        "- [PASS] logout.fcgi: Resposta de logout aceita. Revogacao remota nao verificada."
+    )
+    for ($i = 0; $i -lt $expected.Count; $i++) {
+        if (-not [string]::Equals($lines[$i], $expected[$i], [StringComparison]::Ordinal)) {
+            throw "Invalid hardware report."
+        }
+    }
+}
+
+function Invoke-HardwareGate {
+    $id = [guid]::NewGuid()
+    $relative = "artifacts/reports/hardware/$id.md"
+    $path = Join-Path (Split-Path -Parent $PSScriptRoot) $relative
+    if (Test-Path -LiteralPath $path) { throw "Hardware report already exists." }
+    $probe = Join-Path $PSScriptRoot "contract-controlid-device.ps1"
+    Write-Host "Hardware run: $id"
+    # Validate the exit code explicitly, including under strict PowerShell 7 profiles.
+    $PSNativeCommandUseErrorActionPreference = $false
+    $shell = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh' } else { 'powershell' }
+    & $shell -NoProfile -ExecutionPolicy Bypass -File $probe -RequireHardwareContract -ReportPath $relative -RunId $id | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Hardware probe failed." }
+    Assert-HardwareReport $path $id
+    return $id
+}
