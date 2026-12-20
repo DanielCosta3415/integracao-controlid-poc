@@ -232,12 +232,32 @@ RTO/RPO não estão garantidos para produção até existir validação no ambie
 ## Teste de restauração em cópia temporária
 
 Após compilar em Debug, execute no Windows `python tests/scripts/test_sqlite_backup.py`
-para validar o snapshot com uma escrita WAL pendente e a decisão de retenção
-sem excluir backups. Em perfil descartável já configurado para EFS, acrescente
+para validar a cópia com uma escrita WAL pendente e a decisão de retenção
+sem excluir backups. O teste também encerra um gravador sintético sem fechar
+a conexão SQLite. A cópia deve conter apenas a linha confirmada, passar na
+verificação de integridade e permanecer independente após nova gravação na
+origem. O gravador usa uma tabela de teste, não a fila da aplicação.
+Em perfil descartável já configurado para EFS, acrescente
 `--protected` para incluir a ida e volta por DPAPI. O teste .NET
 `SqliteRecoveryTests` verifica separadamente o chaveiro com certificado
 PKCS#12 temporário e rejeita senha incorreta. Esses testes não comprovam
 a recuperação em outro computador.
+
+Para ensaiar a fila Push com banco e chaveiro temporários, após compilar:
+
+```powershell
+dotnet test tests/Integracao.ControlID.PoC.Tests --no-build --filter FullyQualifiedName~PushProcessRecoveryTests
+```
+
+O [ensaio da fila](../../tests/Integracao.ControlID.PoC.Tests/Data/PushProcessRecoveryTests.cs) executa
+`sqlite-snapshot` e `sqlite-verify-restore` em processos separados.
+Com o resultado confirmado no banco antes da cópia, o comando reaparece
+como `completed`. Sem confirmação da transação, permanece em
+`delivery_uncertain`. Nos dois casos, não há nova entrega. O teste reabre
+a cópia com outro provedor de proteção, verifica a origem do resultado
+tardio e exige falha se faltar o chaveiro, se ele for outro ou se o nome
+da aplicação divergir. A validação do fluxo ocorre no processo de testes.
+Não há reinicialização do servidor web, queda de energia ou equipamento real.
 
 Para validar que um backup pode ser aberto e receber migrations sem sobrescrever o banco real:
 

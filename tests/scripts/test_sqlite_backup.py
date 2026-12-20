@@ -75,6 +75,34 @@ class BackupTests(unittest.TestCase):
     def test_online_backup_with_pending_writer(self):
         self.check_copy(self.snapshot() / self.source.name)
 
+    def test_backup_after_abrupt_writer_exit(self):
+        # Terminate only this isolated writer, without closing its SQLite connection.
+        writer = """
+import os, sqlite3
+db = sqlite3.connect("fixture.db")
+if db.execute("PRAGMA journal_mode=WAL").fetchone() != ("wal",):
+    raise RuntimeError("WAL unavailable")
+db.execute("PRAGMA wal_autocheckpoint=0")
+db.execute("CREATE TABLE sample(id INTEGER PRIMARY KEY)")
+db.execute("INSERT INTO sample VALUES (1)")
+db.commit()
+db.execute("BEGIN IMMEDIATE")
+db.execute("INSERT INTO sample VALUES (2)")
+os._exit(73)
+"""
+        child = subprocess.run([sys.executable, "-I", "-c", writer], cwd=self.work, timeout=30)
+        self.assertEqual(child.returncode, 73)
+        self.assertGreater(Path(str(self.source) + "-wal").stat().st_size, 0)
+        self.powershell(TOOLS / "backup-sqlite.ps1", "-DatabasePath", self.source,
+                        "-OutputDirectory", self.output, "-Unprotected")
+        copy, = self.output.rglob(self.source.name)
+        self.check_copy(copy)
+        with closing(sqlite3.connect(self.source)) as recovered:
+            self.assertEqual(recovered.execute("SELECT id FROM sample").fetchall(), [(1,)])
+            recovered.execute("INSERT INTO sample VALUES (3)")
+            recovered.commit()
+        self.check_copy(copy)
+
     def test_dpapi_round_trip_for_synthetic_key_ring(self):
         keys = self.work / "keys"
         keys.mkdir()
