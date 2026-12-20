@@ -70,6 +70,21 @@ administrativas, parâmetros de consulta nem corpos. Rotas desconhecidas recebem
 o rótulo `/other`. O total `arrivals` inclui todas as chegadas desde o último
 reinício, mesmo as que ultrapassam a amostra ou ainda estão em andamento.
 
+A sonda usa uma conexão HTTP por etapa, sem redirecionamento, para reduzir
+o risco de reenvio automático após a queda de uma conexão reutilizada.
+Isso acrescenta o custo de estabelecer cada conexão, inclusive TLS em HTTPS.
+O contrato estrito exige uma única chegada por etapa prevista, mesmo em
+`network-drop`. Se a contagem divergir, confira o cenário e os totais
+esperado e recebido antes de repetir o ensaio. Não publique a consulta
+com o identificador de sessão.
+
+Uma única chegada ao simulador não garante execução única no equipamento.
+Se a resposta do login se perder depois de o dispositivo criar a sessão,
+a sonda não receberá o identificador necessário para encerrá-la. Antes de
+repetir o ensaio, confira as sessões ativas pelo canal administrativo
+autorizado ou aguarde a expiração prevista para o modelo e o firmware.
+Não presuma que a queda de conexão encerrou a sessão.
+
 No modo estrito, `probe_query_mismatches` conta requisições que divergem
 da consulta esperada pela sonda de bancada. O contador é atualizado na
 entrada, antes de simular atrasos ou erros. O login e a consulta de informações

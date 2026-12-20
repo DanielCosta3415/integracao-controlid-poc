@@ -1,11 +1,11 @@
 $calls = [Collections.Generic.List[string]]::new()
 
 function Invoke-WebRequest {
-    param([Uri]$Uri, $Method, $TimeoutSec, $MaximumRedirection, $UseBasicParsing, $Body, $ContentType)
+    param([Uri]$Uri, $Method, $TimeoutSec, $MaximumRedirection, $UseBasicParsing, $Body, $ContentType, [switch]$DisableKeepAlive)
 
     $calls.Add($Uri.AbsolutePath)
     if ($Uri.Authority -ne '192.0.2.1' -or $Uri.Scheme -ne 'https' -or $Uri.UserInfo -or
-        $Uri.Fragment -or $Method -ne 'Post' -or $MaximumRedirection -ne 0) {
+        $Uri.Fragment -or $Method -ne 'Post' -or $MaximumRedirection -ne 0 -or !$DisableKeepAlive) {
         throw "Unexpected request."
     }
     $needsSession = $Uri.AbsolutePath -in @('/session_is_valid.fcgi', '/logout.fcgi')

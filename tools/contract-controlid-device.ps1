@@ -92,6 +92,8 @@ function Invoke-ControlIdPost {
         Method = "Post"
         TimeoutSec = $TimeoutSec
         MaximumRedirection = 0
+        # Avoid transparent resends on a dropped, reused connection in Windows PowerShell.
+        DisableKeepAlive = $true
         UseBasicParsing = $true
     }
     if ($null -ne $Body) {

@@ -289,7 +289,9 @@ try {
                 Start-Sleep -Milliseconds 50
             } while ($true)
             if ($received.Count -ne $routes.Count) { throw "Unexpected probe route count: $probeCase" }
-            if ($sample.arrivals -ne $routes.Count) { throw "Unexpected probe arrival count: $probeCase" }
+            if ($sample.arrivals -ne $routes.Count) {
+                throw "Unexpected probe arrival count: $probeCase (expected $($routes.Count), received $($sample.arrivals))"
+            }
             if ($sample.probe_query_mismatches -ne 0) { throw "Unexpected probe session query: $probeCase" }
             if (($sample.first_routes -join '|') -cne ($routes -join '|')) { throw "Unexpected probe order: $probeCase" }
             foreach ($route in $received) {
