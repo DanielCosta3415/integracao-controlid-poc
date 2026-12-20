@@ -107,6 +107,11 @@ e exposição de usuário, IP, query, body ou segredo.
 
 ## Métricas instrumentadas
 
+Para `execute-actions`, uma resposta HTTP 2xx sem confirmação válida gera
+`outcome=unconfirmed` no contador de invocações e na duração. O grupo HTTP
+continua sendo 2xx. Verifique o intertravamento, o estado físico e os eventos
+antes de considerar nova tentativa. Não interprete o contador como sensor.
+
 No evento de conclusão HTTP, `Path` identifica o padrão de rota, sem os valores
 informados na URL. O middleware registra `matched` se o padrão não tiver texto
 e `unmatched` se não houver um endpoint de rota. Para investigar uma requisição

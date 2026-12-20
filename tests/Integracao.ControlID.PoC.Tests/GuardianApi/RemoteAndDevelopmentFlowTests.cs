@@ -247,6 +247,34 @@ public sealed class RemoteAndDevelopmentFlowTests
         Assert.Single(device.Handler.Requests);
     }
 
+    [Theory]
+    [InlineData("""[{"action":"door","status":"allowed"}]""", false)]
+    [InlineData("""[{"action":"door","status":"allowed"},{"action":"sec_box","status":"denied"}]""", false)]
+    [InlineData("""[{"action":"door","status":"allowed"},{"action":"sec_box","status":"allowed"}]""", true)]
+    public async Task Interlock_must_account_for_every_requested_action(string actions, bool expected)
+    {
+        var device = new DeviceScenario();
+        device.Handler.EnqueueJson("{\"actions\":" + actions + "}");
+        var result = await device.Api.InvokeAsync("execute-actions", new
+        {
+            actions = new[] { new { action = "door", parameters = "door=1" }, new { action = "sec_box", parameters = "id=1" } }
+        }, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(expected, result.Success);
+        Assert.Single(device.Handler.Requests);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task Execute_rejects_nonpositive_door_before_dispatch(int door)
+    {
+        var device = new DeviceScenario();
+        var controller = Remote(device);
+        var result = await controller.Execute(new() { Action = "open_door", Door = door });
+        Assert.Contains("número da porta", AssertFlash(controller, result, "Index", "danger"));
+        Assert.Empty(device.Handler.Requests);
+    }
+
     private sealed class TestEnvironment(string name) : IWebHostEnvironment
     {
         public string EnvironmentName { get; set; } = name;

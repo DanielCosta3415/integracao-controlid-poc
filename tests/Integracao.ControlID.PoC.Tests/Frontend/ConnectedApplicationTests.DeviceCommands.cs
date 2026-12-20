@@ -11,6 +11,62 @@ namespace Integracao.ControlID.PoC.Tests.Frontend;
 public sealed partial class ConnectedApplicationTests
 {
     [Theory]
+    [InlineData("/Hardware/RelayAction", "/Hardware/RelayAction", "/Hardware/Status", "Confira o estado da saída")]
+    [InlineData("/RemoteActions", "/RemoteActions/Execute", "/RemoteActions", "Confira a porta antes de repetir")]
+    [InlineData("/Catra", "/Catra/Open", "/Catra", "Confira a catraca e os eventos")]
+    [InlineData("/OfficialApi/Invoke/execute-actions", "/OfficialApi/Invoke", null, "Comando não confirmado")]
+    public async Task Device_refusal_with_http_200_never_confirms_or_repeats_action(
+        string page, string path, string? redirect, string warning)
+    {
+        const string endpoint = "/execute_actions.fcgi";
+        using var factory = new PocWebApplicationFactory();
+        var runtime = new Stub();
+        using var app = WithDevice(factory, runtime);
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        var html = await Page(client, page);
+        var fields = new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = AntiforgeryToken(html)
+        };
+        switch (path)
+        {
+            case "/Hardware/RelayAction":
+                fields["DoorNumber"] = "1";
+                break;
+            case "/RemoteActions/Execute":
+                fields["Action"] = "open_door";
+                fields["Door"] = "1";
+                break;
+            case "/Catra/Open":
+                fields["ActionType"] = "relay";
+                fields["Relay"] = "1";
+                break;
+            default:
+                fields["EndpointId"] = "execute-actions";
+                fields["DeviceAddress"] = "http://127.0.0.1:6600";
+                fields["RequestBody"] = """{"actions":[{"action":"door","parameters":"door=1"}]}""";
+                break;
+        }
+        runtime.ConfigureScenario("error-envelope", endpoint: endpoint);
+        using var response = await client.PostAsync(path, new FormUrlEncodedContent(fields), _token);
+        if (redirect == null)
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            html = await response.Content.ReadAsStringAsync(_token);
+            Assert.Contains("data-invocation-success=\"false\"", html);
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+            Assert.Equal(redirect, response.Headers.Location!.OriginalString);
+            html = await Page(client, redirect);
+        }
+        Assert.Contains(warning, WebUtility.HtmlDecode(html));
+        Assert.Single(_devicePosts, post => post == endpoint);
+    }
+
+    [Theory]
     [InlineData("7", false, "A API respondeu ao comando.")]
     [InlineData("7", true, "Confira o estado da saída antes de repetir.")]
     [InlineData("0", false, "Número de porta inválido.")]

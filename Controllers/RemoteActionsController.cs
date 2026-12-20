@@ -95,7 +95,7 @@ namespace Integracao.ControlID.PoC.Controllers
                 switch (model.Action)
                 {
                     case "open_door":
-                        if (model.Door == null)
+                        if (model.Door is null or < 1)
                         {
                             TempData["StatusMessage"] = "Informe o número da porta para abrir.";
                             TempData["StatusType"] = "danger";
@@ -152,14 +152,18 @@ namespace Integracao.ControlID.PoC.Controllers
                 if (!result.Success)
                     throw new InvalidOperationException(BuildErrorMessage(result));
 
-                TempData["StatusMessage"] = "Ação remota executada com sucesso.";
+                TempData["StatusMessage"] = model.Action == "open_door"
+                    ? "A API respondeu ao comando. Confira a abertura física da porta."
+                    : "Ação remota executada com sucesso.";
                 TempData["StatusType"] = "success";
             }
             catch (Exception ex)
             {
-                TempData["StatusMessage"] = SecurityTextHelper.BuildSafeUserMessage("Erro ao executar ação remota", ex);
+                TempData["StatusMessage"] = model.Action == "open_door"
+                    ? "Erro ao executar ação remota. Confira a porta antes de repetir."
+                    : SecurityTextHelper.BuildSafeUserMessage("Erro ao executar ação remota", ex);
                 TempData["StatusType"] = "danger";
-                _logger.LogError(ex, "Erro ao executar ação remota.");
+                _logger.LogError("Erro ao executar ação remota: {FailureType}.", ex.GetType().Name);
             }
 
             return RedirectToAction(nameof(Index));

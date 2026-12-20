@@ -16,6 +16,38 @@ public sealed class OperationalMetricsCollection;
 [Collection(nameof(OperationalMetricsCollection))]
 public class OperationalMetricsTests
 {
+    [Theory]
+    [InlineData("""{"actions":[{"action":"sec_box","status":"allowed"}]}""", true)]
+    [InlineData("""{"actions":[{"action":"sec_box","status":"denied"}]}""", false)]
+    [InlineData("""{"actions":[{"action":"door","status":"allowed"}]}""", false)]
+    [InlineData("""{"actions":[{"status":"allowed"}]}""", false)]
+    [InlineData("""{"actions":[{"action":1,"status":"allowed"}]}""", false)]
+    [InlineData("""{"actions":[{"status":"allowed"},{"status":"denied"}]}""", false)]
+    [InlineData("""{"actions":[{"status":"allowed","success":false}]}""", false)]
+    [InlineData("""{"actions":[{"status":"denied","status":"allowed"}]}""", false)]
+    [InlineData("""{"actions":[{"status":null}]}""", false)]
+    [InlineData("""{"actions":[{}]}""", false)]
+    [InlineData("""{"actions":[null]}""", false)]
+    [InlineData("""{"actions":[]}""", false)]
+    [InlineData("""{"actions":{}}""", false)]
+    public async Task Interlock_outcome_reflects_each_action_even_on_http_success(string json, bool allowed)
+    {
+        OperationalMetrics.ResetForTests();
+        var device = new GuardianApi.DeviceScenario();
+        device.Handler.EnqueueJson(json);
+        var result = await device.Api.InvokeAsync("execute-actions", new
+        {
+            actions = new[] { new { action = "sec_box", parameters = "id=1" } }
+        }, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(200, result.StatusCode);
+        Assert.Equal(allowed, result.Success);
+        Assert.Single(device.Handler.Requests);
+        var counter = Assert.Single(OperationalMetrics.CaptureSnapshot().Counters,
+            c => c.Name == "controlid.official_api.invocations" && c.Tags["endpoint_id"] == "execute-actions");
+        Assert.Equal(allowed ? "success" : "unconfirmed", counter.Tags["outcome"]);
+        Assert.Equal(1, counter.Value);
+    }
+
     [Fact]
     public void RecordHttpRequest_CapturesPrometheusSafePathWithoutRawIdentifiers()
     {

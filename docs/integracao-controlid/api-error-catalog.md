@@ -187,11 +187,19 @@ Referência: [cadastro remoto](https://www.controlid.com.br/docs/access-api-pt/a
 
 ## Resposta inesperada
 
-No formulário de relé, a PoC só informa que a API respondeu se receber HTTP 200
+Para relé, catraca, abertura remota e invocação manual de `execute-actions`,
+a PoC só aceita a resposta como positiva se receber HTTP 200
 com um objeto JSON sem `error`. Quando presentes, os indicadores `success` e
 `executed` devem ser booleanos verdadeiros. Essa é uma verificação defensiva
 local, não uma exigência de que todo firmware envie esses campos. Uma resposta
-inconclusiva não prova que a saída permaneceu inativa.
+inconclusiva não prova que a saída permaneceu inativa. Quando há uma lista
+`actions`, ela deve ser não vazia e cada item deve indicar `status: allowed`.
+Por precaução, a PoC exige os mesmos nomes de ação na ordem enviada. Isso
+não identifica portas distintas quando os itens repetem o mesmo nome.
+Uma recusa, um item ambíguo ou uma propriedade duplicada impede a confirmação.
+Segundo a [documentação da Control iD](https://www.controlid.com.br/docs/access-api-en/actions/remote-door-and-turnstile-opening/),
+pode não haver corpo de resposta sem intertravamento de rede. A PoC trata
+esse caso como inconclusivo, não como prova de recusa.
 
 Quando o fluxo espera JSON e recebe outro conteúdo:
 

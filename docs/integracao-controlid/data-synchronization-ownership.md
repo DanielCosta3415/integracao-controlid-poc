@@ -138,7 +138,8 @@ tempo com outro gerenciador pode sobrescrever dados ou gerar divergências.
 
 ## Reconciliação operacional
 
-No acionamento do relé, a resposta da API documenta a comunicação, não a
+No acionamento do relé, da catraca ou da porta, inclusive pelo catálogo
+manual, a resposta da API documenta a comunicação, não a
 posição física da porta. Reconcilie o comando com o sensor ou com a observação
 local autorizada; não reenvie o comando para descobrir se o primeiro teve efeito.
 

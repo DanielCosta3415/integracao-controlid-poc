@@ -489,6 +489,13 @@ dispara o segundo clique ao observar o primeiro aviso. A área de transferência
 
 ## Reenvio de formulários de cadastro e acionamento
 
+Dado um comando de relé, catraca, abertura remota ou catálogo manual,
+quando a API retornar HTTP 200 com erro explícito, então a PoC não deve
+confirmar a operação nem reenviá-la. Uma ação negada pelo intertravamento
+impede a confirmação do conjunto. Evidências:
+`Device_refusal_with_http_200_never_confirms_or_repeats_action` e
+`Interlock_outcome_reflects_each_action_even_on_http_success`.
+
 No formulário de relé, dado um número de porta válido, quando a resposta se
 perder ou indicar recusa explícita, então a tela deve orientar a conferir a
 saída antes de repetir, sem novo envio automático. Mesmo no retorno positivo,
