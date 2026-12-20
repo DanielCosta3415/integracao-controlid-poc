@@ -7,6 +7,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot 'smoke-session-feedback.ps1')
 [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
 foreach ($address in @($AppUrl, $StubUrl)) {
     $uri = [Uri]$address
@@ -317,7 +318,8 @@ function Get-FileForField {
 function Submit-FormsFromPage {
     param(
         [string]$Path,
-        [string]$Phase
+        [string]$Phase,
+        [string]$RequiredAction
     )
 
     $pageUrl = [Uri]::new([Uri]$AppUrl, $Path).AbsoluteUri
@@ -332,6 +334,7 @@ function Submit-FormsFromPage {
 
     $forms = Get-HtmlForms $response.Content
     $context = New-SmokeContext
+    $requiredFound = $false
 
     foreach ($form in $forms) {
         if ($form.Method -ne "POST") {
@@ -351,6 +354,16 @@ function Submit-FormsFromPage {
 
         $targetUrl = Resolve-ActionUrl -PageUrl $pageUrl -Action $form.Action
 
+        # O painel compartilhado aparece em todas as telas. Reconectar renova
+        # DeviceFormContext e invalida os demais formulários da mesma resposta.
+        $actionPath = ([Uri]$targetUrl).AbsolutePath
+        if ($actionPath -eq "/Home/ConnectToDevice" -and $RequiredAction -ne $actionPath) {
+            continue
+        }
+        if ($actionPath -eq $RequiredAction) {
+            $requiredFound = $true
+        }
+
         if ($targetUrl -like "$AppUrl/Session/Clear*") {
             Add-Result $Phase $targetUrl "SKIP" "Sessao nao e limpa durante o smoke para preservar o contexto dos demais fluxos."
             continue
@@ -363,11 +376,19 @@ function Submit-FormsFromPage {
 
         try {
             $postResponse = Invoke-WebRequest -Uri $targetUrl -WebSession $webSession -Method Post -Body $payload -UseBasicParsing
+            if ($actionPath -eq "/Session/Validate" -and
+                -not (Test-SmokeSessionFeedback $postResponse.Content)) {
+                Add-Result $Phase $targetUrl "FAIL" "O simulador não confirmou a validade da sessão."
+                continue
+            }
             Add-Result $Phase $targetUrl "PASS" "POST $($postResponse.StatusCode)"
         }
         catch {
             Add-Result $Phase $targetUrl "FAIL" $_.Exception.Message
         }
+    }
+    if ($RequiredAction -and -not $requiredFound) {
+        Add-Result $Phase $RequiredAction "FAIL" "Formulário obrigatório ausente em $Path."
     }
 }
 
@@ -801,9 +822,13 @@ try {
         exit 1
     }
 
-    Submit-FormsFromPage -Path "/" -Phase "Bootstrap"
-    Submit-FormsFromPage -Path "/Auth/Login" -Phase "Bootstrap"
-    Submit-FormsFromPage -Path "/Session/Status" -Phase "Bootstrap"
+    Submit-FormsFromPage -Path "/" -Phase "Bootstrap" -RequiredAction "/Home/ConnectToDevice"
+    Submit-FormsFromPage -Path "/Auth/Login" -Phase "Bootstrap" -RequiredAction "/Auth/Login"
+    Submit-FormsFromPage -Path "/Session/Status" -Phase "Bootstrap" -RequiredAction "/Session/Validate"
+    if ($results | Where-Object { $_.Status -eq "FAIL" }) {
+        Write-Report | Out-Null
+        throw "Falha na preparação da sessão do simulador. Consulte o relatório."
+    }
 
     $getPages = @(
         "/Auth/Status",

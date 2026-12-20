@@ -293,7 +293,7 @@ altera o fluxo de contribuição e requer confirmação humana específica.
 | --- | --- |
 | Restauração bloqueada | Conferir `packages.lock.json` do projeto afetado. |
 | Compilação/teste | Executar localmente o mesmo comando da etapa. |
-| Verificação integrada | Abrir o artefato `artifacts/smoke/localhost-smoke-ci.md`. |
+| Verificação integrada | Abrir `artifacts/smoke/localhost-smoke-ci.md` e conferir primeiro a etapa `Bootstrap`. O teste conecta uma vez, faz login e exige confirmação de sessão válida pelo simulador. Um HTTP 200 isolado não basta. Reenviar o painel de conexão em cada tela invalida os tokens dos demais formulários e pode causar erros 400 em cascata. |
 | Documentação | Executar `tools/validate-documentation.ps1` e corrigir a ocorrência indicada. |
 | Análise de segredos | Verificar o achado sem colar segredo em issue/PR. |
 | Cadeia de suprimentos | Conferir [docs/seguranca-privacidade/supply-chain-review.md](../seguranca-privacidade/supply-chain-review.md) e SBOM em `artifacts/sbom/`. |
