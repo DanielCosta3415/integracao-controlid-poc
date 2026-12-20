@@ -275,6 +275,9 @@ Em caso de sucesso, o item `hardware-contract` inclui o `RunId` do
 [relatório da sonda](../qualidade/external-validation-runbook.md#como-conferir-a-execução).
 Em caso de falha, consulte o identificador exibido no console; a recusa
 antes do login não gera arquivo de bancada.
+Se o limite de 90 segundos for excedido, o item fica em `FAIL` mesmo com
+relatório completo. Siga o [procedimento para sonda travada](../qualidade/external-validation-runbook.md#se-a-sonda-não-terminar)
+antes de repetir a verificação.
 
 Na validação local de 2026-08-04, o modo on-line processou 25 séries de métricas,
 15 regras de alerta e seis painéis sem violar limiares. O leitor aceita valores

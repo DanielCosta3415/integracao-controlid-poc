@@ -351,6 +351,7 @@ Não há loader `.env` configurado. Use `appsettings.json`, User Secrets ou vari
 - Ambiente: local/laboratório; exige `CONTROLID_DEVICE_URL`, `CONTROLID_USERNAME` e `CONTROLID_PASSWORD`. O [modo de bancada](../qualidade/external-validation-runbook.md#contrato-de-equipamento) exige também `CONTROLID_EXPECTED_PRODUCT` e `CONTROLID_EXPECTED_VERSION`.
 - Persistência: a sonda avulsa usa `artifacts/reports/controlid-device-contract-latest.md` por padrão. Os gates exigem um [relatório exclusivo por execução](../qualidade/external-validation-runbook.md#como-conferir-a-execução). Ambos omitem host, credenciais e token. A classificação da origem ou do modo não comprova identidade física.
 - O prazo `TimeoutSec` deve ser positivo (padrão: 10 segundos por chamada). O ensaio estrito no simulador verifica a rejeição de zero e de valores negativos antes do envio.
+- Nos gates, a [espera pelo subprocesso](../qualidade/external-validation-runbook.md#se-a-sonda-não-terminar) é limitada a 90 segundos. Uma interrupção forçada não garante o encerramento da sessão remota.
 - Na tela de validação, a PoC lê o primeiro campo presente na ordem `session_is_valid`, `sessionIsValid`, `valid`. Aceita como confirmação o booleano verdadeiro, o inteiro 1 e as respectivas formas textuais. Um campo prioritário malformado impede a confirmação. Os nomes alternativos são tolerâncias locais, não garantias do fabricante. O ensaio de bancada exige o campo oficial.
 - Restrição: não roda na CI porque depende de equipamento físico e credenciais reais.
 

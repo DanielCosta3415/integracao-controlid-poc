@@ -361,6 +361,10 @@ if ($RequireHardwareContract) {
         $hardwareRun = Invoke-HardwareGate
         Add-Result -Results $results -Name "hardware-contract" -Status "PASS" -Detail "RunId: $hardwareRun. Produto e versao conferem. Homologacao fisica independente ainda necessaria."
     }
+    catch [TimeoutException] {
+        $hasFailure = $true
+        Add-Result -Results $results -Name "hardware-contract" -Status "FAIL" -Detail "Tempo limite da sonda excedido. Verifique a sessao no equipamento antes de repetir."
+    }
     catch {
         $hasFailure = $true
         Add-Result -Results $results -Name "hardware-contract" -Status "FAIL" -Detail "Falha de configuracao, contrato ou evidencia. Consulte o identificador da execucao."

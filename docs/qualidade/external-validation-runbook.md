@@ -130,6 +130,24 @@ relógio do computador. Após a correção, repita o ensaio autorizado com um
 novo identificador. Não edite a data da evidência. A leitura isolada do
 arquivo verifica o formato, mas não reconstitui a janela do subprocesso.
 
+### Se a sonda não terminar
+
+Nos gates de prontidão e observabilidade, a espera pelo subprocesso é de
+90 segundos. Esse orçamento inclui as quatro chamadas HTTP (10 segundos
+por chamada, por padrão) e dá margem à inicialização e à resolução de nomes.
+O prazo não se aplica à execução avulsa da sonda. Após o limite, o gate
+solicita o encerramento apenas do processo iniciado por ele e aguarda até
+5 segundos pela saída e até 2 segundos pelo fechamento dos canais de saída.
+Não há nova tentativa automática.
+
+1. Considere a execução reprovada, mesmo se o arquivo mostrar quatro sucessos.
+2. Preserve o `RunId` e o relatório, se existir. O gate descarta a saída bruta
+   do subprocesso para evitar exposição de dados.
+3. Verifique a conectividade, o DNS e o estado da sessão pela administração
+   autorizada do equipamento. Interromper o processo pode impedir o logout.
+4. Confirme o encerramento local e resolva a causa antes de iniciar outra
+   execução autorizada. Nunca reutilize o relatório que excedeu o prazo.
+
 A sonda avulsa continua usando o arquivo com sufixo `latest` por padrão.
 Nunca reutilize um arquivo anterior para aprovar uma execução sem relatório.
 Preserve a evidência da rodada com a revisão do código e o registro de bancada.
@@ -152,6 +170,7 @@ O teste inclui dois tipos de subprocesso:
 | Saída zero | Identificador correto, mas data anterior ou posterior à execução | Recusar |
 | Saída zero | Arquivo ausente ou identificador divergente | Recusar |
 | Saída não zero | Relatório completo com todas as etapas aprovadas | Recusar |
+| Processo travado após a gravação | Relatório completo com todas as etapas aprovadas | Recusar e encerrar a sonda |
 | Falha no logout | Três etapas aprovadas e falha no encerramento | Recusar |
 
 Os arquivos em diretórios com prefixo `synthetic-` sob `artifacts/test-readiness/`

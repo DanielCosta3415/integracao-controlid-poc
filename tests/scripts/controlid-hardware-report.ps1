@@ -210,6 +210,29 @@ try {
             }
         }
     }
+    # A complete report cannot replace a successful process exit.
+    $env:CONTROLID_TEST_REPORT_CASE = 'hang-after-report'
+    $elapsed = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        Invoke-HardwareGate -ProcessTimeoutSec 10
+        throw 'Gate approved a stalled subprocess.'
+    } catch [TimeoutException] {
+        $elapsed.Stop()
+        if ($elapsed.Elapsed.TotalSeconds -lt 9 -or $elapsed.Elapsed.TotalSeconds -ge 30) {
+            throw 'Probe did not stop within the expected timeout and cleanup interval.'
+        }
+        $marker = [IO.File]::ReadAllText((Join-Path $tools 'waiting.txt')).Split('|')
+        $stalledId = [guid]$marker[1]
+        if ($LASTEXITCODE -ne 124 -or $_.Exception.Message -ne "Hardware probe timed out. RunId: $stalledId") { throw }
+        if (Get-Process -Id ([int]$marker[0]) -ErrorAction SilentlyContinue) {
+            throw 'Synthetic subprocess still running.'
+        }
+        Assert-HardwareReport (Join-Path $reports "$stalledId.md") $stalledId
+    }
+    $env:CONTROLID_TEST_REPORT_CASE = 'match'
+    $recovered = Invoke-HardwareGate
+    if ($recovered -eq $stalledId) { throw 'Reused timed-out run identifier.' }
+    Assert-HardwareReport (Join-Path $reports "$recovered.md") $recovered
     # Do not leave the expected negative subprocess exit code as the suite result.
     exit 0
 } finally {

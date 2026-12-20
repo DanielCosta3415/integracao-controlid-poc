@@ -19,6 +19,14 @@ if (($calls -join ',') -cne '/login.fcgi,/session_is_valid.fcgi,/system_informat
     throw 'Unexpected synthetic request sequence.'
 }
 if ($case -eq 'failed-exit') { exit 1 }
+if ($case -eq 'hang-after-report') {
+    # Exceed normal pipe buffers before stalling to exercise concurrent draining.
+    [Console]::Out.WriteLine(('x' * 131072))
+    [Console]::Error.WriteLine(('y' * 131072))
+    [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'waiting.txt'), "$PID|$RunId")
+    Start-Sleep -Seconds 30
+    exit 0
+}
 if ($case -in @('before-run', 'after-run')) {
     $file = Join-Path (Split-Path -Parent $PSScriptRoot) $ReportPath
     $lines = [IO.File]::ReadAllLines($file)

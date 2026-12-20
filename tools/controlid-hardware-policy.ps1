@@ -87,19 +87,63 @@ function Assert-HardwareReport {
 }
 
 function Invoke-HardwareGate {
+    param([ValidateRange(1, 3600)][int]$ProcessTimeoutSec = 90)
+
     $id = [guid]::NewGuid()
     $relative = "artifacts/reports/hardware/$id.md"
     $path = Join-Path (Split-Path -Parent $PSScriptRoot) $relative
     if (Test-Path -LiteralPath $path) { throw "Hardware report already exists." }
-    $probe = Join-Path $PSScriptRoot "contract-controlid-device.ps1"
     Write-Host "Hardware run: $id"
-    # Validate the exit code explicitly, including under strict PowerShell 7 profiles.
-    $PSNativeCommandUseErrorActionPreference = $false
-    $shell = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh' } else { 'powershell' }
+    $shell = if ($PSVersionTable.PSEdition -eq 'Desktop') { 'powershell.exe' }
+             elseif ($IsWindows) { 'pwsh.exe' } else { 'pwsh' }
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = Join-Path $PSHOME $shell
+    $start.WorkingDirectory = $PSScriptRoot
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    # No host, credentials or user-supplied paths in the command line.
+    $start.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ./contract-controlid-device.ps1 -RequireHardwareContract -ReportPath $relative -RunId $id"
     $started = [DateTimeOffset]::UtcNow
-    & $shell -NoProfile -ExecutionPolicy Bypass -File $probe -RequireHardwareContract -ReportPath $relative -RunId $id | Out-Host
-    $finished = [DateTimeOffset]::UtcNow
-    if ($LASTEXITCODE -ne 0) { throw "Hardware probe failed." }
+    $stdout = $stderr = $null
+    $timedOut = $false
+    $child = [Diagnostics.Process]::Start($start)
+    try {
+        # Drain both pipes without retaining potentially sensitive child output.
+        $stdout = $child.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null)
+        $stderr = $child.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
+        $timedOut = !$child.WaitForExit($ProcessTimeoutSec * 1000)
+        $finished = [DateTimeOffset]::UtcNow
+        # Do not leave a previous successful exit code after a timeout.
+        $global:LASTEXITCODE = if ($timedOut) { 124 } else { $child.ExitCode }
+    } finally {
+        try {
+            if (!$child.HasExited) {
+                try { $child.Kill() }
+                catch [InvalidOperationException] {
+                    if (!$child.HasExited) { throw }
+                }
+                if (!$child.WaitForExit(5000)) { throw "Hardware probe shutdown not confirmed. RunId: $id" }
+            }
+            if ($null -ne $stdout -and $null -ne $stderr -and
+                ![Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($stdout, $stderr), 2000)) {
+                throw "Hardware probe output did not close. RunId: $id"
+            }
+        } catch {
+            if ($timedOut) {
+                throw [TimeoutException]::new("Hardware probe timed out; cleanup failed. RunId: $id", $_.Exception)
+            }
+            throw
+        } finally {
+            $child.Dispose()
+        }
+    }
+    if ($timedOut) { throw [TimeoutException]::new("Hardware probe timed out. RunId: $id") }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Hardware probe exit: $LASTEXITCODE. RunId: $id"
+        throw "Hardware probe failed."
+    }
     Assert-HardwareReport $path $id -StartedAt $started -FinishedAt $finished
     return $id
 }
