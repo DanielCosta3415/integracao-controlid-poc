@@ -108,9 +108,25 @@ O identificador correlaciona arquivos; não é assinatura nem prova de origem.
 
 Para testar o leitor e as falhas de inventário sem equipamento, execute
 `powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\scripts\controlid-hardware-report.ps1`.
-As respostas HTTP são simuladas em memória. O subprocesso real usa loopback
-e deve ser rejeitado antes do login. Os arquivos em diretórios com prefixo
-`synthetic-` sob `artifacts/test-readiness/` não são evidências de bancada.
+Para repetir no PowerShell 7, execute
+`pwsh -NoProfile -File .\tests\scripts\controlid-hardware-report.ps1`.
+O teste inclui dois tipos de subprocesso:
+
+- O gate original recusa loopback antes do login.
+- Em diretório isolado, cópias da política e da sonda executam com respostas
+  HTTP em memória. O teste confere as credenciais fictícias no corpo do login
+  e o uso da sessão apenas na validação e no logout.
+
+| Resultado do subprocesso | Evidência | Decisão esperada |
+| --- | --- | --- |
+| Saída zero | Quatro etapas aprovadas, na ordem correta, com o identificador atual | Aceitar no ensaio |
+| Saída zero | Arquivo ausente ou identificador divergente | Recusar |
+| Saída não zero | Relatório completo com todas as etapas aprovadas | Recusar |
+| Falha no logout | Três etapas aprovadas e falha no encerramento | Recusar |
+
+Os arquivos em diretórios com prefixo `synthetic-` sob `artifacts/test-readiness/`
+não são evidências de bancada, mesmo quando o relatório interno indica sucesso.
+O ensaio não mede TLS, DNS, latência de rede nem efeitos no equipamento.
 
 Use rede de bancada isolada e prefira HTTPS com certificado válido.
 DNS pode mudar entre consultas; o nome e a versão não autenticam o aparelho.
