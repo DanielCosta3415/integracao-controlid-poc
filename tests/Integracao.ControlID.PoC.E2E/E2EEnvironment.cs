@@ -7,8 +7,10 @@ namespace Integracao.ControlID.PoC.E2E;
 internal sealed class E2EEnvironment : IAsyncDisposable
 {
     private readonly List<Process> _processes = [];
+    private readonly List<Task> _logDrains = [];
     private readonly string _runtimeDirectory;
     private bool PushFixture { get; init; }
+    private Process? _primary;
 
     private E2EEnvironment(string root, string runtimeDirectory, Uri appUrl, Uri stubUrl)
     {
@@ -42,7 +44,7 @@ internal sealed class E2EEnvironment : IAsyncDisposable
                 new Dictionary<string, string?> { ["CONTROLID_STUB_URL"] = stubUrl.ToString().TrimEnd('/') }));
             await WaitUntilReadyAsync(new Uri(stubUrl, "/__stub/status"), cancellationToken);
 
-            await environment.StartAppAsync(cancellationToken);
+            environment._primary = await environment.StartAppAsync(appUrl, cancellationToken);
             return environment;
         }
         catch
@@ -54,34 +56,43 @@ internal sealed class E2EEnvironment : IAsyncDisposable
 
     public async Task RestartAppAsync(CancellationToken cancellationToken)
     {
-        var app = _processes[^1];
+        var app = _primary ?? throw new InvalidOperationException("Servidor principal indisponível.");
         app.Kill();
         await app.WaitForExitAsync(cancellationToken);
-        await StartAppAsync(cancellationToken);
+        _primary = await StartAppAsync(AppUrl, cancellationToken);
     }
 
-    private async Task StartAppAsync(CancellationToken cancellationToken)
+    public async Task<Uri> StartPeerAsync(CancellationToken cancellationToken)
     {
-        _processes.Add(StartDotnetProcess(
+        var peer = new Uri($"http://127.0.0.1:{GetAvailablePort()}");
+        await StartAppAsync(peer, cancellationToken);
+        return peer;
+    }
+
+    private async Task<Process> StartAppAsync(Uri url, CancellationToken cancellationToken)
+    {
+        var app = StartDotnetProcess(
             Path.Combine(Root, "bin", "Debug", "net10.0", "Integracao.ControlID.PoC.dll"),
             $"app-{_processes.Count}",
             new Dictionary<string, string?>
             {
                 ["ASPNETCORE_ENVIRONMENT"] = "Development",
-                ["ASPNETCORE_URLS"] = AppUrl.ToString().TrimEnd('/'),
+                ["ASPNETCORE_URLS"] = url.ToString().TrimEnd('/'),
                 ["ConnectionStrings__DefaultConnection"] = $"Data Source={Path.Combine(_runtimeDirectory, "e2e.db")}",
                 ["DataProtection__KeyPath"] = Path.Combine(_runtimeDirectory, "data-protection-keys"),
                 ["Push__Origins__0__RemoteIp"] = PushFixture ? "127.0.0.1" : null,
                 ["Push__Origins__0__DeviceId"] = PushFixture ? "restart-fixture" : null,
-                ["Database__ApplyMigrationsOnStartup"] = "true",
+                ["Database__ApplyMigrationsOnStartup"] = url == AppUrl ? "true" : "false",
                 ["Session__CookieSecure"] = "SameAsRequest",
                 ["CallbackSecurity__RequireSharedKey"] = "false",
                 ["CallbackSecurity__RequireSignedRequests"] = "false",
                 ["ControlIDApi__RequireAllowedDeviceHosts"] = "false",
                 ["Demo__StubUrl"] = StubUrl.ToString().TrimEnd('/'),
                 ["OpenApi__Enabled"] = "true"
-            }));
-        await WaitUntilReadyAsync(new Uri(AppUrl, "/health/ready"), cancellationToken);
+            });
+        _processes.Add(app);
+        await WaitUntilReadyAsync(new Uri(url, "/health/ready"), cancellationToken);
+        return app;
     }
 
     public async ValueTask DisposeAsync()
@@ -96,25 +107,22 @@ internal sealed class E2EEnvironment : IAsyncDisposable
                     await process.WaitForExitAsync();
                 }
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException) when (process.HasExited)
             {
-            }
-            finally
-            {
-                process.Dispose();
+                continue;
             }
         }
 
         try
         {
+            await Task.WhenAll(_logDrains).WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            foreach (var process in _processes)
+                process.Dispose();
             if (Directory.Exists(_runtimeDirectory))
                 Directory.Delete(_runtimeDirectory, recursive: true);
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
         }
     }
 
@@ -137,8 +145,8 @@ internal sealed class E2EEnvironment : IAsyncDisposable
             startInfo.Environment[item.Key] = item.Value;
 
         var process = Process.Start(startInfo) ?? throw new InvalidOperationException($"Nao foi possivel iniciar {name}.");
-        _ = DrainOutputAsync(process.StandardOutput, Path.Combine(_runtimeDirectory, $"{name}.stdout.log"));
-        _ = DrainOutputAsync(process.StandardError, Path.Combine(_runtimeDirectory, $"{name}.stderr.log"));
+        _logDrains.Add(DrainOutputAsync(process.StandardOutput, Path.Combine(_runtimeDirectory, $"{name}.stdout.log")));
+        _logDrains.Add(DrainOutputAsync(process.StandardError, Path.Combine(_runtimeDirectory, $"{name}.stderr.log")));
         return process;
     }
 

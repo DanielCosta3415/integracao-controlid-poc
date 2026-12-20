@@ -458,7 +458,7 @@ A suíte cobre:
 | Equipamento real | O ciclo completo depende de um dispositivo consultando `GET /push` e enviando `POST /result`. |
 | Autenticação dos endpoints Push | Usa `CallbackSecurityEvaluator`; a robustez depende de configurar shared key/IPs em ambientes expostos. |
 | Status padronizados | Confirme os valores usados pelo firmware antes de ativar o fluxo; status fora do contrato são rejeitados. |
-| Concorrência | O repositório reivindica atomicamente um único comando pendente no SQLite, e a suíte cobre consultas simultâneas; outra persistência exigirá nova validação. |
+| Concorrência | A reserva condicional no SQLite evita entrega duplicada. O [ensaio com dois processos locais](../dados/data-model-and-recovery.md#disputa-entre-dois-servidores-locais) cobre consultas e confirmações concorrentes. Outra persistência ou topologia exige nova validação. |
 
 ## Máquina de estados
 

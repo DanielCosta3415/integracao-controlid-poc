@@ -276,6 +276,25 @@ vir vazia. O histórico deve manter o mesmo ID e rejeitar resultado divergente.
 O cliente usa uma origem sintética em loopback. O ensaio não cobre falha
 elétrica, armazenamento perdido, múltiplas réplicas ou execução física.
 
+### Disputa entre dois servidores locais
+
+Com os mesmos pré-requisitos, execute:
+
+```powershell
+dotnet test tests/Integracao.ControlID.PoC.E2E --no-build --filter FullyQualifiedName~Push_two_servers
+```
+
+O primeiro processo prepara a base e recebe um comando pelo navegador.
+O segundo usa outra porta, o mesmo SQLite temporário e o mesmo chaveiro,
+sem reaplicar migrações. Os clientes consultam a fila em paralelo e enviam
+resultados incompatíveis. Apenas uma consulta recebe o comando e apenas um
+resultado é aceito. Após reiniciar o primeiro processo, ambos devem reconhecer
+a repetição exata, rejeitar alterações e manter a fila vazia.
+
+O ensaio verifica o resultado observável, sem impor a ordem das gravações
+nem garantir sobreposição das instruções SQL. Não comprova disponibilidade
+entre máquinas, replicação, compartilhamento de sessão ou atuação física.
+
 Para validar que um backup pode ser aberto e receber migrations sem sobrescrever o banco real:
 
 ```powershell

@@ -10,6 +10,46 @@ namespace Integracao.ControlID.PoC.Tests.Services.Database;
 public sealed class PushClaimContentionTests
 {
     [Theory]
+    [InlineData("completed", true)]
+    [InlineData("failed", false)]
+    public async Task LostConfirmation_RereadsWinnerBeforeAcceptingReplay(string status, bool identical)
+    {
+        using var db = new SqliteTestDatabase();
+        var token = TestContext.Current.CancellationToken;
+        var service = new PushCommandWorkflowService(
+            new PushCommandRepository(db.Context, NullLogger<PushCommandRepository>.Instance),
+            NullLogger<PushCommandWorkflowService>.Instance);
+        var id = Guid.NewGuid();
+        db.Context.PushCommands.Add(new PushCommandLocal
+        {
+            CommandId = id,
+            DeviceId = "local",
+            RawJson = PushCommandStatuses.QueueOrigin,
+            Status = PushCommandStatuses.DeliveryUncertain
+        });
+        await db.Context.SaveChangesAsync(token);
+        db.Context.ChangeTracker.Clear();
+
+        // Preserve the protected body while another writer wins between read and confirmation.
+        await db.Context.Database.ExecuteSqlRawAsync("""
+            CREATE TEMP TRIGGER competing_result BEFORE UPDATE ON PushCommands
+            WHEN OLD.Status = 'delivery_uncertain'
+            BEGIN
+                UPDATE PushCommands SET Status = 'completed', RawJson = NEW.RawJson
+                WHERE CommandId = OLD.CommandId;
+                SELECT RAISE(IGNORE);
+            END;
+            """, token);
+
+        var result = await service.StoreResultAsync(id, "{}", "local", "", status);
+        Assert.Equal(identical, result != null);
+        var winner = await db.Context.PushCommands.AsNoTracking().SingleAsync(token);
+        Assert.Equal(PushCommandStatuses.Completed, winner.Status);
+        Assert.Equal(PushCommandStatuses.ResultPrefix + "{}", winner.RawJson);
+        Assert.Null(await service.StoreResultAsync(id, """{"other":true}""", "local", "", "completed"));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task LostReservation_RereadsQueueWithoutClaimingAnotherDevicesCommand(bool hasNext)

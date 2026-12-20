@@ -500,6 +500,13 @@ com entrega incerta deve permanecer visível, sem nova entrega. Depois de
 uma confirmação tardia válida e outro reinício, o mesmo resultado deve
 ser aceito sem duplicação e o divergente deve retornar HTTP 409.
 
+Dado um único comando na fila compartilhada por dois processos locais,
+quando ambos recebem consultas em paralelo, então apenas um deve entregar
+o comando. Se chegarem resultados finais incompatíveis, um deve receber
+HTTP 200 e o outro, HTTP 409. Mesmo após reiniciar o processo principal,
+alterar somente o corpo do resultado vencedor deve gerar HTTP 409 em ambos.
+Veja o [ensaio de concorrência local](../dados/data-model-and-recovery.md#disputa-entre-dois-servidores-locais).
+
 Dado um formulário já submetido, quando a mesma referência é reenviada à
 mesma ação protegida na sessão, então a PoC responde com HTTP 409 sem nova
 chamada ao equipamento, inclusive após perda de resposta. Um formulário
