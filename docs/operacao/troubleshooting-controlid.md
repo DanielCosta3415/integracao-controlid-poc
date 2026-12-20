@@ -122,6 +122,14 @@ do registro, sem copiar o template para o chamado. O campo é limpo após
 erro e precisa ser preenchido novamente se houver novo envio autorizado.
 Uma consulta indisponível não comprova exclusão.
 
+### Contadores disponíveis, mas histórico indisponível
+
+Confira separadamente os resultados de `get_catra_info.fcgi` e
+`load_objects.fcgi` para `catra_events`. Um contador de giros não confirma
+o conteúdo de uma página de eventos. Se apenas o histórico estiver disponível,
+não interprete a ausência de contadores como zero. Verifique o suporte do
+modelo e a permissão de leitura. Não acione a catraca como diagnóstico.
+
 ### Consulta indisponível em uma lista de cadastros
 
 Confira a sessão, a permissão de leitura e o status de `load_objects.fcgi`.

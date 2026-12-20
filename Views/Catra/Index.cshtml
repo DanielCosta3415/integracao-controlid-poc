@@ -7,7 +7,7 @@
         Eyebrow = "Operação",
         Title = "Eventos e comandos de catraca",
         Description = "Acompanhe o resumo oficial de giros, execute comandos de liberação e consulte a trilha de eventos recebidos pela PoC.",
-        BadgeText = $"{(Model.CatraEvents?.Count() ?? 0)} eventos",
+        BadgeText = string.IsNullOrEmpty(Model.ErrorMessage) ? $"{(Model.CatraEvents?.Count() ?? 0)} eventos" : "Consulta indisponível",
         BadgeTone = "danger"
     };
 }
@@ -77,7 +77,7 @@
 
     @if (!string.IsNullOrEmpty(Model.ErrorMessage))
     {
-        <div class="alert alert-danger">@Model.ErrorMessage</div>
+        <div class="alert alert-danger" role="alert">@Model.ErrorMessage</div>
     }
 
     <section class="app-surface-card app-page-section">

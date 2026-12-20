@@ -7,7 +7,7 @@
         Eyebrow = "Dispositivo e infraestrutura",
         Title = "Logs de alteração",
         Description = "Acompanhe mudanças estruturais e rastreie o histórico das operações persistidas pela PoC.",
-        BadgeText = $"{(Model.ChangeLogs?.Count() ?? 0)} mudanças",
+        BadgeText = string.IsNullOrEmpty(Model.ErrorMessage) ? $"{(Model.ChangeLogs?.Count() ?? 0)} mudanças" : "Consulta indisponível",
         BadgeTone = "neutral"
     };
 }
@@ -17,7 +17,7 @@
 
     @if (!string.IsNullOrEmpty(Model.ErrorMessage))
     {
-        <div class="alert alert-danger">@Model.ErrorMessage</div>
+        <div class="alert alert-danger" role="alert">@Model.ErrorMessage</div>
     }
 
     <section class="app-surface-card app-page-section">

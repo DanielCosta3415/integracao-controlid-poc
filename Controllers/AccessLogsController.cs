@@ -46,14 +46,11 @@ namespace Integracao.ControlID.PoC.Controllers
                     startDate: startDate,
                     endDate: endDate);
                 model.AccessLogs = logs;
-
-                if (model.AccessLogs.Count == 0)
-                    model.ErrorMessage = "Nenhum log de acesso encontrado com os filtros informados.";
             }
             catch (Exception ex)
             {
                 model.ErrorMessage = SecurityTextHelper.BuildSafeUserMessage("Erro ao consultar logs de acesso", ex);
-                _logger.LogError(ex, "Erro ao consultar logs de acesso.");
+                _logger.LogError("Erro ao consultar logs de acesso ({ExceptionType}).", ex.GetType().Name);
             }
 
             return View(model);
@@ -76,7 +73,7 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Erro ao consultar detalhes do log de acesso.");
+                _logger.LogError("Erro ao consultar detalhes do log de acesso ({ExceptionType}).", ex.GetType().Name);
             }
             return NotFound("Log não encontrado ou erro inesperado.");
         }
@@ -91,14 +88,11 @@ namespace Integracao.ControlID.PoC.Controllers
         {
             var payload = AccessLogQueryBuilder.Build(id, userId, deviceId, eventCode, startDate, endDate);
 
-            var (result, document) = await _officialApi.InvokeJsonAsync("load-objects", payload);
+            var (result, rows) = await _officialApi.LoadValidatedObjectsAsync(payload, "access_logs", HttpContext.RequestAborted);
             if (!result.Success)
                 throw new InvalidOperationException(BuildErrorMessage("Erro ao consultar logs de acesso", result));
 
-            if (document == null)
-                return [];
-
-            return ExtractArray(document.RootElement, "access_logs")
+            return rows.EnumerateArray()
                 .Where(row => !id.HasValue || ReadInt64(row, "id") == id.Value)
                 .Select(MapAccessLog)
                 .ToList();
@@ -119,14 +113,6 @@ namespace Integracao.ControlID.PoC.Controllers
                 Time = timestamp,
                 CreatedAt = timestamp
             };
-        }
-
-        private static IEnumerable<JsonElement> ExtractArray(JsonElement root, string propertyName)
-        {
-            if (root.TryGetProperty(propertyName, out var array) && array.ValueKind == JsonValueKind.Array)
-                return array.EnumerateArray();
-
-            return [];
         }
 
         private static string BuildErrorMessage(string prefix, OfficialApiInvocationResult result)

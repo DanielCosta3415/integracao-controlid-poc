@@ -50,6 +50,12 @@ nem comprova o formato da imagem recebida.
 
 Antes da bancada, execute o [ensaio sintético](../primeiros-passos/validation-without-device.md).
 
+Para os históricos suportados, compare uma consulta conhecida com outra
+sem resultados. Confira o nome da coleção, o estado vazio e o retorno à
+lista. Na catraca, registre separadamente a disponibilidade dos eventos e
+dos contadores, sem capturar dados pessoais, excluir eventos ou liberar
+giros. Mantenha os casos de resposta malformada no simulador.
+
 Na bancada autorizada, compare uma página conhecida com outra sem resultados
 para cada cadastro suportado. Confira a coleção e o status HTTP por modelo e
 firmware, sem guardar identificadores pessoais. Verifique também a recuperação

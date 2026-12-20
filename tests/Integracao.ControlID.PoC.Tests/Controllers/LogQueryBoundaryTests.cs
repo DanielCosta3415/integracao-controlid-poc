@@ -141,9 +141,9 @@ public class LogQueryBoundaryTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.OK, "", "Nenhum log")]
-    [InlineData(HttpStatusCode.OK, "{}", "Nenhum log")]
-    [InlineData(HttpStatusCode.OK, """{"access_logs":false,"change_logs":{}}""", "Nenhum log")]
+    [InlineData(HttpStatusCode.OK, "", "Erro ao consultar")]
+    [InlineData(HttpStatusCode.OK, "{}", "Erro ao consultar")]
+    [InlineData(HttpStatusCode.OK, """{"access_logs":false,"change_logs":{}}""", "Erro ao consultar")]
     [InlineData(HttpStatusCode.BadRequest, """{"detail":"private-marker"}""", "Erro ao consultar")]
     public async Task Log_lists_distinguish_missing_rows_from_device_failures(
         HttpStatusCode status, string response, string expected)
@@ -216,7 +216,7 @@ public class LogQueryBoundaryTests
 
         var model = Model<CatraEventListViewModel>(await Catra(device).Index());
 
-        Assert.Empty(model.ErrorMessage);
+        Assert.Contains("Consulta indisponível", model.ErrorMessage);
         Assert.Empty(model.CatraEvents);
         Assert.Equal(23L, model.TotalTurns);
     }
@@ -234,6 +234,27 @@ public class LogQueryBoundaryTests
         Assert.StartsWith("Erro ao consultar eventos da catraca", model.ErrorMessage);
         Assert.Contains("400", model.ErrorMessage);
         Assert.Empty(model.CatraEvents);
+        Assert.Equal(23L, model.TotalTurns);
+        Assert.Empty(model.CatraInfoRawJson);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, """{"left_turns":7,"total_turns":"\uD800"}""")]
+    [InlineData(HttpStatusCode.Accepted, """{"total_turns":23}""")]
+    [InlineData(HttpStatusCode.OK, """{"total_turns":23,"error":"private-marker"}""")]
+    [InlineData(HttpStatusCode.OK, "[]")]
+    [InlineData(HttpStatusCode.OK, "")]
+    public async Task Unconfirmed_counters_do_not_hide_confirmed_events(HttpStatusCode status, string body)
+    {
+        var device = new DeviceScenario();
+        device.Handler.Respond = request => request.Method == "GET"
+            ? (status, body)
+            : (HttpStatusCode.OK, """{"catra_events":[{"id":17}]}""");
+        var model = Model<CatraEventListViewModel>(await Catra(device).Index());
+        Assert.Empty(model.ErrorMessage);
+        Assert.Equal(17, Assert.Single(model.CatraEvents).Id);
+        Assert.Null(model.LeftTurns);
         Assert.Null(model.TotalTurns);
+        Assert.Empty(model.CatraInfoRawJson);
     }
 }

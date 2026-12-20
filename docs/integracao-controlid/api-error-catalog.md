@@ -77,6 +77,16 @@ na mesma linha (inclusive `id` e `ID`) tornam a leitura inconclusiva.
 Templates exigem ainda a chave exata `id` com valor inteiro válido.
 A verificação não compara páginas obtidas em requisições distintas.
 
+### Históricos e contadores
+
+As listas de acessos, alterações e eventos da catraca exigem, respectivamente,
+`access_logs`, `change_logs` e `catra_events` no resultado HTTP 200 de
+`load_objects.fcgi`. Aplicam-se as mesmas verificações de coleção e de IDs
+duplicados dos cadastros. Uma resposta inconclusiva não comprova ausência de
+eventos. Os contadores de `get_catra_info.fcgi` são independentes: a PoC só
+apresenta valores interpretáveis de um objeto HTTP 200 sem a chave `error`.
+O modelo da tela não recebe mais o corpo bruto em `CatraInfoRawJson`.
+
 ## Respostas HTTP locais
 
 Na leitura de templates, a PoC exige uma resposta do equipamento com HTTP

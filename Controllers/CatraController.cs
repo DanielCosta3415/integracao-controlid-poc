@@ -38,7 +38,8 @@ namespace Integracao.ControlID.PoC.Controllers
             try
             {
                 var eventsTask = LoadCatraEventsAsync(deviceAddress, sessionString);
-                var infoTask = LoadCatraInfoAsync(deviceAddress, sessionString);
+                // Os contadores são uma leitura independente do histórico.
+                var infoTask = LoadCatraInfoAsync(model, deviceAddress, sessionString);
                 await Task.WhenAll(eventsTask, infoTask);
 
                 model.CatraEvents = (await eventsTask)
@@ -46,13 +47,11 @@ namespace Integracao.ControlID.PoC.Controllers
                     .OrderByDescending(evt => evt.Time ?? evt.CreatedAt ?? DateTime.MinValue)
                     .ThenByDescending(evt => evt.Id)
                     .ToList();
-
-                PopulateCatraInfo(model, await infoTask);
             }
             catch (Exception ex)
             {
                 model.ErrorMessage = SecurityTextHelper.BuildSafeUserMessage("Erro ao consultar eventos da catraca", ex);
-                _logger.LogError(ex, "Erro ao consultar eventos da catraca.");
+                _logger.LogError("Erro ao consultar eventos da catraca ({ExceptionType}).", ex.GetType().Name);
             }
 
             return View(model);
@@ -74,7 +73,7 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Erro ao consultar detalhes do evento da catraca {EventId}.", id.Value);
+                _logger.LogError("Erro ao consultar detalhes do evento da catraca ({ExceptionType}).", ex.GetType().Name);
             }
 
             return NotFound();
@@ -96,7 +95,7 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Erro ao buscar evento de catraca {EventId} para exclusão.", id.Value);
+                _logger.LogError("Erro ao buscar evento de catraca para exclusão ({ExceptionType}).", ex.GetType().Name);
             }
 
             return NotFound();
@@ -202,42 +201,44 @@ namespace Integracao.ControlID.PoC.Controllers
                 }
                 : new { @object = "catra_events" };
 
-            var (result, document) = await _officialApi.InvokeJsonDirectAsync(
-                "load-objects", deviceAddress, sessionString, payload, cancellationToken: HttpContext.RequestAborted);
+            var (result, rows) = await _officialApi.LoadValidatedObjectsDirectAsync(
+                deviceAddress, sessionString, payload, "catra_events", HttpContext.RequestAborted);
             EnsureSuccess(result, "Erro ao consultar eventos da catraca");
 
-            if (document == null)
-                return [];
-
-            return ExtractArray(document.RootElement, "catra_events")
+            return rows.EnumerateArray()
                 .Where(row => !id.HasValue || GetNullableInt64(row, "id") == id.Value)
                 .Select(MapCatraEvent)
                 .ToList();
         }
 
-        private async Task<(OfficialApiInvocationResult Result, OfficialApiJsonPayload? Document)> LoadCatraInfoAsync(
+        private async Task LoadCatraInfoAsync(
+            CatraEventListViewModel model,
             string deviceAddress,
             string sessionString)
         {
-            return await _officialApi.InvokeJsonDirectAsync(
-                "get-catra-info", deviceAddress, sessionString, cancellationToken: HttpContext.RequestAborted);
-        }
+            try
+            {
+                var (result, document) = await _officialApi.InvokeJsonDirectAsync(
+                    "get-catra-info", deviceAddress, sessionString, cancellationToken: HttpContext.RequestAborted);
+                if (result.StatusCode != StatusCodes.Status200OK || document == null)
+                    return;
 
-        private static void PopulateCatraInfo(
-            CatraEventListViewModel model,
-            (OfficialApiInvocationResult Result, OfficialApiJsonPayload? Document) response)
-        {
-            var (result, document) = response;
-            if (!result.Success || document == null)
-                return;
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object || root.TryGetProperty("error", out _))
+                    return;
 
-            var root = document.RootElement;
-            model.LeftTurns = GetNullableInt64(root, "left_turns", "leftTurns");
-            model.RightTurns = GetNullableInt64(root, "right_turns", "rightTurns");
-            model.EntranceTurns = GetNullableInt64(root, "entrance_turns", "entranceTurns");
-            model.ExitTurns = GetNullableInt64(root, "exit_turns", "exitTurns");
-            model.TotalTurns = GetNullableInt64(root, "total_turns", "totalTurns");
-            model.CatraInfoRawJson = result.ResponseBody;
+                // Só publique o resumo depois de interpretar todos os campos.
+                (model.LeftTurns, model.RightTurns, model.EntranceTurns, model.ExitTurns, model.TotalTurns) = (
+                    GetNullableInt64(root, "left_turns", "leftTurns"),
+                    GetNullableInt64(root, "right_turns", "rightTurns"),
+                    GetNullableInt64(root, "entrance_turns", "entranceTurns"),
+                    GetNullableInt64(root, "exit_turns", "exitTurns"),
+                    GetNullableInt64(root, "total_turns", "totalTurns"));
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or JsonException or HttpRequestException)
+            {
+                _logger.LogWarning("Contadores da catraca indisponíveis ({ExceptionType}).", ex.GetType().Name);
+            }
         }
 
         private RedirectToActionResult InvalidCommand()
@@ -297,14 +298,6 @@ namespace Integracao.ControlID.PoC.Controllers
                 DeviceId = catraEvent.DeviceId,
                 CreatedAt = catraEvent.CreatedAt
             };
-        }
-
-        private static IEnumerable<JsonElement> ExtractArray(JsonElement root, string propertyName)
-        {
-            if (root.TryGetProperty(propertyName, out var array) && array.ValueKind == JsonValueKind.Array)
-                return array.EnumerateArray();
-
-            return [];
         }
 
         private static void EnsureSuccess(OfficialApiInvocationResult result, string prefix)

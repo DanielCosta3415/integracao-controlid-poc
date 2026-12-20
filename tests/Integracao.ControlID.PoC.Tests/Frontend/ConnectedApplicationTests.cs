@@ -30,6 +30,55 @@ public sealed partial class ConnectedApplicationTests
                 .ConfigurePrimaryHttpMessageHandler(sp => new DeviceHandler(runtime, sp, _devicePosts, observe, delayValidation, loseResponseAt, () => _loadResponse))));
 
     [Theory]
+    [InlineData("AccessLogs", "access_logs", "Nenhum registro de acesso")]
+    [InlineData("ChangeLogs", "change_logs", "Nenhum log de alteração")]
+    [InlineData("Catra", "catra_events", "Nenhum evento de catraca")]
+    public async Task History_reads_distinguish_invalid_empty_and_confirmed_pages(string module, string collection, string empty)
+    {
+        using var factory = new PocWebApplicationFactory();
+        using var app = WithDevice(factory, new Stub());
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await ConnectAdministratorAsync(client);
+        var path = "/" + module;
+        var rows = string.Join(",", Enumerable.Range(1, 100).Select(id => $$"""{"id":{{id}}}"""));
+        foreach (var invalid in new[]
+        {
+            "{}", "null", $$"""{"{{collection}}":null}""",
+            $$"""{"{{collection}}":[],"error":"private-marker"}""",
+            $$"""{"{{collection}}":[{{rows}},{"id":1}]}""",
+            $$"""{"{{collection}}":[{"id":1,"ID":2}]}"""
+        })
+        {
+            _loadResponse = invalid;
+            var html = WebUtility.HtmlDecode(await Page(client, path));
+            Assert.Contains("Consulta indisponível", html);
+            Assert.DoesNotContain(empty, html);
+            Assert.DoesNotContain("private-marker", html);
+            Assert.DoesNotContain(path + "/Details/", html);
+            Assert.DoesNotContain("rel=\"next\"", html);
+            using var detail = await client.GetAsync(path + "/Details/1", _token);
+            Assert.Equal(HttpStatusCode.NotFound, detail.StatusCode);
+            if (module == "Catra")
+            {
+                using var preview = await client.GetAsync(path + "/Delete/1", _token);
+                Assert.Equal(HttpStatusCode.NotFound, preview.StatusCode);
+            }
+        }
+
+        _loadResponse = $$"""{"{{collection}}":[]}""";
+        var confirmed = WebUtility.HtmlDecode(await Page(client, path));
+        Assert.Contains(empty, confirmed);
+        Assert.DoesNotContain("Consulta indisponível", confirmed);
+        _loadResponse = $$"""{"metadata":[],"{{collection}}":[{{rows}},{"id":101}]}""";
+        var recovered = await Page(client, path);
+        Assert.Contains(path + "/Details/100\"", recovered);
+        Assert.DoesNotContain(path + "/Details/101\"", recovered);
+        Assert.Contains("rel=\"next\"", recovered);
+        Assert.DoesNotContain("/destroy_objects.fcgi", _devicePosts);
+        Assert.DoesNotContain("/execute_actions.fcgi", _devicePosts);
+    }
+
+    [Theory]
     [InlineData("Groups", "groups")]
     [InlineData("Users", "users")]
     [InlineData("Cards", "cards")]

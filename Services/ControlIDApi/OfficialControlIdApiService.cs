@@ -298,10 +298,14 @@ namespace Integracao.ControlID.PoC.Services.ControlIDApi
             return null;
         }
 
-        internal async Task<(OfficialApiInvocationResult Result, JsonElement Rows)> LoadValidatedObjectsAsync(
-            object payload, string name)
+        internal Task<(OfficialApiInvocationResult Result, JsonElement Rows)> LoadValidatedObjectsAsync(
+            object payload, string name, CancellationToken cancellationToken = default)
+            => LoadValidatedObjectsDirectAsync(GetDeviceAddress(), GetSessionString(), payload, name, cancellationToken);
+
+        internal async Task<(OfficialApiInvocationResult Result, JsonElement Rows)> LoadValidatedObjectsDirectAsync(
+            string deviceAddress, string sessionString, object payload, string name, CancellationToken cancellationToken)
         {
-            var (result, document) = await LoadValidatedObjectsAsync(payload, root =>
+            var (result, document) = await ReadJsonAsync("load-objects", deviceAddress, sessionString, payload, "", cancellationToken, root =>
             {
                 RequireObjectArray(root, name);
                 return name;

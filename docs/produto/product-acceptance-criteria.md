@@ -489,6 +489,15 @@ dispara o segundo clique ao observar o primeiro aviso. A área de transferência
 
 ## Falhas sem confirmação de resultado
 
+**Históricos.** Ao consultar acessos, alterações ou eventos da catraca, uma
+coleção válida e vazia deve mostrar o estado vazio sem alerta. Se a coleção
+estiver ausente ou tiver IDs duplicados, a tela deve indicar indisponibilidade,
+sem contagem zero, detalhes ou próxima página. A prévia de exclusão de evento
+ambíguo não deve abrir. Eventos e contadores da catraca são leituras distintas:
+um resultado HTTP inválido em uma delas não invalida a outra.
+Testes: `History_reads_distinguish_invalid_empty_and_confirmed_pages` e
+`Unconfirmed_counters_do_not_hide_confirmed_events`.
+
 **Consulta de cadastros.** Dada uma sessão conectada, quando a consulta de usuários,
 dispositivos, cartões, QR Codes, grupos ou regras de acesso não confirmar a coleção,
 a tela deve indicar “Consulta indisponível”, sem contagem zero, mensagem de lista

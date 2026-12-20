@@ -7,7 +7,7 @@
         Eyebrow = "Dispositivo e infraestrutura",
         Title = "Logs de acesso",
         Description = "Use os filtros para localizar eventos específicos e abrir o detalhe de cada ocorrência capturada pela PoC.",
-        BadgeText = $"{(Model.AccessLogs?.Count() ?? 0)} eventos",
+        BadgeText = string.IsNullOrEmpty(Model.ErrorMessage) ? $"{(Model.AccessLogs?.Count() ?? 0)} eventos" : "Consulta indisponível",
         BadgeTone = "neutral"
     };
 }
@@ -54,7 +54,7 @@
 
     @if (!string.IsNullOrEmpty(Model.ErrorMessage))
     {
-        <div class="alert alert-danger">@Model.ErrorMessage</div>
+        <div class="alert alert-danger" role="alert">@Model.ErrorMessage</div>
     }
 
     <section class="app-surface-card app-page-section">

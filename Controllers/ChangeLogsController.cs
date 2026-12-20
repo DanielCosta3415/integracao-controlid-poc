@@ -37,14 +37,11 @@ namespace Integracao.ControlID.PoC.Controllers
                 model.ChangeLogs = (await LoadChangeLogsAsync())
                     .OrderByDescending(log => log.Timestamp ?? DateTime.MinValue)
                     .ToList();
-
-                if (model.ChangeLogs.Count == 0)
-                    model.ErrorMessage = "Nenhum log de alteração encontrado.";
             }
             catch (Exception ex)
             {
                 model.ErrorMessage = SecurityTextHelper.BuildSafeUserMessage("Erro ao consultar logs de alterações", ex);
-                _logger.LogError(ex, "Erro ao consultar logs de alterações.");
+                _logger.LogError("Erro ao consultar logs de alterações ({ExceptionType}).", ex.GetType().Name);
             }
 
             return View(model);
@@ -66,7 +63,7 @@ namespace Integracao.ControlID.PoC.Controllers
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Erro ao consultar detalhes do log de alteração.");
+                _logger.LogError("Erro ao consultar detalhes do log de alteração ({ExceptionType}).", ex.GetType().Name);
             }
 
             return NotFound();
@@ -78,14 +75,11 @@ namespace Integracao.ControlID.PoC.Controllers
                 ? new { @object = "change_logs", where = new { change_logs = new { id = id.Value } } }
                 : new { @object = "change_logs" };
 
-            var (result, document) = await _officialApi.InvokeJsonAsync("load-objects", payload);
+            var (result, rows) = await _officialApi.LoadValidatedObjectsAsync(payload, "change_logs", HttpContext.RequestAborted);
             if (!result.Success)
                 throw new InvalidOperationException(BuildErrorMessage("Erro ao consultar logs de alterações", result));
 
-            if (document == null)
-                return [];
-
-            return ExtractArray(document.RootElement, "change_logs")
+            return rows.EnumerateArray()
                 .Where(row => !id.HasValue || GetNullableInt64(row, "id") == id.Value)
                 .Select(MapChangeLog)
                 .ToList();
@@ -106,14 +100,6 @@ namespace Integracao.ControlID.PoC.Controllers
                 Description = GetString(element, "description", "details", "info") ?? string.Empty,
                 CreatedAt = timestamp
             };
-        }
-
-        private static IEnumerable<JsonElement> ExtractArray(JsonElement root, string propertyName)
-        {
-            if (root.TryGetProperty(propertyName, out var array) && array.ValueKind == JsonValueKind.Array)
-                return array.EnumerateArray();
-
-            return [];
         }
 
         private static string BuildErrorMessage(string prefix, OfficialApiInvocationResult result)
