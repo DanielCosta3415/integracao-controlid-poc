@@ -95,6 +95,7 @@ namespace Integracao.ControlID.PoC.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         [Authorize(Roles = AppSecurityRoles.Administrator)]
+        [Services.Security.SingleSubmission]
         public async Task<IActionResult> Create(OfficialObjectsViewModel model)
         {
             model.ActiveSection = "create";
@@ -123,6 +124,7 @@ namespace Integracao.ControlID.PoC.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         [Authorize(Roles = AppSecurityRoles.Administrator)]
+        [Services.Security.SingleSubmission]
         public async Task<IActionResult> CreateOrModify(OfficialObjectsViewModel model)
         {
             model.ActiveSection = "upsert";

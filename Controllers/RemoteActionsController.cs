@@ -71,6 +71,7 @@ namespace Integracao.ControlID.PoC.Controllers
         // POST: /RemoteActions/Execute
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Services.Security.SingleSubmission]
         public async Task<IActionResult> Execute(RemoteActionExecuteViewModel model)
         {
             if (!ModelState.IsValid)

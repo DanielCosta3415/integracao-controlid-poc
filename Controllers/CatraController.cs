@@ -138,6 +138,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Services.Security.SingleSubmission]
         public async Task<IActionResult> Open(CatraOpenViewModel model)
         {
             if (!_officialApi.TryGetConnection(out _, out _))

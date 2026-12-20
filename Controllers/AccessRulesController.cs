@@ -78,6 +78,7 @@ namespace Integracao.ControlID.PoC.Controllers
         // POST: /AccessRules/Create
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Services.Security.SingleSubmission]
         public async Task<IActionResult> Create(AccessRuleEditViewModel model)
         {
             if (!ModelState.IsValid)

@@ -129,6 +129,7 @@ ou [a regra e o cartão](../operacao/troubleshooting-controlid.md#regras-de-aces
 | 403 | Papel insuficiente, origem/IP ou assinatura não permitida | Não remover a proteção; corrigir identidade/topologia. |
 | 404 | Rota, ID local ou endpoint não encontrado | Conferir método, caminho e versão. |
 | 408 | Tempo limite representado pelo equipamento/proxy | Diagnosticar rede e disponibilidade. |
+| 409 | Formulário de cadastro ou acionamento já enviado | Consulte o estado no equipamento. Esse conflito local não confirma o resultado da primeira tentativa. Só abra outro formulário se decidir iniciar uma nova operação. |
 | 409 | Repetição de nonce, conflito de resultado/evento Push ou titular ambíguo na exportação | Identificar a rota: usar nonce novo quando aplicável, conciliar o Push ou refinar pelo ID da conta. Não reenviar escrita às cegas. |
 | 413 | Corpo ou resposta acima do limite | Reduzir lote/mídia ou revisar limite com justificativa. |
 | 429 | Limitação de taxa ou fila de sessão e formulários cheia | Aguarde a operação em andamento, confira o estado e reabra o formulário antes de decidir se deve repetir o envio. Caso contrário, investigue o volume e a origem das chamadas. |

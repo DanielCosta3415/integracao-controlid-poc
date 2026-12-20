@@ -120,6 +120,7 @@ namespace Integracao.ControlID.PoC.Controllers
         /// <returns>View atualizada com resposta oficial ou erro sanitizado.</returns>
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Services.Security.SingleSubmission]
         public async Task<IActionResult> ApplyPro(OperationModesViewModel model)
         {
             model.ActiveSection = "pro";
@@ -174,6 +175,7 @@ namespace Integracao.ControlID.PoC.Controllers
         /// <returns>View atualizada com resposta oficial ou erro sanitizado.</returns>
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Services.Security.SingleSubmission]
         public async Task<IActionResult> ApplyEnterprise(OperationModesViewModel model)
         {
             model.ActiveSection = "enterprise";

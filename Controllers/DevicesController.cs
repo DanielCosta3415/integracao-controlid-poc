@@ -79,6 +79,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Services.Security.SingleSubmission]
         public async Task<IActionResult> Create(DeviceEditViewModel model)
         {
             if (!ModelState.IsValid)

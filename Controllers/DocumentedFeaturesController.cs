@@ -72,6 +72,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Services.Security.SingleSubmission]
         public async Task<IActionResult> OnlineMode(DocumentedFeaturesViewModel model)
         {
             model.ActiveSection = "online";

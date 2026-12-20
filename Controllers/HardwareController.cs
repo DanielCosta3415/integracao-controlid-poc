@@ -245,6 +245,7 @@ namespace Integracao.ControlID.PoC.Controllers
         // POST: /Hardware/RelayAction
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Services.Security.SingleSubmission]
         public async Task<IActionResult> RelayAction(RelayActionViewModel model)
         {
             if (!ModelState.IsValid)

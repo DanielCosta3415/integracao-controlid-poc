@@ -268,6 +268,7 @@ namespace Integracao.ControlID.PoC.Controllers
         // POST: /Config/Create
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Services.Security.SingleSubmission]
         public async Task<IActionResult> Create(ConfigEditViewModel model)
         {
             if (!ModelState.IsValid)

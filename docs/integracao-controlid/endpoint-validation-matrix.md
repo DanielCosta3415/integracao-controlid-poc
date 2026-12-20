@@ -50,6 +50,14 @@ nem comprova o formato da imagem recebida.
 
 Antes da bancada, execute o [ensaio sintético](../primeiros-passos/validation-without-device.md).
 
+Para avaliar reenvios, use primeiro os testes de
+[cadastro e acionamento](../produto/product-acceptance-criteria.md#reenvio-de-formulários-de-cadastro-e-acionamento).
+Na bancada isolada e autorizada, use um cadastro fictício e confira a
+contagem de registros e chamadas antes e depois de reenviar o mesmo
+formulário. Espere um único envio ao dispositivo e HTTP 409 local na
+repetição. Se o primeiro resultado for incerto, interrompa e concilie o
+estado. Não reproduza o ensaio em portas ou catracas em operação.
+
 Na bancada autorizada, abra um formulário de login sem preenchê-lo. Em outra
 aba do mesmo navegador, reconecte-se. Na primeira, use apenas dados fictícios
 e confirme HTTP 400 local e ausência de chamada a `/login.fcgi` no intervalo

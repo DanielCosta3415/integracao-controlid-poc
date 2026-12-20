@@ -11,7 +11,7 @@ internal sealed class DeviceFormContext : IAntiforgeryAdditionalDataProvider
     internal static void Renew(ISession session) => session.SetString(Key, Guid.NewGuid().ToString("N"));
 
     public string GetAdditionalData(HttpContext context) =>
-        context.Features.Get<ISessionFeature>()?.Session.GetString(Key) ?? string.Empty;
+        $"{context.Features.Get<ISessionFeature>()?.Session.GetString(Key)}:{Guid.NewGuid():N}";
 
     public bool ValidateAdditionalData(HttpContext context, string additionalData)
     {
@@ -21,6 +21,11 @@ internal sealed class DeviceFormContext : IAntiforgeryAdditionalDataProvider
             && string.Equals(route["action"] as string, "LocalLogout", StringComparison.Ordinal))
             return true;
 
-        return string.Equals(additionalData, GetAdditionalData(context), StringComparison.Ordinal);
+        var generation = context.Session.GetString(Key) ?? string.Empty;
+        if (!additionalData.StartsWith(generation + ":", StringComparison.Ordinal))
+            return false;
+
+        context.Items[typeof(SingleSubmissionAttribute)] = additionalData[(generation.Length + 1)..];
+        return true;
     }
 }

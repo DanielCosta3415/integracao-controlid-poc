@@ -83,6 +83,7 @@ namespace Integracao.ControlID.PoC.Controllers
         // POST: /QRCodes/Create
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Services.Security.SingleSubmission]
         public async Task<IActionResult> Create(QRCodeEditViewModel model)
         {
             if (!ModelState.IsValid)

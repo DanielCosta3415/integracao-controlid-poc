@@ -77,6 +77,7 @@ namespace Integracao.ControlID.PoC.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Services.Security.SingleSubmission]
         public async Task<IActionResult> Create(UserEditViewModel model)
         {
             if (!ModelState.IsValid)

@@ -76,6 +76,7 @@ namespace Integracao.ControlID.PoC.Controllers
         // POST: /Groups/Create
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Services.Security.SingleSubmission]
         public async Task<IActionResult> Create(GroupEditViewModel model)
         {
             if (!ModelState.IsValid)

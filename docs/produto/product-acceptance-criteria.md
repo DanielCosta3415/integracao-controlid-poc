@@ -487,6 +487,25 @@ O teste em `tests/Integracao.ControlID.PoC.E2E/CriticalJourneysTests.Interaction
 dispara o segundo clique ao observar o primeiro aviso. A área de transferência
 é simulada; o teste não altera o conteúdo copiado pelo usuário.
 
+## Reenvio de formulários de cadastro e acionamento
+
+Dado um formulário já submetido, quando a mesma referência é reenviada à
+mesma ação protegida na sessão, então a PoC responde com HTTP 409 sem nova
+chamada ao equipamento, inclusive após perda de resposta. Um formulário
+novo permite outra decisão com os mesmos dados. A reserva antecede a ação:
+mesmo um erro de preenchimento pode exigir o formulário reapresentado.
+
+Escopo: ações MVC de criação marcadas com `SingleSubmission`, criação ou
+alteração de objetos oficiais, configuração on-line e aplicação dos modos
+Pro e Enterprise, abertura de catraca, acionamento de saída e
+execução de ação remota. Não abrange todo o catálogo manual nem oferece
+execução única no dispositivo. A sessão guarda as últimas 16 referências
+aleatórias por ação, sem dados do formulário. A proteção depende da
+persistência da sessão e da fila local; não cobre perda de estado, outras
+sessões, réplicas ou referências que saíram da janela.
+
+Evidência: [testes de reenvio](../../tests/Integracao.ControlID.PoC.Tests/Frontend/ConnectedApplicationTests.FormReplay.cs).
+
 ## Formulários em abas antigas
 
 Dado um formulário aberto antes de uma nova conexão, de um novo login no
