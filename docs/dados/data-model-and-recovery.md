@@ -280,6 +280,27 @@ uma aceitação, um conflito e um único registro após o reinício. Isso não g
 gravações simultâneas no SQLite nem deduplicação após expurgo do recibo ou
 restauração de uma cópia anterior ao evento. Não equivale a um ensaio físico.
 
+### Interrupção do processo após a confirmação HTTP
+
+Após compilar, execute o [teste de recuperação de callbacks](../../tests/Integracao.ControlID.PoC.Tests/Frontend/SignedCallbackProcessTests.cs):
+
+```powershell
+dotnet test tests/Integracao.ControlID.PoC.Tests --no-build --filter FullyQualifiedName~SignedCallbackProcessTests
+```
+
+O teste inicia a PoC em uma porta local dinâmica, com banco e chaveiro
+temporários. Uma falha de gravação induzida no SQLite deve produzir HTTP 500
+sem recibos nas rotas de identificação, sinal de vida e notificação de cartão.
+Após remover a falha, o mesmo processo deve aceitar as três solicitações
+assinadas originais (HTTP 200). O teste encerra o processo abruptamente e
+confere os registros por uma conexão somente de leitura.
+
+No segundo processo, repetir as solicitações deve produzir HTTP 409 sem
+alterar os três recibos. Uma notificação de cartão com novo nonce deve gerar
+um quarto registro, legível após outra interrupção. O ensaio não simula
+queda de energia, interrupção durante o commit nem a política de reenvio
+do firmware.
+
 ### Reinicialização do servidor web
 
 Para validar a fila pela camada HTTP sem navegador, execute após compilar:
