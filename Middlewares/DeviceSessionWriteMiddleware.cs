@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 
 namespace Integracao.ControlID.PoC.Middlewares;
@@ -14,7 +15,10 @@ public sealed class DeviceSessionWriteMiddleware(RequestDelegate next, IOptions<
 
     public async Task InvokeAsync(HttpContext context)
     {
-        if (context.GetEndpoint()?.Metadata.GetMetadata<DeviceSessionWriteAttribute>() == null ||
+        // Ordene o envio do formulário antes de carregar a sessão e validar o contexto do equipamento.
+        var metadata = context.GetEndpoint()?.Metadata ?? EndpointMetadataCollection.Empty;
+        if ((metadata.GetMetadata<DeviceSessionWriteAttribute>() == null &&
+             metadata.GetMetadata<ValidateAntiForgeryTokenAttribute>() == null) ||
             !context.Request.Cookies.TryGetValue(options.Value.Cookie.Name!, out var cookie))
         {
             await next(context);

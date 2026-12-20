@@ -39,7 +39,11 @@ equipamento Control iD.
 
 Na mesma instância, as ações marcadas com `DeviceSessionWriteAttribute`
 (conectar, autenticar no equipamento, validar, limpar e encerrar a sessão
-local ou remota) compartilham uma fila por faixa de cookies de sessão.
+local ou remota) compartilham uma fila por faixa de cookies de sessão com
+os formulários MVC marcados com `ValidateAntiForgeryTokenAttribute`.
+Isso inclui formulários locais: um envio demorado pode atrasar outro na
+mesma faixa. O formulário em espera passa pela validação antifalsificação
+com o estado atualizado; a fila não elimina envios duplicados válidos.
 A proteção começa antes de `UseSession` e termina após a persistência, para
 que uma validação atrasada não sobrescreva um login posterior. Novas ações
 que escrevam nesse estado também devem receber o atributo.
@@ -47,10 +51,11 @@ que escrevam nesse estado também devem receber o atributo.
 São 1.024 faixas, cada uma com uma operação em execução e uma em espera.
 O excesso recebe HTTP 429 sem efetuar a ação. A espera respeita o cancelamento
 da requisição e depende da duração da operação anterior. Cookies distintos
-podem disputar a mesma faixa sem compartilhar dados. Leituras, requisições
+podem disputar a mesma faixa sem compartilhar dados. Rotas sem essas marcações, requisições
 sem cookie de sessão e processos distintos não são coordenados. Não extrapole
 essa garantia para várias réplicas. Teste de integração:
-`DelayedExpiry_CannotOverwriteNewLogin_WhenAnotherWriteIsQueued`.
+`DelayedExpiry_CannotOverwriteNewLogin_WhenAnotherWriteIsQueued` e
+`Device_forms_and_login_are_ordered_before_reading_session`.
 
 ## Método
 

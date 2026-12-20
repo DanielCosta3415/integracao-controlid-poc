@@ -131,7 +131,7 @@ ou [a regra e o cartão](../operacao/troubleshooting-controlid.md#regras-de-aces
 | 408 | Tempo limite representado pelo equipamento/proxy | Diagnosticar rede e disponibilidade. |
 | 409 | Repetição de nonce, conflito de resultado/evento Push ou titular ambíguo na exportação | Identificar a rota: usar nonce novo quando aplicável, conciliar o Push ou refinar pelo ID da conta. Não reenviar escrita às cegas. |
 | 413 | Corpo ou resposta acima do limite | Reduzir lote/mídia ou revisar limite com justificativa. |
-| 429 | Limitação de taxa ou fila de alterações de sessão cheia | Se houver uma operação de sessão em andamento, aguarde sua conclusão e confira o estado antes de tentar novamente. Caso contrário, investigue o volume e a origem das chamadas. |
+| 429 | Limitação de taxa ou fila de sessão e formulários cheia | Aguarde a operação em andamento, confira o estado e reabra o formulário antes de decidir se deve repetir o envio. Caso contrário, investigue o volume e a origem das chamadas. |
 | 500 | Erro interno não tratado | Usar correlação, registros seguros e procedimento de incidente. |
 | 502 | Resposta externa inválida ou acima do contrato do gateway/invocador | Preservar metadados e comparar firmware. |
 | 503 | Dependência, SQLite ou circuito indisponível | Restabelecer dependência e validar prontidão. |

@@ -8,6 +8,62 @@ namespace Integracao.ControlID.PoC.Tests.Frontend;
 
 public sealed partial class ConnectedApplicationTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Device_forms_and_login_are_ordered_before_reading_session(bool loginFirst)
+    {
+        using var factory = new PocWebApplicationFactory();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        const string login = "/login.fcgi";
+        const string create = "/create_objects.fcgi";
+        var active = false;
+        using var app = WithDevice(factory, new Stub(), delayAt: loginFirst ? login : create, delayValidation: () =>
+        {
+            if (!active)
+                return Task.CompletedTask;
+            entered.TrySetResult();
+            return release.Task;
+        });
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var password = await ConnectAdministratorAsync(client);
+        var loginForm = PostForm(await Page(client, "/Auth/Login"), "/Auth/Login");
+        var createForm = PostForm(await Page(client, "/Groups/Create"), "/Groups/Create");
+        Task<HttpResponseMessage> Send(bool authenticate)
+        {
+            var form = authenticate ? loginForm : createForm;
+            Dictionary<string, string> fields = authenticate
+                ? new() { ["Username"] = "fixture", ["Password"] = password }
+                : new() { ["Name"] = "SyntheticGroup" };
+            fields["__RequestVerificationToken"] = AntiforgeryToken(form);
+            return client.PostAsync(FormAction(form), new FormUrlEncodedContent(fields), _token);
+        }
+
+        _devicePosts.Clear();
+        active = true;
+        var first = Send(loginFirst);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), _token);
+        var second = Send(!loginFirst);
+        var third = Send(!loginFirst);
+        try
+        {
+            var overflow = await Task.WhenAny(second, third).WaitAsync(TimeSpan.FromSeconds(5), _token);
+            Assert.Equal(HttpStatusCode.TooManyRequests, (await overflow).StatusCode);
+            Assert.Equal(loginFirst ? login : create, Assert.Single(_devicePosts));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        using var initial = await first;
+        using var a = await second;
+        using var b = await third;
+        Assert.Equal(HttpStatusCode.Redirect, initial.StatusCode);
+        Assert.Single(new[] { a, b }, response => response.StatusCode == (loginFirst ? HttpStatusCode.BadRequest : HttpStatusCode.Redirect));
+        Assert.Equal(loginFirst ? new[] { login } : new[] { create, login }, _devicePosts.ToArray());
+    }
+
     [Fact]
     public async Task Stale_device_context_allows_local_logout_only_with_valid_antiforgery()
     {

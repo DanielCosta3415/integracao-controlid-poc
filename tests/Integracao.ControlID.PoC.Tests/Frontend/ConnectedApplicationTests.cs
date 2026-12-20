@@ -24,10 +24,11 @@ public sealed partial class ConnectedApplicationTests
     private string? _loadResponse;
 
     private WebApplicationFactory<Program> WithDevice(PocWebApplicationFactory factory, Stub runtime,
-        Action<HttpRequest, byte[]>? observe = null, Func<Task>? delayValidation = null, string? loseResponseAt = null) =>
+        Action<HttpRequest, byte[]>? observe = null, Func<Task>? delayValidation = null, string? loseResponseAt = null,
+        string delayAt = "/session_is_valid.fcgi") =>
         factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
             services.AddHttpClient(OfficialApiInvokerService.HttpClientName)
-                .ConfigurePrimaryHttpMessageHandler(sp => new DeviceHandler(runtime, sp, _devicePosts, observe, delayValidation, loseResponseAt, () => _loadResponse))));
+                .ConfigurePrimaryHttpMessageHandler(sp => new DeviceHandler(runtime, sp, _devicePosts, observe, delayValidation, delayAt, loseResponseAt, () => _loadResponse))));
 
     [Theory]
     [InlineData("AccessLogs", "access_logs", "Nenhum registro de acesso")]
@@ -471,7 +472,7 @@ public sealed partial class ConnectedApplicationTests
 
     private sealed class DeviceHandler(Stub runtime, IServiceProvider services,
         System.Collections.Concurrent.ConcurrentQueue<string> posts, Action<HttpRequest, byte[]>? observe,
-        Func<Task>? delayValidation, string? loseResponseAt, Func<string?> loadResponse) : HttpMessageHandler
+        Func<Task>? delayValidation, string delayAt, string? loseResponseAt, Func<string?> loadResponse) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -495,7 +496,7 @@ public sealed partial class ConnectedApplicationTests
             context.Response.Body = output;
             context.RequestAborted = cancellationToken;
             var scenario = await ControlIdDeviceStub::StubScenarioResponder.TryCreateAsync(context, arrival.Scenario, uri.AbsolutePath);
-            if (delayValidation != null && uri.AbsolutePath == "/session_is_valid.fcgi")
+            if (delayValidation != null && uri.AbsolutePath == delayAt)
                 await delayValidation().WaitAsync(cancellationToken);
             var result = scenario ?? Router.Route(context.Request, uri.AbsolutePath, json, arrival);
             await result.ExecuteAsync(context);

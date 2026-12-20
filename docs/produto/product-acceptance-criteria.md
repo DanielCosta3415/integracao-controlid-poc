@@ -500,6 +500,12 @@ Evidência: testes HTTP de login, criação, edição, exclusão e saída local 
 [ConnectedApplicationTests.DeviceSession.cs](../../tests/Integracao.ControlID.PoC.Tests/Frontend/ConnectedApplicationTests.DeviceSession.cs).
 O controle não cancela operações já iniciadas.
 
+Na mesma instância e com o mesmo cookie de sessão, se o login no equipamento
+entrar primeiro na fila e for bem-sucedido, o cadastro antigo em espera deve
+receber HTTP 400 sem chegar ao destino. Se o cadastro entrar primeiro, o login
+deve aguardar a conclusão da requisição. Nos dois casos, com uma operação
+ativa e outra em espera, a terceira recebe HTTP 429 sem chamada ao equipamento.
+
 ## Falhas sem confirmação de resultado
 
 **Edição por ID.** Nos formulários de usuários, grupos, dispositivos, cartões,
