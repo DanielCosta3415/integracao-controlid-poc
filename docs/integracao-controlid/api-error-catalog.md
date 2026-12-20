@@ -187,6 +187,12 @@ Referência: [cadastro remoto](https://www.controlid.com.br/docs/access-api-pt/a
 
 ## Resposta inesperada
 
+No formulário de relé, a PoC só informa que a API respondeu se receber HTTP 200
+com um objeto JSON sem `error`. Quando presentes, os indicadores `success` e
+`executed` devem ser booleanos verdadeiros. Essa é uma verificação defensiva
+local, não uma exigência de que todo firmware envie esses campos. Uma resposta
+inconclusiva não prova que a saída permaneceu inativa.
+
 Quando o fluxo espera JSON e recebe outro conteúdo:
 
 1. registre status, tipo de mídia de `Content-Type` sem parâmetros, tamanho, rota sem consulta, firmware e correlação;

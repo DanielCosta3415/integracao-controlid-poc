@@ -138,6 +138,10 @@ tempo com outro gerenciador pode sobrescrever dados ou gerar divergências.
 
 ## Reconciliação operacional
 
+No acionamento do relé, a resposta da API documenta a comunicação, não a
+posição física da porta. Reconcilie o comando com o sensor ou com a observação
+local autorizada; não reenvie o comando para descobrir se o primeiro teve efeito.
+
 | Verificação | Evidência esperada |
 | --- | --- |
 | Sessão | `session_is_valid.fcgi` válido para o equipamento correto. |

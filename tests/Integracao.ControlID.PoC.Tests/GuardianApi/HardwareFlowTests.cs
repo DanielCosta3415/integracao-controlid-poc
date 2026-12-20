@@ -130,6 +130,28 @@ public class HardwareFlowTests
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.OK, """{"success":false,"executed":true}""")]
+    [InlineData(HttpStatusCode.OK, """{"executed":false,"executed":true}""")]
+    [InlineData(HttpStatusCode.OK, """{"success":"true"}""")]
+    [InlineData(HttpStatusCode.OK, """{"error":"private-marker"}""")]
+    [InlineData(HttpStatusCode.OK, "[]")]
+    [InlineData(HttpStatusCode.OK, "{")]
+    [InlineData(HttpStatusCode.OK, "")]
+    [InlineData(HttpStatusCode.Accepted, "{}")]
+    public async Task Relay_does_not_confirm_negative_or_inconclusive_response(HttpStatusCode status, string payload)
+    {
+        var scenario = new DeviceScenario();
+        scenario.Handler.EnqueueJson(payload, status);
+        var controller = CreateController(scenario);
+        await controller.RelayAction(new() { DoorNumber = 3 });
+        Assert.Equal("danger", controller.TempData["StatusType"]);
+        var message = Assert.IsType<string>(controller.TempData["StatusMessage"]);
+        Assert.Contains("antes de repetir", message);
+        Assert.DoesNotContain("private-marker", message);
+        Assert.Single(scenario.Handler.Requests);
+    }
+
+    [Theory]
     [InlineData(HttpStatusCode.OK, "success")]
     [InlineData(HttpStatusCode.BadRequest, "danger")]
     public async Task Relay_targets_only_requested_door_and_reports_outcome(HttpStatusCode status, string expected)

@@ -299,8 +299,10 @@ Siga [equipment-contingency-runbook.md](equipment-contingency-runbook.md) para c
 2. Verifique número de porta, sentido, relé, SecBox e tempo configurado.
 3. Confirme licença, modo e firmware.
 4. Observe sensor/relé e evento de Monitor, não apenas HTTP 2xx.
-5. Revise cabeamento e alimentação com responsável físico.
-6. Não repita indiscriminadamente; uma segunda execução pode liberar acesso.
+5. Se a PoC não confirmar o comando, consulte o estado da saída antes de
+   qualquer nova tentativa. Uma perda de resposta pode ocorrer após o acionamento.
+6. Revise cabeamento e alimentação com responsável físico.
+7. Não repita indiscriminadamente; uma segunda execução pode liberar acesso.
 
 ## Verificações da PoC
 

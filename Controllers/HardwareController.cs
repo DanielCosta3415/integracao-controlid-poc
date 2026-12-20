@@ -283,20 +283,51 @@ namespace Integracao.ControlID.PoC.Controllers
                     }
                 });
 
-                if (!result.Success)
-                    throw new InvalidOperationException(BuildErrorMessage(result, "Erro ao abrir a saída"));
+                if (!HasRelayAcknowledgement(result))
+                {
+                    TempData["StatusMessage"] = "Não foi possível confirmar o comando. Confira o estado da saída antes de repetir.";
+                    TempData["StatusType"] = "danger";
+                    return RedirectToAction(nameof(Status));
+                }
 
-                TempData["StatusMessage"] = "Saída acionada com sucesso.";
+                TempData["StatusMessage"] = "A API respondeu ao comando. Confira o acionamento físico da saída.";
                 TempData["StatusType"] = "success";
             }
             catch (Exception ex)
             {
-                TempData["StatusMessage"] = SecurityTextHelper.BuildSafeUserMessage("Erro ao abrir a saída", ex);
+                TempData["StatusMessage"] = "Não foi possível confirmar o comando. Confira o estado da saída antes de repetir.";
                 TempData["StatusType"] = "danger";
-                _logger.LogError(ex, "Erro ao abrir a saída remota.");
+                _logger.LogError("Erro ao abrir a saída remota: {FailureType}.", ex.GetType().Name);
             }
 
             return RedirectToAction(nameof(Status));
+        }
+
+        // A resposta HTTP não é uma leitura do sensor. O simulador fornece
+        // indicadores opcionais; não exija que todo firmware os envie.
+        private static bool HasRelayAcknowledgement(OfficialApiInvocationResult result)
+        {
+            if (!result.Success || result.StatusCode != 200 || result.ResponseBodyIsBase64)
+                return false;
+
+            try
+            {
+                using var document = JsonDocument.Parse(result.ResponseBody);
+                if (document.RootElement.ValueKind != JsonValueKind.Object)
+                    return false;
+
+                foreach (var field in document.RootElement.EnumerateObject())
+                {
+                    if (field.NameEquals("error") ||
+                        ((field.NameEquals("success") || field.NameEquals("executed")) && field.Value.ValueKind != JsonValueKind.True))
+                        return false;
+                }
+                return true;
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
         }
 
         // POST: /Hardware/RereadLeds

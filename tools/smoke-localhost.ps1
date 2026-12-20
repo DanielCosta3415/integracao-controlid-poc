@@ -361,6 +361,13 @@ function Submit-FormsFromPage {
     $forms = Get-HtmlForms $response.Content
     $context = New-SmokeContext
     $requiredFound = $false
+    if ($RequiredAction -eq '/Hardware/RelayAction') {
+        $forms = @($forms | Where-Object { $_.Method -eq 'POST' -and $_.Action -eq $RequiredAction })
+        if ($forms.Count -ne 1 -or $forms[0].Fields.Name -notcontains 'DoorNumber') {
+            Add-Result $Phase $Path "FAIL" "Formulário de relé ausente, incompleto ou duplicado."
+            return
+        }
+    }
 
     foreach ($form in $forms) {
         if ($form.Method -ne "POST") {
@@ -388,6 +395,13 @@ function Submit-FormsFromPage {
         # O painel compartilhado aparece em todas as telas. Reconectar renova
         # DeviceFormContext e invalida os demais formulários da mesma resposta.
         $actionPath = ([Uri]$targetUrl).AbsolutePath
+        if ($actionPath -eq '/Hardware/RelayAction') {
+            if ($RequiredAction -ne $actionPath) {
+                Add-Result $Phase $Path "FAIL" "Formulário de relé fora da página esperada."
+                continue
+            }
+            $payload['DoorNumber'] = '1'
+        }
         if ($actionPath -eq "/Home/ConnectToDevice" -and $RequiredAction -ne $actionPath) {
             continue
         }
@@ -410,6 +424,10 @@ function Submit-FormsFromPage {
                 -not (Test-SmokeSessionFeedback $postResponse.Content)) {
                 Add-Result $Phase $targetUrl "FAIL" "O simulador não confirmou a validade da sessão."
                 continue
+            }
+            if ($actionPath -eq '/Hardware/RelayAction' -and
+                [Net.WebUtility]::HtmlDecode($postResponse.Content) -notmatch '<div class="alert alert-success">A API respondeu ao comando\. Confira o acionamento físico da saída\.</div>') {
+                throw "A tela não confirmou a resposta da API ao comando simulado."
             }
             Add-Result $Phase $targetUrl "PASS" "POST $($postResponse.StatusCode)"
         }
@@ -699,6 +717,12 @@ function Invoke-CrudLifecycle {
                     'Devices' { $body.Name = $marker; $body.Ip = '192.0.2.31' }
                     'AccessRules' { $body.Name = $marker; $body.Type = '1'; $body.Priority = '37' }
                     'Groups' { $body.Name = $marker }
+                    'Config' {
+                        $body.Group = 'synthetic'
+                        $body.Key = 'smoke'
+                        $body.Value = $marker
+                        $expected = "<td>$marker</td>"
+                    }
                 }
                 foreach ($name in $body.Keys) {
                     if ($fields.Name -notcontains $name) { throw "Campo esperado ausente: $name." }
@@ -706,7 +730,7 @@ function Invoke-CrudLifecycle {
             }
             $response = Invoke-WebRequest -Uri "$AppUrl$path" -Method Post -WebSession $webSession -UseBasicParsing -ContentType 'application/x-www-form-urlencoded' -Body $body
             $verb = @{ Create = 'criad[oa]'; Edit = 'atualizad[oa]'; Delete = 'excluíd[oa]' }[$stage]
-            $feedback = [regex]::Match($response.Content, '<div class="alert alert-success" role="status">([^<]+)</div>')
+            $feedback = [regex]::Match($response.Content, '<div class="alert alert-success"(?: role="status")?>([^<]+)</div>')
             if ([Net.WebUtility]::HtmlDecode($feedback.Groups[1].Value) -notmatch " $verb com sucesso[!.]$") {
                 throw "Confirmação visual divergente da operação."
             }
@@ -759,6 +783,70 @@ function Invoke-CrudLifecycle {
         }
     } catch {
         Add-Result "CRUD" "/$Module/$stage" "FAIL" $_.Exception.Message
+    }
+}
+
+function Submit-Configuration {
+    param([ValidateSet('Get','Set')]$Operation, [string]$Json, [switch]$ExpectInvalid)
+
+    $page = Invoke-WebRequest "$AppUrl/Config/Official" -WebSession $webSession -UseBasicParsing
+    $path = "/Config/${Operation}Official"
+    $forms = @(Get-HtmlForms $page.Content | Where-Object { $_.Method -eq 'POST' -and $_.Action -eq $path })
+    $field = "${Operation}Payload"
+    if ($forms.Count -ne 1 -or $forms[0].Fields.Name -notcontains $field) {
+        throw "Formulário de configuração ausente ou divergente."
+    }
+    $tokens = @($forms[0].Fields | Where-Object Name -eq '__RequestVerificationToken')
+    if ($tokens.Count -ne 1 -or -not $tokens[0].Value) { throw "Token de configuração inválido." }
+    $body = @{ __RequestVerificationToken = $tokens[0].Value; $field = $Json }
+    $response = Invoke-WebRequest "$AppUrl$path" -WebSession $webSession -Method Post -UseBasicParsing -Body $body -ContentType 'application/x-www-form-urlencoded'
+    $panel = 'config-official-' + $Operation.ToLowerInvariant()
+    $values = [regex]::Matches($response.Content, "<pre id=`"$panel`"[^>]*>([^<]*)</pre>")
+    if ($ExpectInvalid) {
+        $alert = [regex]::Match($response.Content, '<div class="alert alert-danger">([^<]*)</div>')
+        if ($values.Count -or -not [Net.WebUtility]::HtmlDecode($alert.Groups[1].Value).Contains("JSON inválido em $field")) {
+            throw "JSON inválido sem rejeição explícita."
+        }
+        return
+    }
+    if ($values.Count -ne 1 -or $response.Content -match 'alert-danger') { throw "Resposta de configuração ausente ou com erro." }
+    try {
+        $general = ([Net.WebUtility]::HtmlDecode($values[0].Groups[1].Value) | ConvertFrom-Json).general
+        if ($general.show_logo -isnot [string] -or $general.beep_enabled -isnot [string]) {
+            throw "Tipo inválido."
+        }
+        return $general
+    } catch {
+        throw "Resposta sem seção general válida."
+    }
+}
+
+function Invoke-ConfigurationLifecycle {
+    $query = '{"general":{}}'
+    try {
+        $initial = Submit-Configuration Get $query
+        if ($initial.show_logo -cne '1' -or $initial.beep_enabled -cne '1') { throw "Estado inicial inesperado." }
+        foreach ($operation in @('Get','Set')) {
+            Submit-Configuration $operation '{"general":' -ExpectInvalid
+            Add-Result 'Configuration' $operation 'PASS' 'JSON incompleto rejeitado.'
+        }
+        $unchanged = Submit-Configuration Get $query
+        if ($unchanged.show_logo -cne $initial.show_logo -or $unchanged.beep_enabled -cne $initial.beep_enabled) {
+            throw "Configuração alterada após rejeição."
+        }
+        # Somente o simulador descartável: verificar a alteração e a volta ao valor inicial.
+        foreach ($value in @('0','1')) {
+            $change = @{ general = @{ show_logo = $value } } | ConvertTo-Json -Compress
+            $ack = Submit-Configuration Set $change
+            $read = Submit-Configuration Get $query
+            if ($ack.show_logo -cne $value -or $read.show_logo -cne $value -or
+                $read.beep_enabled -cne $initial.beep_enabled) {
+                throw "Confirmação ou releitura divergente."
+            }
+            Add-Result 'Configuration' "show_logo=$value" 'PASS' 'Alteração parcial confirmada por releitura.'
+        }
+    } catch {
+        Add-Result 'Configuration' '/Config/Official' 'FAIL' $_.Exception.Message
     }
 }
 
@@ -1140,12 +1228,14 @@ try {
         }
     }
 
-    foreach ($module in @('Users','Groups','Cards','BiometricTemplates','QRCodes','Devices','AccessRules')) {
+    foreach ($module in @('Users','Groups','Cards','BiometricTemplates','QRCodes','Devices','AccessRules','Config')) {
         Invoke-CrudLifecycle $module
     }
+    Invoke-ConfigurationLifecycle
+    Submit-FormsFromPage -Path '/Hardware/RelayAction' -Phase 'Forms' -RequiredAction '/Hardware/RelayAction'
     $postPages = @(
-        "/Config/Create", "/Config/Edit/1", "/Config/Delete/1", "/Config/Diagnostics", "/Config/Official",
-        "/Hardware/Gpio", "/Hardware/DoorState", "/Hardware/RelayAction",
+        "/Config/Diagnostics",
+        "/Hardware/Gpio", "/Hardware/DoorState",
         "/System/HashPassword", "/System/LoginCredentials", "/System/Network", "/System/Vpn",
         "/AdvancedOfficial/ExportObjects", "/AdvancedOfficial/NetworkInterlock", "/AdvancedOfficial/CameraCapture", "/AdvancedOfficial/FacialEnroll", "/AdvancedOfficial/RemoteLedControl",
         "/DocumentedFeatures",

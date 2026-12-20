@@ -489,6 +489,13 @@ dispara o segundo clique ao observar o primeiro aviso. A área de transferência
 
 ## Reenvio de formulários de cadastro e acionamento
 
+No formulário de relé, dado um número de porta válido, quando a resposta se
+perder ou indicar recusa explícita, então a tela deve orientar a conferir a
+saída antes de repetir, sem novo envio automático. Mesmo no retorno positivo,
+a tela confirma a resposta da API, não a abertura física. Entradas inválidas
+não devem gerar comandos. Evidência: `Relay_posts_only_the_selected_door_once_and_reports_the_outcome`
+e `Relay_does_not_confirm_negative_or_inconclusive_response`.
+
 Na Central Push, o mesmo envio deve criar uma única linha, inclusive se
 o banco for reaberto antes de uma repetição com o mesmo ID. A repetição não
 pode trocar o destino nem reativar uma reserva, entrega incerta ou comando
