@@ -86,6 +86,24 @@ Obtenha os valores esperados de uma fonte independente antes do ensaio.
 A comparação de `product_name` e `version` distingue maiúsculas de minúsculas
 e desconsidera apenas espaços nas extremidades.
 
+Em `CONTROLID_DEVICE_URL`, informe somente protocolo HTTP ou HTTPS, host
+e porta válida, com barra final opcional. A sonda recusa a porta zero e
+caminhos, inclusive os que se reduziriam à raiz, antes de enviar o login.
+
+Para conferir uma unidade específica, defina `CONTROLID_EXPECTED_SERIAL`
+no ambiente com o número de série do inventário independente. No modo de
+bancada, se essa variável estiver definida e não vazia, a resposta deve
+incluir ao menos um campo textual de série na raiz: `serial`, `device_serial`
+ou `sn`. Todos os campos de série presentes devem corresponder ao valor
+esperado, sem converter números nem remover zeros iniciais. Espaços nas
+extremidades são ignorados; maiúsculas e minúsculas são distintas.
+
+Sem essa configuração, o teste não distingue duas unidades do mesmo
+produto e versão. O relatório indica se a série foi conferida sem exibir
+o valor. O equipamento declara esses dados após o login: essa comparação
+não autentica o destino antes do envio das credenciais. Confira a origem
+e o certificado antes do ensaio e não publique identificadores da unidade.
+
 Antes do login, a sonda de bancada recusa loopback, endereços não especificados
 e inventário ausente ou com marcadores do simulador. Para nomes DNS, verifica
 todos os endereços resolvidos nessa etapa. Uma recusa nessa pré-verificação

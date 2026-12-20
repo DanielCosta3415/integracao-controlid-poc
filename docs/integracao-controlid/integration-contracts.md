@@ -343,7 +343,9 @@ Não há loader `.env` configurado. Use `appsettings.json`, User Secrets ou vari
   `firmware_version`) é opcional. Repetir a mesma chave de qualquer desses
   grupos na raiz invalida a resposta tanto no painel quanto na sonda.
   Um campo de mesmo nome dentro de metadados não é uma repetição na raiz.
-  A sonda não exige número de série. Entre nomes alternativos distintos no painel,
+  A sonda só exige número de série em modo de bancada quando
+  `CONTROLID_EXPECTED_SERIAL` contém um valor. Nesse caso, todos os campos
+  de série presentes devem coincidir com o inventário. Entre nomes alternativos distintos no painel,
   prevalece o primeiro texto não vazio na ordem indicada. O teste de
   comunicação não altera a sessão.
 - Ambiente: local/laboratório; exige `CONTROLID_DEVICE_URL`, `CONTROLID_USERNAME` e `CONTROLID_PASSWORD`. O [modo de bancada](../qualidade/external-validation-runbook.md#contrato-de-equipamento) exige também `CONTROLID_EXPECTED_PRODUCT` e `CONTROLID_EXPECTED_VERSION`.

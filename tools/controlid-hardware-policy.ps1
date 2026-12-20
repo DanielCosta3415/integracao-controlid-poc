@@ -51,6 +51,7 @@ function Assert-HardwareReport {
         [Globalization.DateTimeStyles]::None, [ref]$timestamp)) {
         throw "Invalid hardware report."
     }
+    $identity = if ($env:CONTROLID_EXPECTED_SERIAL) { "Produto, versao e serie" } else { "Produto e versao" }
     $expected = @(
         "# Control iD device contract check"
         "Modo: contrato de bancada. Identidade fisica exige verificacao independente."
@@ -61,7 +62,7 @@ function Assert-HardwareReport {
         ""
         "- [PASS] login.fcgi: Sessao retornada sem expor credencial."
         "- [PASS] session_is_valid.fcgi: Validade da sessao confirmada."
-        "- [PASS] system_information.fcgi: Produto e versao conferem com o inventario. Compatibilidade fisica nao comprovada."
+        "- [PASS] system_information.fcgi: $identity conferem com o inventario. Compatibilidade fisica nao comprovada."
         "- [PASS] logout.fcgi: Resposta de logout aceita. Revogacao remota nao verificada."
     )
     for ($i = 0; $i -lt $expected.Count; $i++) {

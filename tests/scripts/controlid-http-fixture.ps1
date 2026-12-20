@@ -21,7 +21,22 @@ function Invoke-WebRequest {
     $json = switch ($Uri.AbsolutePath) {
         '/login.fcgi' { '{"session":"synthetic-token"}' }
         '/session_is_valid.fcgi' { '{"session_is_valid":true}' }
-        '/system_information.fcgi' { '{"product_name":"Lab Model","version":"1.23.4"}' }
+        '/system_information.fcgi' {
+            $extra = switch ($case) {
+                'serial' { ',"serial":"Unit-007"' }
+                'sn' { ',"sn":"Unit-007"' }
+                'device_serial' { ',"device_serial":"Unit-007"' }
+                'consistent' { ',"serial":"Unit-007","sn":"Unit-007"' }
+                'wrong-unit' { ',"serial":"unit-007"' }
+                'conflict' { ',"serial":"Unit-007","device_serial":"Unit-008"' }
+                'numeric' { ',"serial":7' }
+                'null' { ',"serial":null' }
+                'blank' { ',"serial":" "' }
+                'duplicate' { ',"serial":"Unit-007","serial":"Unit-007"' }
+                default { '' }
+            }
+            '{"product_name":"Lab Model","version":"1.23.4"' + $extra + '}'
+        }
         '/logout.fcgi' {
             if ($case -eq 'logout') { throw 'synthetic-transport-error' }
             '{}'

@@ -49,15 +49,19 @@ function Assert-Configured {
 function Get-ControlIdBaseUri {
     param([string]$RawUrl)
 
-    $uri = [Uri]($RawUrl.Trim())
+    # Uri normalizes dot segments before exposing AbsolutePath.
+    $origin = $RawUrl.Trim()
+    if ($origin -notmatch '^https?://[^/\\?#@\s]+/?$') { throw "Expected an HTTP or HTTPS origin." }
+    $uri = [Uri]$origin
     if (-not $uri.IsAbsoluteUri -or ($uri.Scheme -ne "http" -and $uri.Scheme -ne "https")) {
         throw "CONTROLID_DEVICE_URL deve ser uma URL absoluta http/https."
     }
 
-    if (-not [string]::IsNullOrWhiteSpace($uri.UserInfo) -or
+    if ($uri.Port -eq 0 -or $uri.AbsolutePath -ne "/" -or
+        -not [string]::IsNullOrWhiteSpace($uri.UserInfo) -or
         -not [string]::IsNullOrWhiteSpace($uri.Query) -or
         -not [string]::IsNullOrWhiteSpace($uri.Fragment)) {
-        throw "CONTROLID_DEVICE_URL nao deve conter credenciais, query string ou fragmento."
+        throw "Expected an HTTP or HTTPS origin with a valid port."
     }
 
     return [Uri]($uri.GetLeftPart([UriPartial]::Authority).TrimEnd("/") + "/")
@@ -179,11 +183,15 @@ if ($RequireHardwareContract) {
     . (Join-Path $scriptRoot "controlid-hardware-policy.ps1")
     try {
         Assert-HardwareTarget $deviceBaseUri $env:CONTROLID_EXPECTED_PRODUCT $env:CONTROLID_EXPECTED_VERSION
+        $expectedSerial = $env:CONTROLID_EXPECTED_SERIAL
+        if ($expectedSerial -and ($expectedSerial -match '[<>]' -or [string]::IsNullOrWhiteSpace($expectedSerial))) {
+            throw "Invalid inventory serial."
+        }
         if ($deviceBaseUri.HostNameType -eq [UriHostNameType]::Dns) {
             Assert-HardwareAddresses ([Net.Dns]::GetHostAddresses($deviceBaseUri.DnsSafeHost))
         }
     } catch {
-        Write-Host "Hardware target rejected. Check non-loopback address and expected product/version."
+        Write-Host "Hardware target rejected. Check non-loopback address and inventory."
         exit 2
     }
 }
@@ -217,7 +225,20 @@ try {
             throw "Duplicate device identification field."
         }
     }
-    if ($RequireHardwareContract) {
+    if ($RequireHardwareContract -and $expectedSerial) {
+        $found = $false
+        foreach ($field in @("serial", "device_serial", "sn")) {
+            if ($systemInformation.SelectSingleNode("./$field")) {
+                $actualSerial = Read-RequiredField $systemInformation $field
+                if (-not [string]::Equals($actualSerial.Trim(), $expectedSerial.Trim(), [StringComparison]::Ordinal)) {
+                    throw "Inventory serial mismatch."
+                }
+                $found = $true
+            }
+        }
+        if (-not $found) { throw "Missing serial." }
+        Add-Result $step "PASS" "Produto, versao e serie conferem com o inventario. Compatibilidade fisica nao comprovada."
+    } elseif ($RequireHardwareContract) {
         Add-Result $step "PASS" "Produto e versao conferem com o inventario. Compatibilidade fisica nao comprovada."
     } else {
         Add-Result $step "PASS" "Produto e versao informados. Compatibilidade fisica nao comprovada."

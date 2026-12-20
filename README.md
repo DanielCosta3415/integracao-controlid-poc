@@ -292,6 +292,10 @@ $env:CONTROLID_EXPECTED_VERSION = "<versão-do-inventário>"
 powershell -ExecutionPolicy Bypass -File .\tools\contract-controlid-device.ps1 -RequireHardwareContract
 ```
 
+Para distinguir unidades do mesmo modelo e firmware, configure também
+`CONTROLID_EXPECTED_SERIAL` no ambiente antes de executar a sonda.
+Veja as [regras de conferência em bancada](docs/qualidade/external-validation-runbook.md#contrato-de-equipamento).
+
 Consulte a [matriz de compatibilidade](docs/integracao-controlid/device-compatibility-matrix.md),
 as [topologias de rede](docs/integracao-controlid/network-topologies.md) e a
 [matriz de validação de endpoints](docs/integracao-controlid/endpoint-validation-matrix.md)

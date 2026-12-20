@@ -19,18 +19,33 @@ function Assert-InvalidReport([string]$File, [guid]$Id) {
 
 $oldProduct = $env:CONTROLID_EXPECTED_PRODUCT
 $oldVersion = $env:CONTROLID_EXPECTED_VERSION
+$oldSerial = $env:CONTROLID_EXPECTED_SERIAL
+$invalidOrigins = @{
+    'invalid-url' = 'http://synthetic-private:invalid'
+    'path' = 'https://192.0.2.1/device'
+    'normalized' = 'https://192.0.2.1/device/..'
+    'backslash' = 'https://192.0.2.1\device'
+    'query' = 'https://192.0.2.1/?key=synthetic-private'
+    'fragment' = 'https://192.0.2.1/#synthetic-private'
+    'userinfo' = 'https://synthetic-user@192.0.2.1'
+    'port-zero' = 'https://192.0.2.1:0'
+}
+$valid = @('match', 'serial', 'sn', 'device_serial', 'consistent')
 try {
-    foreach ($case in @('match', 'product', 'version', 'logout', 'invalid-url')) {
+    foreach ($case in @($invalidOrigins.Keys) + $valid + @('product', 'version', 'logout',
+            'missing-serial', 'wrong-unit', 'conflict', 'numeric', 'null', 'blank', 'duplicate', 'placeholder')) {
         $calls.Clear()
         $env:CONTROLID_EXPECTED_PRODUCT = if ($case -eq 'product') { 'Different' } else { 'Lab Model' }
         $env:CONTROLID_EXPECTED_VERSION = if ($case -eq 'version') { '1.23.5' } else { '1.23.4' }
-        $target = if ($case -eq 'invalid-url') { 'http://synthetic-private:invalid' } else { 'https://192.0.2.1' }
+        $env:CONTROLID_EXPECTED_SERIAL = if ($case -eq 'placeholder') { '<unit>' } elseif (
+            $case -notin @('match', 'product', 'version', 'logout')) { 'Unit-007' }
+        $target = if ($invalidOrigins.ContainsKey($case)) { $invalidOrigins[$case] } else { 'https://192.0.2.1/' }
         $id = [guid]::NewGuid()
         $file = Join-Path $repo "$relative/$case.md"
         & $probe -RequireHardwareContract -RunId $id -ReportPath "$relative/$case.md" -DeviceUrl $target -Username 'synthetic-user' -Password $expectedPassword
         $code = $LASTEXITCODE
-        if ($case -eq 'invalid-url') {
-            if ($code -ne 2 -or $calls.Count -or (Test-Path -LiteralPath $file)) { throw 'Invalid URL was not blocked.' }
+        if ($invalidOrigins.ContainsKey($case) -or $case -eq 'placeholder') {
+            if ($code -ne 2 -or $calls.Count -or (Test-Path -LiteralPath $file)) { throw "Invalid configuration accepted: $case" }
             Assert-InvalidReport $file $id
             continue
         }
@@ -38,10 +53,10 @@ try {
             throw "Unexpected probe sequence: $case"
         }
         $report = [IO.File]::ReadAllText($file)
-        if ($report.Contains($expectedPassword) -or $report -match 'synthetic-|192\.0\.2\.1|Lab Model|1\.23\.4') {
+        if ($report.Contains($expectedPassword) -or $report -match 'synthetic-|192\.0\.2\.1|Lab Model|1\.23\.4|Unit-00') {
             throw 'Report disclosed fixture data.'
         }
-        if ($case -ne 'match') {
+        if ($case -notin $valid) {
             $failed = if ($case -eq 'logout') { 'logout.fcgi' } else { 'system_information.fcgi' }
             if ($code -ne 1 -or !$report.Contains("[FAIL] ${failed}:")) { throw "Incorrect failure: $case" }
             Assert-InvalidReport $file $id
@@ -68,6 +83,7 @@ try {
 } finally {
     $env:CONTROLID_EXPECTED_PRODUCT = $oldProduct
     $env:CONTROLID_EXPECTED_VERSION = $oldVersion
+    $env:CONTROLID_EXPECTED_SERIAL = $oldSerial
 }
 
 # Exercise the production subprocess boundary with a target blocked before HTTP.
@@ -77,6 +93,7 @@ $fixture = @{
     CONTROLID_PASSWORD = [guid]::NewGuid().ToString('N')
     CONTROLID_EXPECTED_PRODUCT = 'Lab Model'
     CONTROLID_EXPECTED_VERSION = '1.23.4'
+    CONTROLID_EXPECTED_SERIAL = ''
     CONTROLID_TEST_REPORT_CASE = 'match'
 }
 $saved = @{}
@@ -106,13 +123,25 @@ try {
     if ($approved -isnot [guid]) { throw 'Gate returned an invalid identifier.' }
     $reports = Join-Path $sandbox 'artifacts/reports/hardware'
     Assert-HardwareReport (Join-Path $reports "$approved.md") $approved
+    $env:CONTROLID_EXPECTED_SERIAL = 'Unit-007'
+    Assert-InvalidReport (Join-Path $reports "$approved.md") $approved
+    $env:CONTROLID_TEST_REPORT_CASE = 'serial'
+    $verified = Invoke-HardwareGate
+    $verifiedPath = Join-Path $reports "$verified.md"
+    Assert-HardwareReport $verifiedPath $verified
+    if ([IO.File]::ReadAllText($verifiedPath) -match 'Unit-00') { throw 'Reported unit identifier.' }
+    $env:CONTROLID_EXPECTED_SERIAL = $null
+    Assert-InvalidReport $verifiedPath $verified
     $failures = [ordered]@{
+        'wrong-unit' = 'Hardware probe failed.'
+        'missing-serial' = 'Hardware probe failed.'
         'missing' = 'Missing hardware report.'
         'stale' = 'Invalid hardware report.'
         'failed-exit' = 'Hardware probe failed.'
         'logout' = 'Hardware probe failed.'
     }
     foreach ($scenario in $failures.Keys) {
+        $env:CONTROLID_EXPECTED_SERIAL = if ($scenario -in @('wrong-unit', 'missing-serial')) { 'Unit-007' }
         $env:CONTROLID_TEST_REPORT_CASE = $scenario
         $before = @(Get-ChildItem -LiteralPath $reports -File -Name)
         try {
@@ -121,7 +150,7 @@ try {
         } catch {
             if ($_.Exception.Message -ne $failures[$scenario]) { throw }
         }
-        $expectedExit = if ($scenario -in @('logout', 'failed-exit')) { 1 } else { 0 }
+        $expectedExit = if ($scenario -in @('missing', 'stale')) { 0 } else { 1 }
         if ($LASTEXITCODE -ne $expectedExit) { throw "Unexpected child exit: $scenario" }
         $added = @(Get-ChildItem -LiteralPath $reports -File | Where-Object { $_.Name -notin $before })
         if ($scenario -eq 'missing') {
@@ -132,10 +161,14 @@ try {
         $newFile = $added[0].FullName
         $newId = [guid]$added[0].BaseName
         $content = [IO.File]::ReadAllText($newFile)
-        if ($content.Contains($fixture.CONTROLID_PASSWORD) -or $content -match 'synthetic-|192\.0\.2\.1') {
+        if ($content.Contains($fixture.CONTROLID_PASSWORD) -or $content -match 'synthetic-|192\.0\.2\.1|Unit-00') {
             throw 'Subprocess report disclosed fixture data.'
         }
         switch ($scenario) {
+            { $_ -in @('wrong-unit', 'missing-serial') } {
+                if (!$content.Contains("RunId: $newId") -or !$content.Contains('[FAIL] system_information.fcgi:') -or
+                    !$content.Contains('[PASS] logout.fcgi:')) { throw 'Wrong unit failure or missing logout.' }
+            }
             'failed-exit' { Assert-HardwareReport $newFile $newId }
             'logout' {
                 if (!$content.Contains("RunId: $newId") -or !$content.Contains('[FAIL] logout.fcgi:') -or

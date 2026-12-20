@@ -197,13 +197,16 @@ try {
         $rejectedReport = "artifacts/reports/$probeRun/rejected-loopback.md"
         $previousProduct = $env:CONTROLID_EXPECTED_PRODUCT
         $previousVersion = $env:CONTROLID_EXPECTED_VERSION
+        $previousSerial = $env:CONTROLID_EXPECTED_SERIAL
         try {
             $env:CONTROLID_EXPECTED_PRODUCT = "Model A"
             $env:CONTROLID_EXPECTED_VERSION = "1.0"
+            $env:CONTROLID_EXPECTED_SERIAL = "Unit-007"
             $rejection = & $ProbeShell -NoProfile -ExecutionPolicy Bypass -File $probe -DeviceUrl $StubUrl -Username "fixture" -Password $syntheticPassword -ReportPath $rejectedReport -RequireHardwareContract
         } finally {
             $env:CONTROLID_EXPECTED_PRODUCT = $previousProduct
             $env:CONTROLID_EXPECTED_VERSION = $previousVersion
+            $env:CONTROLID_EXPECTED_SERIAL = $previousSerial
         }
         if ($LASTEXITCODE -ne 2 -or ($rejection -join " ") -notmatch "non-loopback" -or
             (Test-Path -LiteralPath (Join-Path $root $rejectedReport)) -or
