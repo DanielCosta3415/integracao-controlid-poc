@@ -53,6 +53,7 @@ namespace Integracao.ControlID.PoC.Controllers
         /// <returns>View com histórico, mensagens operacionais e formulário de enfileiramento.</returns>
         public async Task<IActionResult> Index()
         {
+            DeviceFormContext.EnsureInitialized(HttpContext.Session);
             return View(new PushEventListViewModel
             {
                 Events = (await _pushWorkflowService.GetRecentAsync(EventListLimit)).Select(ToViewModel).ToList(),
@@ -95,6 +96,7 @@ namespace Integracao.ControlID.PoC.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         [Authorize(Roles = AppSecurityRoles.Administrator)]
+        [SingleSubmission]
         public async Task<IActionResult> Queue([Bind(Prefix = nameof(PushEventListViewModel.QueueCommand))] PushQueueCommandViewModel model)
         {
             if (!ModelState.IsValid)
@@ -109,7 +111,13 @@ namespace Integracao.ControlID.PoC.Controllers
 
             try
             {
-                var queueResult = await _pushWorkflowService.QueueAsync(model);
+                var submission = (DeviceFormContext.Submission)HttpContext.Items[typeof(SingleSubmissionAttribute)]!;
+                var queueResult = await _pushWorkflowService.QueueOnceAsync(model, Guid.ParseExact(submission.Reference, "N"));
+                if (queueResult == null)
+                {
+                    Response.Headers.CacheControl = "no-store";
+                    return Conflict("Formulário já enviado. Confira o histórico da Central Push antes de iniciar outra operação.");
+                }
                 if (!queueResult.IsQueued)
                     return View(nameof(Index), await BuildIndexViewModelAsync(model, queueResult.RejectionMessage));
 

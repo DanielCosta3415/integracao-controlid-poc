@@ -4,6 +4,7 @@ using Integracao.ControlID.PoC.Services.ControlIDApi;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Integracao.ControlID.PoC.Services.Push;
 
 namespace Integracao.ControlID.PoC.Tests.Frontend;
 
@@ -15,6 +16,7 @@ public sealed class OfficialApiRenderingTests : IDisposable
     private readonly PocWebApplicationFactory _factory = new();
     private readonly DeviceHandler _device = new();
     private readonly HttpClient _client;
+    private readonly IServiceProvider _services;
 
     public OfficialApiRenderingTests()
     {
@@ -22,6 +24,7 @@ public sealed class OfficialApiRenderingTests : IDisposable
             services.AddHttpClient(OfficialApiInvokerService.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => _device)));
         _client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        _services = app.Services;
     }
 
     [Fact]
@@ -173,6 +176,34 @@ public sealed class OfficialApiRenderingTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
         Assert.Single(new[] { a, b }, response => response.StatusCode == HttpStatusCode.Conflict);
         Assert.Equal("/login.fcgi", Assert.Single(_device.Paths));
+    }
+
+    [Fact]
+    public async Task PushQueue_same_form_cannot_enqueue_twice_without_device_login()
+    {
+        await SignInAsync();
+        const string path = "/PushCenter/Queue";
+        var form = await PageAsync("/PushCenter");
+        Task<HttpResponseMessage> Send(string html) => PostAsync(path, html, new()
+        {
+            ["QueueCommand.DeviceId"] = "synthetic",
+            ["QueueCommand.CommandType"] = "custom",
+            ["QueueCommand.Payload"] = """{"actions":[]}"""
+        });
+        using var first = await Send(form);
+        Assert.Equal(HttpStatusCode.Redirect, first.StatusCode);
+        using var repeat = await Send(form);
+        Assert.Equal(HttpStatusCode.Conflict, repeat.StatusCode);
+        Assert.True(repeat.Headers.CacheControl?.NoStore);
+        using var next = await Send(await PageAsync("/PushCenter"));
+        Assert.Equal(HttpStatusCode.Redirect, next.StatusCode);
+        using var scope = _services.CreateScope();
+        var workflow = scope.ServiceProvider.GetRequiredService<PushCommandWorkflowService>();
+        Assert.Equal(2, await workflow.CountAsync());
+        var commands = await workflow.GetRecentAsync();
+        Assert.All(commands, command => Assert.Equal(PushCommandStatuses.Queued, command.Status));
+        Assert.NotEqual(commands[0].CommandId, commands[1].CommandId);
+        Assert.Empty(_device.Paths);
     }
 
     private async Task SignInAsync()

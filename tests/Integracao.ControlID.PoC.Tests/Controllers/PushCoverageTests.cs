@@ -277,7 +277,9 @@ public class PushCoverageTests : IDisposable
 
     private PushCenterController CreateController(string query = "", CallbackSecurityOptions? security = null)
     {
-        var context = new DefaultHttpContext();
+        var context = new DefaultHttpContext { Session = new TestSession() };
+        var forms = new Integracao.ControlID.PoC.Services.Security.DeviceFormContext();
+        Assert.True(forms.ValidateAdditionalData(context, forms.GetAdditionalData(context)));
         context.Connection.RemoteIpAddress = IPAddress.Loopback;
         context.Request.QueryString = new QueryString(query);
         context.Request.Body = new MemoryStream("{}"u8.ToArray());

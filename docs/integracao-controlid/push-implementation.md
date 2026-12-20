@@ -60,6 +60,7 @@ classDiagram
     }
     class PushCommandWorkflowService {
         +QueueAsync(model)
+        +QueueOnceAsync(model, commandId)
         +DeliverNextAsync(deviceId)
         +StoreResultAsync(commandId, body, deviceId, userId, status, eventId)
         +StoreLegacyEventAsync(body, eventId, origin)
@@ -165,17 +166,29 @@ O usuário preenche o formulário da central com:
 | `UserId` | Usuário relacionado, quando aplicável. |
 | `Payload` | JSON que será entregue ao equipamento. |
 
-`PushCenterController.Queue` valida o `ModelState` e delega o caso de uso para `PushCommandWorkflowService.QueueAsync`, que valida o JSON e cria um `PushCommandLocal` com:
+`PushCenterController.Queue` valida o `ModelState` e usa a referência aleatória
+do formulário validado como identificador da intenção. Não aceita um ID
+escolhido pelo operador. `PushCommandWorkflowService.QueueOnceAsync` valida o
+JSON e cria um `PushCommandLocal` com:
 
 ```text
 Status = queued
 RawJson = push-queue:v2
 Payload = Payload
 CreatedAt = DateTime.UtcNow
-CommandId = Guid.NewGuid()
+CommandId = referência validada do formulário
 ```
 
-Depois o comando é salvo por `PushCommandRepository.AddPushCommandAsync`.
+O método `PushCommandRepository.TryInsertOnceAsync` usa a chave primária do
+SQLite para impedir uma segunda inserção, mesmo se a primeira gravação
+terminar antes de a sessão web ser salva. O conflito local retorna HTTP 409,
+sem substituir o destino, a carga ou o resultado. A chamada programática
+`QueueAsync` sem referência continua gerando um ID por chamada.
+
+A proteção no banco exige a mesma referência, a mesma base e a existência
+do registro. Um formulário novo representa outra decisão. Após uma
+interrupção, consulte o histórico antes de enfileirar novamente. A chave
+não comprova entrega nem substitui a validação de origem do equipamento.
 
 ## Como o equipamento busca comandos
 
@@ -273,7 +286,7 @@ sequenceDiagram
     participant Security as Segurança de ingresso
 
     Admin->>UI: Enfileira payload JSON e destino
-    UI->>Workflow: QueueAsync(model)
+    UI->>Workflow: QueueOnceAsync(model, commandId)
     Workflow->>Workflow: Valida JSON e cria command_id
     Workflow->>Repo: Persiste status queued
     Repo->>DB: INSERT transacional

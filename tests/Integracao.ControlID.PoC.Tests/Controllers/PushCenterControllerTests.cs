@@ -85,6 +85,11 @@ public class PushCenterControllerTests
         Assert.Equal("device-1", command.DeviceId);
         Assert.Equal("{\"actions\":[]}", command.Payload);
         Assert.Equal("push-queue:v2", command.RawJson);
+        database.Context.ChangeTracker.Clear();
+        var repeat = await controller.Queue(new PushQueueCommandViewModel { DeviceId = "other" });
+        Assert.IsType<ConflictObjectResult>(repeat);
+        Assert.Equal("no-store", controller.Response.Headers.CacheControl.ToString());
+        Assert.Equal(command.CommandId, Assert.Single(await CreateRepository(database).GetAllPushCommandsAsync()).CommandId);
     }
 
     [Fact]
@@ -339,7 +344,9 @@ public class PushCenterControllerTests
         var options = new CallbackSecurityOptions();
         configure?.Invoke(options);
 
-        var httpContext = new DefaultHttpContext();
+        var httpContext = new DefaultHttpContext { Session = new TestSession() };
+        var forms = new Integracao.ControlID.PoC.Services.Security.DeviceFormContext();
+        Assert.True(forms.ValidateAdditionalData(httpContext, forms.GetAdditionalData(httpContext)));
         httpContext.Connection.RemoteIpAddress = IPAddress.Loopback;
 
         var originSettings = new Dictionary<string, string?>();

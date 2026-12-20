@@ -41,6 +41,12 @@ public sealed class PushCommandWorkflowService
     }
 
     public async Task<PushQueueResult> QueueAsync(PushQueueCommandViewModel model)
+        => (await QueueCoreAsync(model, null))!;
+
+    internal Task<PushQueueResult?> QueueOnceAsync(PushQueueCommandViewModel model, Guid commandId)
+        => QueueCoreAsync(model, commandId);
+
+    private async Task<PushQueueResult?> QueueCoreAsync(PushQueueCommandViewModel model, Guid? commandId)
     {
         if (!IsValidJsonPayload(model.Payload))
         {
@@ -56,7 +62,7 @@ public sealed class PushCommandWorkflowService
 
         var command = new PushCommandLocal
         {
-            CommandId = Guid.NewGuid(),
+            CommandId = commandId ?? Guid.NewGuid(),
             CommandType = model.CommandType,
             DeviceId = model.DeviceId,
             UserId = model.UserId,
@@ -66,7 +72,11 @@ public sealed class PushCommandWorkflowService
             CreatedAt = DateTime.UtcNow
         };
 
-        await _pushCommandRepository.AddPushCommandAsync(command);
+        // O banco pode ter confirmado a gravação antes de a sessão web ser salva.
+        if (!commandId.HasValue)
+            await _pushCommandRepository.AddPushCommandAsync(command);
+        else if (!await _pushCommandRepository.TryInsertOnceAsync(command))
+            return null;
         OperationalMetrics.RecordPushOperation("queue", "queued");
 
         _logger.LogInformation(

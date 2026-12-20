@@ -489,6 +489,11 @@ dispara o segundo clique ao observar o primeiro aviso. A área de transferência
 
 ## Reenvio de formulários de cadastro e acionamento
 
+Na Central Push, o mesmo envio deve criar uma única linha, inclusive se
+o banco for reaberto antes de uma repetição com o mesmo ID. A repetição não
+pode trocar o destino nem reativar uma reserva, entrega incerta ou comando
+finalizado. Consulte os [testes de recuperação da fila](../../tests/Integracao.ControlID.PoC.Tests/Services/Push/PushCommandWorkflowServiceTests.cs).
+
 Dado um formulário já submetido, quando a mesma referência é reenviada à
 mesma ação protegida na sessão, então a PoC responde com HTTP 409 sem nova
 chamada ao equipamento, inclusive após perda de resposta. Um formulário

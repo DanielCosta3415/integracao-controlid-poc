@@ -64,6 +64,13 @@ A migration `AddOperationalIndexes` adiciona índices para filtros e ordenaçõe
 - `AccessLogs`: data, usuário, dispositivo e evento.
 - `MonitorEvents`: data de recebimento, tipo, status e dispositivo.
 - `PushCommands`: status/dispositivo/data, tipo, usuário e recebimento.
+
+Na recuperação da fila Push, confira o estado antes de liberar consultas do
+equipamento. A reabertura do SQLite preserva o ID e não devolve reservas
+ou entregas incertas à fila. Apenas `queued` é elegível. Um backup anterior
+à entrega pode conter uma versão ainda pendente de um comando já executado:
+concilie com o equipamento antes de retomar. O ensaio de reabertura com base
+sintética não comprova recuperação de falha de disco ou de energia.
 - `Sessions`: sessões ativas por data, dispositivo e usuário.
 - `ChangeLogs`, `Logs`, `Syncs`: filtros por status/tipo/nível e ordenação temporal.
 - `Users`, `Devices`, `Cards`, `QRCodes`, `BiometricTemplates`, `Photos`, `Configs`: lookup por identificadores funcionais frequentes. Em `Devices`, `Ip` e `IpAddress` ficam indexados para compatibilidade, mas novas consultas locais devem preferir `Ip`.

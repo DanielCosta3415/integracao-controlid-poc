@@ -4,11 +4,124 @@ using Integracao.ControlID.PoC.Services.Push;
 using Integracao.ControlID.PoC.Tests.TestSupport;
 using Integracao.ControlID.PoC.ViewModels.Push;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.EntityFrameworkCore;
+using Integracao.ControlID.PoC.Data;
 
 namespace Integracao.ControlID.PoC.Tests.Services.Push;
 
 public class PushCommandWorkflowServiceTests
 {
+    [Fact]
+    public async Task Snapshot_preserves_uncertain_delivery_and_isolates_late_result()
+    {
+        using var database = new FileSqliteTestDatabase();
+        var id = Guid.NewGuid();
+        static PushCommandWorkflowService Workflow(IntegracaoControlIDContext context) =>
+            new(new PushCommandRepository(context, NullLogger<PushCommandRepository>.Instance),
+                NullLogger<PushCommandWorkflowService>.Instance);
+        await using (var source = database.CreateContext())
+        {
+            var workflow = Workflow(source);
+            Assert.True((await workflow.QueueOnceAsync(new() { DeviceId = "fixture", Payload = "{}" }, id))!.IsQueued);
+            Assert.Equal(id, (await workflow.DeliverNextAsync("fixture"))!.CommandId);
+        }
+
+        var snapshot = database.DatabasePath + ".snapshot";
+        SqliteMaintenanceCommand.Snapshot(database.DatabasePath, snapshot);
+        var options = new DbContextOptionsBuilder<IntegracaoControlIDContext>()
+            .UseSqlite($"Data Source={snapshot};Mode=ReadWrite;Pooling=False").Options;
+        await using var restored = new IntegracaoControlIDContext(options, TestDataProtection.CreateSensitiveDataProtector());
+        var recovery = Workflow(restored);
+        Assert.Null(await recovery.DeliverNextAsync("fixture"));
+        Assert.Null(await recovery.QueueOnceAsync(new() { DeviceId = "fixture" }, id));
+        var confirmed = await recovery.StoreResultAsync(id, "{}", "fixture", "", "completed");
+        Assert.Equal(PushCommandStatuses.Completed, confirmed!.Status);
+        Assert.Equal("{}", confirmed.Payload);
+        Assert.Null(await recovery.DeliverNextAsync("fixture"));
+        await using var original = database.CreateContext();
+        Assert.Equal(PushCommandStatuses.DeliveryUncertain, (await Workflow(original).GetByIdAsync(id))!.Status);
+    }
+
+    [Fact]
+    public async Task QueueOnce_independent_connections_preserve_one_destination_and_one_delivery()
+    {
+        using var database = new FileSqliteTestDatabase();
+        var id = Guid.NewGuid();
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<PushQueueResult?> Submit(string destination)
+        {
+            await using var context = database.CreateContext();
+            var service = new PushCommandWorkflowService(
+                new PushCommandRepository(context, NullLogger<PushCommandRepository>.Instance),
+                NullLogger<PushCommandWorkflowService>.Instance);
+            await start.Task.WaitAsync(TestContext.Current.CancellationToken);
+            return await service.QueueOnceAsync(new() { DeviceId = destination, Payload = "{}" }, id);
+        }
+
+        var a = Submit("fixture-a");
+        var b = Submit("fixture-b");
+        start.SetResult();
+        var results = await Task.WhenAll(a, b);
+        var winner = Assert.Single(results, result => result != null)!.Command!;
+        Assert.Equal(id, winner.CommandId);
+        var other = winner.DeviceId == "fixture-a" ? "fixture-b" : "fixture-a";
+        await using var reopened = database.CreateContext();
+        var workflow = new PushCommandWorkflowService(
+            new PushCommandRepository(reopened, NullLogger<PushCommandRepository>.Instance),
+            NullLogger<PushCommandWorkflowService>.Instance);
+        Assert.Equal(1, await workflow.CountAsync());
+        Assert.Null(await workflow.DeliverNextAsync(other));
+        Assert.Equal(id, (await workflow.DeliverNextAsync(winner.DeviceId))!.CommandId);
+        Assert.Null(await workflow.DeliverNextAsync(winner.DeviceId));
+    }
+
+    [Theory]
+    [InlineData(PushCommandStatuses.Queued)]
+    [InlineData(PushCommandStatuses.Reserved)]
+    [InlineData(PushCommandStatuses.DeliveryUncertain)]
+    [InlineData(PushCommandStatuses.Completed)]
+    [InlineData(PushCommandStatuses.Failed)]
+    public async Task QueueOnce_reopening_store_preserves_original_and_never_replays_delivery(string state)
+    {
+        using var database = new FileSqliteTestDatabase();
+        var id = Guid.NewGuid();
+        var input = new PushQueueCommandViewModel { DeviceId = "fixture", Payload = "{}" };
+        await using (var db = database.CreateContext())
+        {
+            var repository = new PushCommandRepository(db, NullLogger<PushCommandRepository>.Instance);
+            var service = new PushCommandWorkflowService(repository, NullLogger<PushCommandWorkflowService>.Instance);
+            Assert.True((await service.QueueOnceAsync(input, id))!.IsQueued);
+            if (state == PushCommandStatuses.Reserved)
+                Assert.NotNull(await repository.ClaimNextPendingCommandForDeliveryAsync("fixture"));
+            else if (state != PushCommandStatuses.Queued)
+            {
+                Assert.NotNull(await service.DeliverNextAsync("fixture"));
+                if (state != PushCommandStatuses.DeliveryUncertain)
+                    Assert.NotNull(await service.StoreResultAsync(id, "{}", "fixture", "", state));
+            }
+        }
+
+        await using var reopened = database.CreateContext();
+        var workflow = new PushCommandWorkflowService(
+            new PushCommandRepository(reopened, NullLogger<PushCommandRepository>.Instance),
+            NullLogger<PushCommandWorkflowService>.Instance);
+        Assert.Null(await workflow.QueueOnceAsync(input, id));
+        Assert.Null(await workflow.QueueOnceAsync(new() { DeviceId = "other" }, id));
+        var original = Assert.Single(await workflow.GetAllAsync());
+        Assert.Equal(state, original.Status);
+        Assert.Equal("fixture", original.DeviceId);
+        Assert.Equal("{}", original.Payload);
+        Assert.Null(await workflow.DeliverNextAsync("other"));
+        if (state == PushCommandStatuses.Queued)
+            Assert.Equal(id, (await workflow.DeliverNextAsync("fixture"))!.CommandId);
+        Assert.Null(await workflow.DeliverNextAsync("fixture"));
+        if (state == PushCommandStatuses.DeliveryUncertain)
+        {
+            Assert.Null(await workflow.StoreResultAsync(id, "{}", "other", "", "completed"));
+            Assert.NotNull(await workflow.StoreResultAsync(id, "{}", "fixture", "", "completed"));
+        }
+    }
+
     [Theory]
     [InlineData(null, PushCommandStatuses.Completed)]
     [InlineData("", PushCommandStatuses.Completed)]

@@ -41,25 +41,33 @@ namespace Integracao.ControlID.PoC.Services.Database
             return await _dbContext.PushCommands.AsNoTracking().FirstOrDefaultAsync(c => c.CommandId == id);
         }
 
-        public async Task<PushCommandLocal?> InsertIngressOnceAsync(PushCommandLocal command)
+        internal async Task<bool> TryInsertOnceAsync(PushCommandLocal command)
         {
             try
             {
                 await AddPushCommandAsync(command);
                 _dbContext.Entry(command).State = EntityState.Detached;
-                return command;
+                return true;
             }
             catch (DbUpdateException ex) when (ex.InnerException is SqliteException { SqliteExtendedErrorCode: 1555 })
             {
                 _dbContext.Entry(command).State = EntityState.Detached;
-                var existing = await GetPushCommandByIdAsync(command.CommandId);
-                return existing != null &&
-                       existing.CommandType == command.CommandType && existing.DeviceId == command.DeviceId &&
-                       existing.UserId == command.UserId && existing.Status == command.Status &&
-                       existing.Payload == command.Payload && existing.RawJson == command.RawJson
-                    ? existing
-                    : null;
+                return false;
             }
+        }
+
+        public async Task<PushCommandLocal?> InsertIngressOnceAsync(PushCommandLocal command)
+        {
+            if (await TryInsertOnceAsync(command))
+                return command;
+
+            var existing = await GetPushCommandByIdAsync(command.CommandId);
+            return existing != null &&
+                   existing.CommandType == command.CommandType && existing.DeviceId == command.DeviceId &&
+                   existing.UserId == command.UserId && existing.Status == command.Status &&
+                   existing.Payload == command.Payload && existing.RawJson == command.RawJson
+                ? existing
+                : null;
         }
 
         /// <summary>
