@@ -12,8 +12,8 @@ namespace Integracao.ControlID.PoC.ViewModels.Push
         [Display(Name = "Tipo do comando")]
         public string CommandType { get; set; } = "custom";
 
-        [Display(Name = "Usuário relacionado")]
-        public string UserId { get; set; } = string.Empty;
+        [Display(Name = "Usuário relacionado (opcional)")]
+        public string? UserId { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "O payload JSON é obrigatório.")]
         [Display(Name = "Payload")]

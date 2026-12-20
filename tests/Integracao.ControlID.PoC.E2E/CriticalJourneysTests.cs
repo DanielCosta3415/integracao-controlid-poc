@@ -499,13 +499,21 @@ public sealed partial class CriticalJourneysTests
         await page.Locator("input[name='Phone']").FillAsync("5511000000000");
         await page.Locator("input[name='Password']").FillAsync(testCredential);
         await page.Locator("input[name='ConfirmPassword']").FillAsync(testCredential);
-        await page.Locator("form[action*='/Auth/Register'] button[type='submit']").ClickAsync();
+        await SubmitAsync("/Auth/Register");
         await page.WaitForURLAsync("**/Auth/LocalLogin");
 
         await page.Locator("input[name='Username']").FillAsync("e2e-admin");
         await page.Locator("input[name='Password']").FillAsync(testCredential);
-        await page.Locator("form[action*='/Auth/LocalLogin'] button[type='submit']").ClickAsync();
+        await SubmitAsync("/Auth/LocalLogin");
         await page.WaitForURLAsync(url => !new Uri(url).AbsolutePath.Contains("LocalLogin", StringComparison.OrdinalIgnoreCase));
+
+        async Task SubmitAsync(string path)
+        {
+            var response = await page.RunAndWaitForResponseAsync(
+                () => page.Locator($"form[action*='{path}'] button[type='submit']").ClickAsync(),
+                r => r.Request.Method == "POST" && new Uri(r.Url).AbsolutePath == path);
+            Assert.Equal(302, response.Status);
+        }
     }
 
     private static async Task ConnectAndAuthenticateStubAsync(IPage page, Uri stubUrl)

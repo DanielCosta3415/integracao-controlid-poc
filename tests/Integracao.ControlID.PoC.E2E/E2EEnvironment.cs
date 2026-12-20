@@ -8,6 +8,7 @@ internal sealed class E2EEnvironment : IAsyncDisposable
 {
     private readonly List<Process> _processes = [];
     private readonly string _runtimeDirectory;
+    private bool PushFixture { get; init; }
 
     private E2EEnvironment(string root, string runtimeDirectory, Uri appUrl, Uri stubUrl)
     {
@@ -23,7 +24,7 @@ internal sealed class E2EEnvironment : IAsyncDisposable
     public string ScreenshotDirectory => Path.Combine(Root, "artifacts", "e2e", "screenshots");
     public string BaselineDirectory => Path.Combine(Root, "tests", "Integracao.ControlID.PoC.E2E", "Snapshots");
 
-    public static async Task<E2EEnvironment> StartAsync(CancellationToken cancellationToken)
+    public static async Task<E2EEnvironment> StartAsync(CancellationToken cancellationToken, bool pushFixture = false)
     {
         var root = FindRepositoryRoot();
         var runtimeDirectory = Path.Combine(root, "artifacts", "e2e", "runtime", Guid.NewGuid().ToString("N"));
@@ -31,7 +32,7 @@ internal sealed class E2EEnvironment : IAsyncDisposable
 
         var appUrl = new Uri($"http://127.0.0.1:{GetAvailablePort()}");
         var stubUrl = new Uri($"http://127.0.0.1:{GetAvailablePort()}");
-        var environment = new E2EEnvironment(root, runtimeDirectory, appUrl, stubUrl);
+        var environment = new E2EEnvironment(root, runtimeDirectory, appUrl, stubUrl) { PushFixture = pushFixture };
 
         try
         {
@@ -41,24 +42,7 @@ internal sealed class E2EEnvironment : IAsyncDisposable
                 new Dictionary<string, string?> { ["CONTROLID_STUB_URL"] = stubUrl.ToString().TrimEnd('/') }));
             await WaitUntilReadyAsync(new Uri(stubUrl, "/__stub/status"), cancellationToken);
 
-            environment._processes.Add(environment.StartDotnetProcess(
-                Path.Combine(root, "bin", "Debug", "net10.0", "Integracao.ControlID.PoC.dll"),
-                "app",
-                new Dictionary<string, string?>
-                {
-                    ["ASPNETCORE_ENVIRONMENT"] = "Development",
-                    ["ASPNETCORE_URLS"] = appUrl.ToString().TrimEnd('/'),
-                    ["ConnectionStrings__DefaultConnection"] = $"Data Source={Path.Combine(runtimeDirectory, "e2e.db")}",
-                    ["DataProtection__KeyPath"] = Path.Combine(runtimeDirectory, "data-protection-keys"),
-                    ["Database__ApplyMigrationsOnStartup"] = "true",
-                    ["Session__CookieSecure"] = "SameAsRequest",
-                    ["CallbackSecurity__RequireSharedKey"] = "false",
-                    ["CallbackSecurity__RequireSignedRequests"] = "false",
-                    ["ControlIDApi__RequireAllowedDeviceHosts"] = "false",
-                    ["Demo__StubUrl"] = stubUrl.ToString().TrimEnd('/'),
-                    ["OpenApi__Enabled"] = "true"
-                }));
-            await WaitUntilReadyAsync(new Uri(appUrl, "/health/ready"), cancellationToken);
+            await environment.StartAppAsync(cancellationToken);
             return environment;
         }
         catch
@@ -66,6 +50,38 @@ internal sealed class E2EEnvironment : IAsyncDisposable
             await environment.DisposeAsync();
             throw;
         }
+    }
+
+    public async Task RestartAppAsync(CancellationToken cancellationToken)
+    {
+        var app = _processes[^1];
+        app.Kill();
+        await app.WaitForExitAsync(cancellationToken);
+        await StartAppAsync(cancellationToken);
+    }
+
+    private async Task StartAppAsync(CancellationToken cancellationToken)
+    {
+        _processes.Add(StartDotnetProcess(
+            Path.Combine(Root, "bin", "Debug", "net10.0", "Integracao.ControlID.PoC.dll"),
+            $"app-{_processes.Count}",
+            new Dictionary<string, string?>
+            {
+                ["ASPNETCORE_ENVIRONMENT"] = "Development",
+                ["ASPNETCORE_URLS"] = AppUrl.ToString().TrimEnd('/'),
+                ["ConnectionStrings__DefaultConnection"] = $"Data Source={Path.Combine(_runtimeDirectory, "e2e.db")}",
+                ["DataProtection__KeyPath"] = Path.Combine(_runtimeDirectory, "data-protection-keys"),
+                ["Push__Origins__0__RemoteIp"] = PushFixture ? "127.0.0.1" : null,
+                ["Push__Origins__0__DeviceId"] = PushFixture ? "restart-fixture" : null,
+                ["Database__ApplyMigrationsOnStartup"] = "true",
+                ["Session__CookieSecure"] = "SameAsRequest",
+                ["CallbackSecurity__RequireSharedKey"] = "false",
+                ["CallbackSecurity__RequireSignedRequests"] = "false",
+                ["ControlIDApi__RequireAllowedDeviceHosts"] = "false",
+                ["Demo__StubUrl"] = StubUrl.ToString().TrimEnd('/'),
+                ["OpenApi__Enabled"] = "true"
+            }));
+        await WaitUntilReadyAsync(new Uri(AppUrl, "/health/ready"), cancellationToken);
     }
 
     public async ValueTask DisposeAsync()

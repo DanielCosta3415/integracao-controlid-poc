@@ -174,6 +174,9 @@ public sealed partial class RazorComponentTests(PocWebApplicationFactory factory
 
     [Theory]
     [InlineData("pending", "warning", 52)]
+    [InlineData("queued", "warning", 52)]
+    [InlineData("reserved", "warning", 52)]
+    [InlineData("failed", "danger", 52)]
     [InlineData("delivered", "neutral", 53)]
     [InlineData("received", "neutral", 52)]
     [InlineData("completed", "success", 53)]

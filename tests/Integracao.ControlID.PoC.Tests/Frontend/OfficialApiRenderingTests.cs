@@ -178,18 +178,24 @@ public sealed class OfficialApiRenderingTests : IDisposable
         Assert.Equal("/login.fcgi", Assert.Single(_device.Paths));
     }
 
-    [Fact]
-    public async Task PushQueue_same_form_cannot_enqueue_twice_without_device_login()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("fixture-user")]
+    public async Task PushQueue_same_form_cannot_enqueue_twice_without_device_login(string? user)
     {
         await SignInAsync();
         const string path = "/PushCenter/Queue";
         var form = await PageAsync("/PushCenter");
-        Task<HttpResponseMessage> Send(string html) => PostAsync(path, html, new()
+        var fields = new Dictionary<string, string>
         {
             ["QueueCommand.DeviceId"] = "synthetic",
             ["QueueCommand.CommandType"] = "custom",
             ["QueueCommand.Payload"] = """{"actions":[]}"""
-        });
+        };
+        if (user != null)
+            fields["QueueCommand.UserId"] = user;
+        Task<HttpResponseMessage> Send(string html) => PostAsync(path, html, new(fields));
         using var first = await Send(form);
         Assert.Equal(HttpStatusCode.Redirect, first.StatusCode);
         using var repeat = await Send(form);
@@ -202,6 +208,7 @@ public sealed class OfficialApiRenderingTests : IDisposable
         Assert.Equal(2, await workflow.CountAsync());
         var commands = await workflow.GetRecentAsync();
         Assert.All(commands, command => Assert.Equal(PushCommandStatuses.Queued, command.Status));
+        Assert.All(commands, command => Assert.Equal(user ?? string.Empty, command.UserId));
         Assert.NotEqual(commands[0].CommandId, commands[1].CommandId);
         Assert.Empty(_device.Paths);
     }

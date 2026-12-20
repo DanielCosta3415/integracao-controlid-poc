@@ -494,6 +494,12 @@ o banco for reaberto antes de uma repetição com o mesmo ID. A repetição não
 pode trocar o destino nem reativar uma reserva, entrega incerta ou comando
 finalizado. Consulte os [testes de recuperação da fila](../../tests/Integracao.ControlID.PoC.Tests/Services/Push/PushCommandWorkflowServiceTests.cs).
 
+O envio pelo navegador deve aceitar o usuário relacionado em branco.
+Após reiniciar o servidor com a mesma base e o mesmo chaveiro, um comando
+com entrega incerta deve permanecer visível, sem nova entrega. Depois de
+uma confirmação tardia válida e outro reinício, o mesmo resultado deve
+ser aceito sem duplicação e o divergente deve retornar HTTP 409.
+
 Dado um formulário já submetido, quando a mesma referência é reenviada à
 mesma ação protegida na sessão, então a PoC responde com HTTP 409 sem nova
 chamada ao equipamento, inclusive após perda de resposta. Um formulário

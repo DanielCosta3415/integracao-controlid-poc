@@ -259,6 +259,23 @@ tardio e exige falha se faltar o chaveiro, se ele for outro ou se o nome
 da aplicação divergir. A validação do fluxo ocorre no processo de testes.
 Não há reinicialização do servidor web, queda de energia ou equipamento real.
 
+### Reinicialização do servidor web
+
+Com a solução e o simulador compilados em Debug e o Chromium do Playwright
+instalado, execute a [jornada Push](../../tests/Integracao.ControlID.PoC.E2E/CriticalJourneysTests.Push.cs):
+
+```powershell
+dotnet test tests/Integracao.ControlID.PoC.E2E --no-build --filter FullyQualifiedName~Push_restart
+```
+
+A jornada encerra e inicia duas vezes apenas o servidor web de teste, com
+o mesmo SQLite e chaveiro temporários. A primeira interrupção ocorre após
+a leitura da resposta de entrega e antes do resultado. A segunda ocorre
+depois da confirmação tardia. Em ambos os casos, a consulta seguinte deve
+vir vazia. O histórico deve manter o mesmo ID e rejeitar resultado divergente.
+O cliente usa uma origem sintética em loopback. O ensaio não cobre falha
+elétrica, armazenamento perdido, múltiplas réplicas ou execução física.
+
 Para validar que um backup pode ser aberto e receber migrations sem sobrescrever o banco real:
 
 ```powershell

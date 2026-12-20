@@ -163,7 +163,13 @@ O usuário preenche o formulário da central com:
 | --- | --- |
 | `DeviceId` | Dispositivo de destino. |
 | `CommandType` | Tipo lógico do comando. |
-| `UserId` | Usuário relacionado, quando aplicável. |
+| `UserId` | Usuário relacionado, opcional. O campo vazio ou omitido é persistido como texto vazio. |
+
+O resumo da Central Push conta os registros exibidos, não todo o banco.
+“Na fila” corresponde a `queued`; “Entrega incerta” corresponde a
+`delivery_uncertain` e não comprova execução. Os estados históricos
+`pending` e `delivered` aparecem separadamente. “Atualizar” recarrega a
+tela sem alterar registros; a limpeza exige confirmação própria.
 | `Payload` | JSON que será entregue ao equipamento. |
 
 `PushCenterController.Queue` valida o `ModelState` e usa a referência aleatória

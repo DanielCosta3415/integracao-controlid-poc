@@ -65,7 +65,7 @@ public sealed class PushCommandWorkflowService
             CommandId = commandId ?? Guid.NewGuid(),
             CommandType = model.CommandType,
             DeviceId = model.DeviceId,
-            UserId = model.UserId,
+            UserId = model.UserId ?? string.Empty,
             Payload = model.Payload,
             RawJson = PushCommandStatuses.QueueOrigin,
             Status = PushCommandStatuses.Queued,
