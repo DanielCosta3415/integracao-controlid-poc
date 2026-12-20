@@ -261,6 +261,20 @@ Não há reinicialização do servidor web, queda de energia ou equipamento real
 
 ### Reinicialização do servidor web
 
+Para validar a fila pela camada HTTP sem navegador, execute após compilar:
+
+```powershell
+dotnet test tests/Integracao.ControlID.PoC.Tests --no-build --filter FullyQualifiedName~PushRestartTests
+```
+
+O [teste de reinício](../../tests/Integracao.ControlID.PoC.Tests/Frontend/PushRestartTests.cs)
+recria o servidor em memória com o mesmo SQLite e chaveiro temporários. Duas
+consultas aguardam uma à outra na entrada do servidor: só uma pode receber
+o comando. Após o reinício, outra origem não pode confirmá-lo. Os cenários
+cobrem `completed`, `failed` e a disputa entre ambos. Na disputa, uma resposta
+deve ser 200 e a outra 409; o resultado vencedor deve sobreviver a novo
+reinício. O teste não encerra o processo do sistema operacional.
+
 Com a solução e o simulador compilados em Debug e o Chromium do Playwright
 instalado, execute a [jornada Push](../../tests/Integracao.ControlID.PoC.E2E/CriticalJourneysTests.Push.cs):
 
