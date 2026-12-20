@@ -294,6 +294,9 @@ altera o fluxo de contribuição e requer confirmação humana específica.
 | Restauração bloqueada | Conferir `packages.lock.json` do projeto afetado. |
 | Compilação/teste | Executar localmente o mesmo comando da etapa. |
 | Verificação integrada | Abrir `artifacts/smoke/localhost-smoke-ci.md` e conferir primeiro a etapa `Bootstrap`. O teste conecta uma vez, faz login e exige confirmação de sessão válida pelo simulador. Um HTTP 200 isolado não basta. Reenviar o painel de conexão em cada tela invalida os tokens dos demais formulários e pode causar erros 400 em cascata. |
+| Arquivos e formulários | Em `Multipart`, os seis formulários devem rejeitar um arquivo sintético inválido, com mensagem específica no alerta e sem exibir o nome. Se os POSTs seguintes retornarem 400, confira se cada um declara seu próprio `Content-Type`. A rejeição não comprova a instalação de certificados, configuração de VPN ou processamento de mídia no equipamento. |
+| Catálogo e retornos | Em `OfficialApi`, compare a lista de rotas de recepção do teste com o contrato antes de alterar a direção de uma integração. Essas telas não devem oferecer invocação manual. Em `Callbacks`, confira separadamente a decisão de identificação (evento 14) e as confirmações sem corpo. |
+| Encerramento | Em `SessionEnd`, desconectar o equipamento deve preservar a conta local. Sair da conta deve exigir nova autenticação ao acessar a página protegida. O teste obtém um novo token entre as duas ações. |
 | Documentação | Executar `tools/validate-documentation.ps1` e corrigir a ocorrência indicada. |
 | Análise de segredos | Verificar o achado sem colar segredo em issue/PR. |
 | Cadeia de suprimentos | Conferir [docs/seguranca-privacidade/supply-chain-review.md](../seguranca-privacidade/supply-chain-review.md) e SBOM em `artifacts/sbom/`. |

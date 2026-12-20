@@ -301,18 +301,44 @@ function Get-SmokeFieldValue {
     }
 }
 
-function Get-FileForField {
-    param([pscustomobject]$Field)
+function Test-RejectedUpload {
+    param($Form, $Field)
 
-    switch -Regex ($Field.Name) {
-        'SipAudio|AccessAudio' { return Get-Item $sampleWavPath }
-        'BatchFiles|TestFile|Photo|Image|Logo' { return Get-Item $samplePngPath }
-        'Video' { return Get-Item $sampleMp4Path }
-        'Certificate|Pem|Vpn' { return Get-Item $samplePemPath }
-        'Biometr|Template|File' { return Get-Item $sampleBinPath }
+    $message = switch ($Field.Name) {
+        'CertificateFile' { 'Envie um certificado PEM' }
+        'VpnFile' { 'Envie um arquivo OpenVPN' }
+        'TestFile' { 'Envie apenas arquivos JPG ou PNG' }
+        'BatchFiles' { 'Envie apenas arquivos JPG ou PNG' }
+        'SipAudioFile' { 'Envie um arquivo WAV' }
+        'AccessAudioFile' { 'Envie um arquivo WAV' }
+        default { throw 'Campo de arquivo sem contrato de teste.' }
     }
-
-    return $null
+    $tokens = @($Form.Fields | Where-Object Name -eq '__RequestVerificationToken')
+    if ($tokens.Count -ne 1 -or -not $tokens[0].Value -or $Form.Action -notmatch '^/\w+/\w+$') {
+        throw 'Formulário de arquivo inválido.'
+    }
+    # Multipart ASCII também funciona no Windows PowerShell sem o parâmetro -Form.
+    $boundary = [Guid]::NewGuid().ToString('N')
+    $body = @(
+        "--$boundary"
+        'Content-Disposition: form-data; name="__RequestVerificationToken"'
+        ''
+        $tokens[0].Value
+        "--$boundary"
+        ('Content-Disposition: form-data; name="{0}"; filename="fixture.txt"' -f $Field.Name)
+        'Content-Type: text/plain'
+        ''
+        'synthetic-invalid'
+        "--$boundary--"
+        ''
+    ) -join "`r`n"
+    $response = Invoke-WebRequest -Uri "$AppUrl$($Form.Action)" -Method Post -WebSession $webSession -UseBasicParsing -Body ([Text.Encoding]::ASCII.GetBytes($body)) -ContentType "multipart/form-data; boundary=$boundary"
+    $alerts = [regex]::Matches($response.Content, '<div class="alert alert-danger"[^>]*>([^<]*)</div>')
+    $rejection = $alerts | Where-Object { [Net.WebUtility]::HtmlDecode($_.Groups[1].Value).Contains($message) }
+    if ($response.StatusCode -ne 200 -or -not $rejection -or
+        [Net.WebUtility]::HtmlDecode($response.Content).Contains('fixture.txt')) {
+        throw 'Rejeição de arquivo divergente do contrato.'
+    }
 }
 
 function Submit-FormsFromPage {
@@ -343,7 +369,12 @@ function Submit-FormsFromPage {
 
         $hasFile = $form.Fields | Where-Object { $_.Type -eq "file" } | Select-Object -First 1
         if ($hasFile) {
-            Add-Result $Phase $Path "SKIP" "Formulario binario requer teste multipart dedicado; o catalogo nao valida este formulario."
+            try {
+                Test-RejectedUpload $form $hasFile
+                Add-Result "Multipart" $form.Action "PASS" "Arquivo inválido rejeitado sem exibir o nome."
+            } catch {
+                Add-Result "Multipart" $form.Action "FAIL" $_.Exception.Message
+            }
             continue
         }
 
@@ -365,17 +396,16 @@ function Submit-FormsFromPage {
         }
 
         if ($targetUrl -like "$AppUrl/Session/Clear*") {
-            Add-Result $Phase $targetUrl "SKIP" "Sessao nao e limpa durante o smoke para preservar o contexto dos demais fluxos."
+            # Exercitado em Invoke-SessionEnd, depois das operações autenticadas.
             continue
         }
 
         if ($targetUrl -like "$AppUrl/Auth/LocalLogout*") {
-            Add-Result $Phase $targetUrl "SKIP" "Logout local nao e executado durante o smoke para preservar a autenticacao."
             continue
         }
 
         try {
-            $postResponse = Invoke-WebRequest -Uri $targetUrl -WebSession $webSession -Method Post -Body $payload -UseBasicParsing
+            $postResponse = Invoke-WebRequest -Uri $targetUrl -WebSession $webSession -Method Post -ContentType 'application/x-www-form-urlencoded' -Body $payload -UseBasicParsing
             if ($actionPath -eq "/Session/Validate" -and
                 -not (Test-SmokeSessionFeedback $postResponse.Content)) {
                 Add-Result $Phase $targetUrl "FAIL" "O simulador não confirmou a validade da sessão."
@@ -451,7 +481,7 @@ function Submit-PreferredPostForm {
     }
 
     $targetUrl = Resolve-ActionUrl -PageUrl $pageUrl -Action $form.Action
-    $postResponse = Invoke-WebRequest -Uri $targetUrl -WebSession $webSession -Method Post -Body $payload -UseBasicParsing
+    $postResponse = Invoke-WebRequest -Uri $targetUrl -WebSession $webSession -Method Post -ContentType 'application/x-www-form-urlencoded' -Body $payload -UseBasicParsing
     Add-Result $Phase $TargetLabel "PASS" "POST $($postResponse.StatusCode)"
     return $true
 }
@@ -512,14 +542,38 @@ function Invoke-OfficialCatalog {
         return
     }
 
+    # Contrato independente da classificação exibida na tela de detalhes.
+    $inbound = @(
+        'cb-card-create','cb-device-alive','cb-face-create','cb-monitor-card',
+        'cb-monitor-catra-event','cb-monitor-operation-mode','cb-monitor-password',
+        'cb-monitor-pin','cb-monitor-template','cb-monitor-usb-drive','cb-new-biometric-image',
+        'cb-new-biometric-template','cb-new-card','cb-new-qrcode','cb-new-uhf-tag',
+        'cb-new-user-id-password','cb-new-user-identified','cb-password-create',
+        'cb-pin-create','cb-template-create','cb-user-image','push-poll','push-result'
+    )
+    foreach ($id in $inbound) {
+        if ($endpointIds -cnotcontains $id) {
+            Add-Result "OfficialApi" $id "FAIL" "Rota de recepção ausente no catálogo."
+        }
+    }
     foreach ($endpointId in $endpointIds) {
         $invokeUrl = [Uri]::new([Uri]$catalogUrl, "/OfficialApi/Invoke?id=$endpointId").AbsoluteUri
         $invokePage = Invoke-WebRequest -Uri $invokeUrl -WebSession $webSession -Method Get -UseBasicParsing
         $forms = Get-HtmlForms $invokePage.Content
         $form = Select-PreferredForm -Forms $forms -FieldName "EndpointId" -ActionPattern "/OfficialApi/Invoke"
 
-        if (-not $form -or -not ($form.Fields | Where-Object Name -eq "EndpointId")) {
-            Add-Result "OfficialApi" $invokeUrl "SKIP" "Callback local sem formulario de invocacao manual."
+        $endpointFields = @($forms | ForEach-Object { $_.Fields } | Where-Object Name -eq "EndpointId")
+        if ($inbound -ccontains $endpointId) {
+            if ($invokePage.Content -notmatch '>Servidor recebe callback<' -or $endpointFields.Count -or $forms.Action -match '/OfficialApi/Invoke') {
+                Add-Result "OfficialApi" $invokeUrl "FAIL" "Direção incorreta ou callback com formulário de invocação manual."
+            } else {
+                Add-Result "OfficialApi" $invokeUrl "PASS" "Callback somente para recepção, sem invocação manual."
+            }
+            continue
+        }
+        if ($invokePage.Content -match '>Servidor recebe callback<' -or $endpointFields.Count -ne 1 -or $endpointFields[0].Value -cne $endpointId -or
+            $form.Method -ne "POST" -or $form.Action -notlike "/OfficialApi/Invoke*") {
+            Add-Result "OfficialApi" $invokeUrl "FAIL" "Formulário de invocação ausente ou divergente do catálogo."
             continue
         }
 
@@ -579,7 +633,7 @@ function Invoke-OfficialCatalog {
         }
 
         try {
-            $postResponse = Invoke-WebRequest -Uri $targetUrl -WebSession $webSession -Method Post -Body $payload -UseBasicParsing
+            $postResponse = Invoke-WebRequest -Uri $targetUrl -WebSession $webSession -Method Post -ContentType 'application/x-www-form-urlencoded' -Body $payload -UseBasicParsing
             if ($postResponse.Content -notmatch 'data-invocation-success="true"') {
                 Add-Result "OfficialApi" $endpointId "FAIL" "A página não confirmou sucesso da invocação."
             }
@@ -612,7 +666,7 @@ function Invoke-EdgeCases {
         $emptyPayload["Port"] = ""
 
         try {
-            $response = Invoke-WebRequest -Uri ([Uri]::new([Uri]$homeUrl, "/Home/ConnectToDevice").AbsoluteUri) -WebSession $webSession -Method Post -Body $emptyPayload -UseBasicParsing
+            $response = Invoke-WebRequest -Uri ([Uri]::new([Uri]$homeUrl, "/Home/ConnectToDevice").AbsoluteUri) -WebSession $webSession -Method Post -ContentType 'application/x-www-form-urlencoded' -Body $emptyPayload -UseBasicParsing
             $status = if ($response.Content -match 'Revise protocolo, host e porta' -or $response.Content -match 'Informe um host') { "PASS" } else { "FAIL" }
             Add-Result "EdgeCases" "Home/ConnectToDevice vazio" $status "Input vazio tratado sem quebra."
         }
@@ -629,7 +683,7 @@ function Invoke-EdgeCases {
         $networkPayload["Port"] = "1"
 
         try {
-            $response = Invoke-WebRequest -Uri ([Uri]::new([Uri]$homeUrl, "/Home/TestDeviceConnectivity").AbsoluteUri) -WebSession $webSession -Method Post -Body $networkPayload -UseBasicParsing
+            $response = Invoke-WebRequest -Uri ([Uri]::new([Uri]$homeUrl, "/Home/TestDeviceConnectivity").AbsoluteUri) -WebSession $webSession -Method Post -ContentType 'application/x-www-form-urlencoded' -Body $networkPayload -UseBasicParsing
             Add-Result "EdgeCases" "Home/TestDeviceConnectivity falha de rede" "PASS" "Falha de rede tratada sem 500."
         }
         catch {
@@ -653,7 +707,7 @@ function Invoke-EdgeCases {
         $targetUrl = Resolve-ActionUrl -PageUrl $invokeUrl -Action $invokeForm.Action
 
         try {
-            $response = Invoke-WebRequest -Uri $targetUrl -WebSession $webSession -Method Post -Body $payload -UseBasicParsing
+            $response = Invoke-WebRequest -Uri $targetUrl -WebSession $webSession -Method Post -ContentType 'application/x-www-form-urlencoded' -Body $payload -UseBasicParsing
             $status = if ($response.Content -match 'Revise os dados informados' -or
                 $response.Content -match 'Endereço do equipamento' -or
                 $response.Content -match 'Informe o IP' -or
@@ -662,6 +716,37 @@ function Invoke-EdgeCases {
         }
         catch {
             Add-Result "EdgeCases" "OfficialApi/Invoke sem endereco" "FAIL" $_.Exception.Message
+        }
+    }
+}
+
+function Invoke-SessionEnd {
+    foreach ($action in @('/Session/Clear', '/Auth/LocalLogout')) {
+        try {
+            # Obter outro token após Clear: a geração anterior já não é válida.
+            $page = Invoke-WebRequest "$AppUrl/Session/Status" -WebSession $webSession -UseBasicParsing
+            $forms = @(Get-HtmlForms $page.Content | Where-Object { $_.Action -eq $action -and $_.Method -eq 'POST' })
+            if ($forms.Count -ne 1) { throw "Formulário ausente ou duplicado." }
+            $tokens = @($forms[0].Fields | Where-Object Name -eq '__RequestVerificationToken')
+            if ($tokens.Count -ne 1 -or -not $tokens[0].Value) { throw "Token de formulário ausente ou duplicado." }
+            $body = @{ __RequestVerificationToken = $tokens[0].Value }
+            $response = Invoke-WebRequest "$AppUrl$action" -Method Post -ContentType 'application/x-www-form-urlencoded' -Body $body -WebSession $webSession -UseBasicParsing
+            $html = [Net.WebUtility]::HtmlDecode($response.Content)
+            if ($action -eq '/Session/Clear') {
+                if ($html -notmatch 'Sessão ausente' -or $html -notmatch 'action="/Auth/LocalLogout"' -or
+                    $html -notmatch 'Conexão com o equipamento removida da PoC') {
+                    throw "A limpeza não confirmou a separação das sessões."
+                }
+            } else {
+                $protected = Invoke-WebRequest "$AppUrl/Session/Status" -WebSession $webSession -UseBasicParsing
+                if ($protected.Content -notmatch 'action="/Auth/LocalLogin[?"]' -or
+                    $protected.Content -match 'action="/Auth/LocalLogout"') {
+                    throw "A página protegida não exigiu novo login."
+                }
+            }
+            Add-Result "SessionEnd" $action "PASS" "Estado de autenticação confirmado."
+        } catch {
+            Add-Result "SessionEnd" $action "FAIL" $_.Exception.Message
         }
     }
 }
@@ -698,19 +783,21 @@ function Invoke-CallbackRoutes {
     foreach ($callback in $callbackPayloads) {
         $uri = [Uri]::new([Uri]$AppUrl, $callback.Path).AbsoluteUri
         try {
-            if ($callback.Method -eq "GET") {
-                Invoke-RestMethod -Uri $uri -WebSession $deviceSession -Method Get | Out-Null
-                Add-Result "Callbacks" $callback.Path "PASS" "GET 200"
+            $body = $callback.Body
+            if ($callback.ContentType -eq "application/json") {
+                $body = $body | ConvertTo-Json -Depth 5
             }
-            else {
-                $body = $callback.Body
-                if ($callback.ContentType -eq "application/json" -and $body -isnot [string]) {
-                    $body = $body | ConvertTo-Json -Depth 5
+            $response = Invoke-WebRequest -Uri $uri -WebSession $deviceSession -Method $callback.Method -Body $body -ContentType $callback.ContentType -MaximumRedirection 0 -UseBasicParsing
+            if ($response.StatusCode -ne 200) { throw "Código HTTP inesperado: $($response.StatusCode)." }
+            if ($callback.Path -like '/new_*' -and $callback.Path -ne '/new_rex_log.fcgi') {
+                if ($response.Headers['Content-Type'] -notlike 'application/json*' -or
+                    $response.Content -cnotmatch '^\s*\{\s*"result"\s*:\s*\{\s*"event"\s*:\s*14\s*\}\s*\}\s*$') {
+                    throw "Decisão de identificação divergente."
                 }
-
-                Invoke-RestMethod -Uri $uri -WebSession $deviceSession -Method Post -Body $body -ContentType $callback.ContentType | Out-Null
-                Add-Result "Callbacks" $callback.Path "PASS" "POST 200"
+            } elseif ($response.RawContentLength -ne 0) {
+                throw "Confirmação de recebimento com corpo inesperado."
             }
+            Add-Result "Callbacks" $callback.Path "PASS" "POST 200 com resposta verificada."
         }
         catch {
             Add-Result "Callbacks" $callback.Path "FAIL" $_.Exception.Message
@@ -730,7 +817,7 @@ function Invoke-CorrelatedPush {
         $payload["QueueCommand.CommandType"] = "custom"
         $payload["QueueCommand.UserId"] = "1"
         $payload["QueueCommand.Payload"] = (@{ smoke = $marker } | ConvertTo-Json -Compress)
-        Invoke-WebRequest -Uri "$AppUrl/PushCenter/Queue" -Method Post -WebSession $webSession -Body $payload -UseBasicParsing | Out-Null
+        Invoke-WebRequest -Uri "$AppUrl/PushCenter/Queue" -Method Post -ContentType 'application/x-www-form-urlencoded' -WebSession $webSession -Body $payload -UseBasicParsing | Out-Null
         $poll = Invoke-WebRequest -Uri "$AppUrl/push?device_id=smoke-correlated" -UseBasicParsing
         $commandId = [Guid]::Empty
         if (-not [Guid]::TryParse([string]$poll.Headers["X-ControlID-Command-Id"], [ref]$commandId) -or
@@ -889,10 +976,18 @@ try {
         Submit-FormsFromPage -Path $page -Phase "Forms"
     }
 
+    foreach ($upload in @('/System/UploadSslCertificate','/System/UploadVpnFile',
+        '/AdvancedOfficial/TestImage','/AdvancedOfficial/SetImageList',
+        '/ProductSpecific/UploadSipAudio','/ProductSpecific/UploadAccessAudio')) {
+        if (@($results | Where-Object { $_.Phase -eq 'Multipart' -and $_.Target -eq $upload }).Count -ne 1) {
+            Add-Result 'Multipart' $upload 'FAIL' 'Formulário obrigatório ausente ou duplicado.'
+        }
+    }
     Invoke-OfficialCatalog
     Invoke-CorrelatedPush
     Invoke-CallbackRoutes
     Invoke-EdgeCases
+    Invoke-SessionEnd
 
     $summary = Write-Report
     Write-Host "Smoke concluido. PASS=$($summary.Passed) FAIL=$($summary.Failed) SKIP=$($summary.Skipped)"
