@@ -151,6 +151,7 @@ adicionais:
 ```powershell
 $coleta = Read-Host "Diretório de anexos indicado pelo dotnet test"
 python -X utf8 -B tests/scripts/full_coverage.py "$coleta"
+python -X utf8 -B tests/scripts/full_coverage.py "$coleta" --require-complete
 python -X utf8 -B tests/scripts/test_full_coverage.py
 ```
 
@@ -159,7 +160,12 @@ os quatro totais de linhas e ramificações com o cabeçalho do XML. Somar apena
 as condições por linha do XML pode omitir saltos. A conferência separa C# da
 aplicação, Razor, simulador e proxy, mantendo todos no total. Reprova módulos
 ausentes, domínios sem medição e totais divergentes. Totais iguais não provam
-que os arquivos vieram da mesma execução. O segundo comando testa o diagnóstico.
+que os arquivos vieram da mesma execução. O segundo comando é opcional:
+`--require-complete` exige igualdade entre as contagens cobertas e os totais
+de linhas e ramificações, sem arredondamento. O código de saída é 0 para
+cobertura integral, 1 para cobertura incompleta e 2 para erro de validação
+dos relatórios. Isso não altera a política da CI. O terceiro comando testa
+o diagnóstico.
 
 Uma conferência bem-sucedida não implica cobertura integral. Em Razor, o
 compilador inclui verificações de alteração de conteúdo e de valores de rota

@@ -13,6 +13,85 @@ namespace Integracao.ControlID.PoC.Tests.Tools;
 
 public sealed class StubPipelineTests
 {
+    private sealed class PausedEmptyBody : MemoryStream
+    {
+        public TaskCompletionSource Reading { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Reading.TrySetResult();
+            await Resume.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+            return 0;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task In_flight_logout_cannot_close_a_replacement_session(bool reset)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var ct = timeout.Token;
+        using var factory = new WebApplicationFactory<Runtime>();
+        using var app = factory.WithWebHostBuilder(builder => builder
+            .UseSetting("Stub:StrictContract", "true").UseSetting("Stub:SessionLifetimeSeconds", "0"));
+        using var client = app.CreateClient();
+        async Task<string> Login()
+        {
+            using var response = await client.PostAsJsonAsync("/login.fcgi",
+                new { login = "fixture", password = Guid.NewGuid().ToString("N") }, ct);
+            return (await ReadAsync(response)).GetProperty("session").GetString()!;
+        }
+
+        var original = await Login();
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var body = new PausedEmptyBody();
+        // Pause after BeginRequest captured the device, before routing the logout.
+        var logout = app.Server.SendAsync(context =>
+        {
+            context.Request.Method = "POST";
+            context.Request.Path = "/logout.fcgi";
+            context.Request.QueryString = Microsoft.AspNetCore.Http.QueryString.Create("session", original);
+            context.Request.ContentLength = null;
+            context.Request.Body = body;
+        }, ct);
+        string replacement;
+        try
+        {
+            await body.Reading.Task.WaitAsync(ct);
+            using var observed = await client.GetAsync("/__stub/status", ct);
+            var pending = await ReadAsync(observed);
+            Assert.True(pending.GetProperty("probe_session_active").GetBoolean());
+            Assert.Equal(0, pending.GetProperty("requests").GetProperty("/logout.fcgi").GetProperty("count").GetInt32());
+            if (reset)
+            {
+                using var response = await client.PostAsJsonAsync("/__stub/reset", new { datasetSize = 1 }, ct);
+                Assert.False((await ReadAsync(response)).GetProperty("probe_session_active").GetBoolean());
+            }
+            replacement = await Login();
+        }
+        finally
+        {
+            body.Resume.TrySetResult();
+        }
+        var completed = await logout;
+        using var responseBody = completed.Response.Body;
+        Assert.Equal(200, completed.Response.StatusCode);
+        using var status = await client.GetAsync("/__stub/status", ct);
+        var snapshot = await ReadAsync(status);
+        Assert.True(snapshot.GetProperty("probe_session_active").GetBoolean());
+        Assert.Equal(0, snapshot.GetProperty("probe_query_mismatches").GetInt32());
+        var requests = snapshot.GetProperty("requests");
+        Assert.Equal(reset ? 1 : 2, requests.GetProperty("/login.fcgi").GetProperty("count").GetInt32());
+        Assert.Equal(!reset, requests.TryGetProperty("/logout.fcgi", out _));
+        foreach (var (session, valid) in new[] { (original, false), (replacement, true) })
+        {
+            using var response = await client.PostAsync("/session_is_valid.fcgi?session=" + Uri.EscapeDataString(session), null, ct);
+            Assert.Equal(valid, (await ReadAsync(response)).GetProperty("session_is_valid").GetBoolean());
+        }
+    }
+
     private sealed class SessionClock : TimeProvider
     {
         private long _ticks;

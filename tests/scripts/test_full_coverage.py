@@ -56,6 +56,25 @@ class FullCoverageTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "inválida"):
                 summarize(self.data, self.totals)
 
+    def test_strict_cli_rejects_each_kind_of_miss_and_accepts_complete_reports(self):
+        with tempfile.TemporaryDirectory() as directory, patch("sys.argv", ["full_coverage.py", directory, "--require-complete"]):
+            root = Path(directory)
+            method = self.data[APP]["Sample.cshtml"]["Class"]["Method"]
+            for line, branch in [(1, 0), (0, 1), (1, 1)]:
+                with self.subTest(line=line, branch=branch), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    method["Lines"]["1"] = line
+                    method["Branches"][1]["Hits"] = branch
+                    self.totals["lines-covered"] = str(3 + line)
+                    self.totals["branches-covered"] = str(7 + branch)
+                    (root / "coverage.json").write_text(json.dumps(self.data), encoding="utf-8")
+                    ET.ElementTree(ET.Element("coverage", self.totals)).write(root / "coverage.cobertura.xml")
+                    if line and branch:
+                        main()
+                    else:
+                        with self.assertRaises(SystemExit) as error:
+                            main()
+                        self.assertEqual(1, error.exception.code)
+
     def test_cli_requires_both_reports_and_prints_pending_counts(self):
         with tempfile.TemporaryDirectory() as directory, patch("sys.argv", ["full_coverage.py", directory]):
             root = Path(directory)

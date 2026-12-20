@@ -54,6 +54,8 @@ def summarize(data, totals):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="Diretório de uma única coleta do Coverlet")
+    parser.add_argument("--require-complete", action="store_true",
+                        help="Exigir todas as linhas e ramificações instrumentadas, sem arredondamento")
     args = parser.parse_args()
     try:
         with (args.directory / "coverage.json").open(encoding="utf-8-sig") as source:
@@ -66,6 +68,10 @@ def main():
         print(f"{name}: {row['lines-covered']}/{row['lines-valid']} linhas; "
               f"{row['branches-covered']}/{row['branches-valid']} ramificações; "
               f"{row['branches-valid'] - row['branches-covered']} ramificações pendentes")
+    total = rows["Total .NET"]
+    if args.require_complete and any(total[f"{metric}-covered"] != total[f"{metric}-valid"]
+                                     for metric in ("lines", "branches")):
+        parser.exit(1, "Cobertura incompleta: há linhas ou ramificações sem execução.\n")
 
 
 if __name__ == "__main__":
