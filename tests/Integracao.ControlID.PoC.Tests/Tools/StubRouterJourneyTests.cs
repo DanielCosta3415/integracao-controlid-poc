@@ -15,6 +15,46 @@ public sealed class StubRouterJourneyTests
     private readonly StubRuntimeState _runtime = new();
 
     [Fact]
+    public void Strict_session_rotation_rejects_stale_and_ambiguous_queries_without_ending_the_current_session()
+    {
+        var runtime = new StubRuntimeState(true);
+        JsonNode Post(string path, QueryString query = default)
+        {
+            var request = new DefaultHttpContext().Request;
+            request.Method = HttpMethods.Post;
+            request.QueryString = query;
+            var result = StubEndpointRouter.Route(request, path, null, runtime.BeginRequest(path, request.Query));
+            return JsonSerializer.SerializeToNode(Assert.IsAssignableFrom<IValueHttpResult>(result).Value)!;
+        }
+
+        bool Valid(QueryString query) => Post("/session_is_valid.fcgi", query)["session_is_valid"]!.GetValue<bool>();
+        string Login() => Post("/login.fcgi")["session"]!.GetValue<string>();
+
+        Assert.False(Valid(QueryString.Create("session", runtime.Device.Session)));
+        var first = Login();
+        var previous = QueryString.Create("session", first);
+        Assert.True(Valid(previous));
+        var second = Login();
+        Assert.False(first == second);
+        var current = QueryString.Create("session", second);
+        foreach (var invalid in new[]
+        {
+            previous, QueryString.Empty, QueryString.Create("SESSION", second),
+            current.Add(current), current.Add("other", "fixture")
+        })
+        {
+            Assert.False(Valid(invalid));
+            Post("/logout.fcgi", invalid);
+            Assert.True(Valid(current));
+        }
+
+        Post("/logout.fcgi", current);
+        Assert.False(Valid(current));
+        Assert.False(runtime.Device.ProbeSessionActive);
+        Assert.True(Json("/session_is_valid.fcgi")["session_is_valid"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void Group_mutations_are_visible_to_filtered_reads()
     {
         const string query = """{"object":"groups","where":{"groups":{"id":42}}}""";

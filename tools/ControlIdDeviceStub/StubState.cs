@@ -4,9 +4,32 @@ using System.Text.Json.Nodes;
 
 sealed partial class StubState
 {
-    public string Session { get; } = "stub-session";
-    // Diagnostic for one synthetic session, not an authorization mechanism.
-    public volatile bool ProbeSessionActive;
+    private volatile string _session = "stub-session";
+    private volatile bool _probeSessionActive;
+    public string Session => _session;
+    public bool ProbeSessionActive => _probeSessionActive;
+
+    private static string NewFixtureSession() => $"fixture+/{Guid.NewGuid():N}&check=%23#=";
+
+    public bool MatchesSession(IQueryCollection query) =>
+        query.Count == 1 && query.Keys.Single() == "session" &&
+        query["session"].Count == 1 && query["session"][0] == Session;
+
+    // Session transitions run under the device lock in the endpoint dispatcher.
+    public void StartSession()
+    {
+        if (_strictContract)
+            _session = NewFixtureSession();
+        _probeSessionActive = true;
+    }
+
+    public void EndSession(IQueryCollection query)
+    {
+        if (_strictContract ? MatchesSession(query) : query["session"].Count == 1 && query["session"][0] == Session)
+            _probeSessionActive = false;
+    }
+
+    private readonly bool _strictContract;
     public long Timestamp { get; } = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     public byte[] PngBytes { get; } = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aR8kAAAAASUVORK5CYII=");
     public byte[] WavBytes { get; } = Encoding.ASCII.GetBytes("RIFFSTUBWAVEfmt data");
@@ -24,8 +47,9 @@ sealed partial class StubState
     public StubState(bool strictContract = false)
     {
         // Reserved characters exercise URL encoding; reset must invalidate the previous fixture.
+        _strictContract = strictContract;
         if (strictContract)
-            Session = $"fixture+/{Guid.NewGuid():N}&check=%23#=";
+            _session = NewFixtureSession();
         _objects = new Dictionary<string, JsonArray>(StringComparer.OrdinalIgnoreCase)
         {
             ["users"] =

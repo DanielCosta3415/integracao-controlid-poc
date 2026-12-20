@@ -99,9 +99,16 @@ Para reproduzir, selecione o cenário e especifique `/login.fcgi` ou
 `/logout.fcgi`. Sem filtro, a primeira queda no login impede a sonda de
 chegar ao logout. O indicador acompanha o login simulado e o logout com
 o identificador correspondente. O comando `POST /__stub/reset` inicia uma
-nova simulação sem sessão ativa. O indicador não controla a autorização,
-não simula expiração nem altera a resposta padrão de `session_is_valid.fcgi`.
-Não use esse estado como evidência de uma sessão real.
+nova simulação sem sessão ativa.
+
+No modo estrito, cada login processado substitui a única sessão sintética.
+Sem uma falha injetada, `session_is_valid.fcgi` só retorna `true` para a
+sessão ativa, com um único parâmetro `session` e sem parâmetros adicionais.
+Um logout com identificador antigo não encerra a sessão atual. No modo
+permissivo, a resposta padrão de validade continua positiva. Nenhum dos
+modos implementa autorização geral das rotas ou expiração por tempo.
+Essa convenção de teste não determina quantas sessões um equipamento
+real aceita nem como o firmware as encerra.
 
 No modo estrito, `probe_query_mismatches` conta requisições que divergem
 da consulta esperada pela sonda de bancada. O contador é atualizado na

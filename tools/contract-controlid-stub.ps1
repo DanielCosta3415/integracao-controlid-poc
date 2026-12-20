@@ -172,11 +172,25 @@ try {
     if ($StrictContract) {
         $initial = Invoke-Fixture "/__stub/status" -Method GET
         if ($initial.probe_query_mismatches -ne 0) { throw "Unexpected session query in initial sequence." }
-        Invoke-Fixture "/__stub/reset" -Body @{} | Out-Null
+        function Assert-SessionValidity([string]$Query, [bool]$Expected) {
+            $valid = (Invoke-Fixture "/session_is_valid.fcgi$Query").session_is_valid
+            if ($valid -isnot [bool] -or $valid -ne $Expected) { throw "Unexpected synthetic session validity." }
+        }
+        Assert-SessionValidity $sessionQuery $false
+        $next = (Invoke-Fixture "/login.fcgi" -Body @{ login = "stub-admin"; password = [Guid]::NewGuid().ToString("N") }).session
+        if (!$next -or $next -ceq $session) { throw "Missing session rotation after logout." }
+        $nextQuery = "?session=$([Uri]::EscapeDataString($next))"
+        Assert-SessionValidity $nextQuery $true
         Invoke-Fixture "/logout.fcgi$sessionQuery" | Out-Null
-        Invoke-Fixture "/session_is_valid.fcgi" | Out-Null
+        Assert-SessionValidity $sessionQuery $false
+        Assert-SessionValidity $nextQuery $true
+        $checks.Add("Sessao estrita: logout invalida a sessao e um logout antigo nao encerra a nova.")
+        Invoke-Fixture "/__stub/reset" -Body @{} | Out-Null
+        Invoke-Fixture "/logout.fcgi$nextQuery" | Out-Null
+        Assert-SessionValidity "" $false
         $negative = Invoke-Fixture "/__stub/status" -Method GET
         if ($negative.probe_query_mismatches -ne 2) { throw "Missing or stale session was not detected." }
+        Assert-SessionValidity $nextQuery $false
         $checks.Add("Consultas da sonda: sessao ausente e sessao anterior ao reset detectadas.")
         $probe = Join-Path $PSScriptRoot "contract-controlid-device.ps1"
         $syntheticPassword = [Guid]::NewGuid().ToString("N")

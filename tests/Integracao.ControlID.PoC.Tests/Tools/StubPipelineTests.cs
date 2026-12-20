@@ -48,18 +48,28 @@ public sealed class StubPipelineTests
         using var limited = await client.PostAsJsonAsync(path, query, ct);
         Assert.Equal("simulated_rate_limit", (await ReadAsync(limited, HttpStatusCode.TooManyRequests)).GetProperty("error").GetString());
         Assert.Equal(TimeSpan.FromSeconds(2), limited.Headers.RetryAfter?.Delta);
-        using var unaffected = await client.PostAsync("/session_is_valid.fcgi", null, ct);
+        using var missing = await client.PostAsync("/session_is_valid.fcgi", null, ct);
+        Assert.Equal(!strict, (await ReadAsync(missing)).GetProperty("session_is_valid").GetBoolean());
+        using var login = await client.PostAsJsonAsync("/login.fcgi", new { login = "fixture", password = Guid.NewGuid().ToString("N") }, ct);
+        var session = (await ReadAsync(login)).GetProperty("session").GetString();
+        var validity = "/session_is_valid.fcgi?session=" + Uri.EscapeDataString(Assert.IsType<string>(session));
+        using var unaffected = await client.PostAsync(validity, null, ct);
         Assert.True((await ReadAsync(unaffected)).GetProperty("session_is_valid").GetBoolean());
         using var status = await client.GetAsync("/__stub/status", ct);
         var counts = (await ReadAsync(status)).GetProperty("requests");
         Assert.Equal(1, counts.GetProperty(path).GetProperty("count").GetInt32());
-        Assert.Equal(2, counts.EnumerateObject().Count());
+        Assert.Equal(1, counts.GetProperty("/login.fcgi").GetProperty("count").GetInt32());
+        Assert.Equal(2, counts.GetProperty("/session_is_valid.fcgi").GetProperty("count").GetInt32());
+        Assert.Equal(3, counts.EnumerateObject().Count());
 
         using var reset = await client.PostAsJsonAsync("/__stub/reset", new { datasetSize = 100, profile = "idface" }, ct);
         var fresh = await ReadAsync(reset);
         Assert.Empty(fresh.GetProperty("requests").EnumerateObject());
         Assert.Equal("normal", fresh.GetProperty("scenario").GetProperty("name").GetString());
         Assert.Equal(100, fresh.GetProperty("dataset_size").GetInt32());
+        Assert.False(fresh.GetProperty("probe_session_active").GetBoolean());
+        using var stale = await client.PostAsync(validity, null, ct);
+        Assert.Equal(!strict, (await ReadAsync(stale)).GetProperty("session_is_valid").GetBoolean());
         using var loaded = await client.PostAsJsonAsync(path, query, ct);
         Assert.Equal(2, (await ReadAsync(loaded)).GetProperty("users").GetArrayLength());
     }

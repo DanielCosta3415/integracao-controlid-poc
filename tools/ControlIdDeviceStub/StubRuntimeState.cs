@@ -70,9 +70,7 @@ internal sealed class StubRuntimeState(bool strictContract = false)
     private bool MatchesProbeQuery(string path, IQueryCollection query) => path switch
     {
         "/login.fcgi" or "/system_information.fcgi" => query.Count == 0,
-        "/session_is_valid.fcgi" or "/logout.fcgi" =>
-            query.Count == 1 && query.Keys.Single() == "session" &&
-            query["session"].Count == 1 && query["session"][0] == _device.Session,
+        "/session_is_valid.fcgi" or "/logout.fcgi" => _device.MatchesSession(query),
         _ => true
     };
 
