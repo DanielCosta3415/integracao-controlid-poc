@@ -15,7 +15,11 @@ TESTS = Path("tests/Integracao.ControlID.PoC.Tests")
 PROJECT = TESTS / "Integracao.ControlID.PoC.Tests.csproj"
 LIFETIME = "Session_lifetime_is_absolute_and_preserved_across_reset"
 ROTATION = "Strict_session_rotation_rejects_stale_and_ambiguous_queries_without_ending_the_current_session"
+MODEL = "Strict_session_matches_model_after_every_four_step_trace_prefix"
 MUTATIONS = [
+    ("novo login herda prazo anterior", "StubState", "Session, _clock.GetTimestamp()",
+     "Session, _session.Started ?? _clock.GetTimestamp()", MODEL),
+    ("logout não encerra sessão", "StubState", "Started = null", "Started = _session.Started", MODEL),
     ("limite inclusivo", "StubState", "< _sessionLifetime", "<= _sessionLifetime", LIFETIME),
     ("prazo fixo", "StubState", "TimeSpan.FromSeconds(sessionLifetimeSeconds)",
      "TimeSpan.FromSeconds(sessionLifetimeSeconds == 0 ? 0 : 10)", LIFETIME),
@@ -67,9 +71,22 @@ def run(work, index):
     report = f"run-{index}.trx"
     code = dotnet(work, "test", PROJECT, "--no-build", "--results-directory", work,
                   "--logger", f"trx;LogFileName={report}")
-    rows = ET.parse(work / report).findall(".//{*}UnitTestResult")
+    return validate_report(ET.parse(work / report).getroot(), code)
+
+
+def validate_report(root, code):
+    rows = root.findall("./{*}Results/{*}UnitTestResult")
     names = sorted(row.attrib["testName"] for row in rows)
     failures = [row for row in rows if row.get("outcome") == "Failed"]
+    summary = root.find("./{*}ResultSummary")
+    counters = root.find("./{*}ResultSummary/{*}Counters")
+    expected = {"total": len(names), "executed": len(names),
+                "passed": len(names) - len(failures), "failed": len(failures)}
+    if (summary is None or summary.get("outcome") != ("Failed" if failures else "Completed")
+            or counters is None or any(counters.get(k) != str(v) for k, v in expected.items())
+            or any(info.get("outcome") in ("Error", "Aborted", "Failed")
+                   for info in summary.findall(".//{*}RunInfo"))):
+        raise RuntimeError("Resumo TRX inconsistente ou execução interrompida.")
     if not names or code != int(bool(failures)) or any(row.get("outcome") not in ("Passed", "Failed") for row in rows):
         raise RuntimeError("Execução incompleta ou inválida.")
     return names, failures

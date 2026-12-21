@@ -129,6 +129,76 @@ public sealed class StubPipelineTests
     }
 
     [Fact]
+    public void Strict_session_matches_model_after_every_four_step_trace_prefix()
+    {
+        const string actions = "LORTS"; // Login, logout, reset, tick, stale logout.
+        var traces = from a in actions
+                     from b in actions
+                     from c in actions
+                     from d in actions
+                     select new[] { a, b, c, d };
+        foreach (var steps in traces)
+        {
+            var clock = new SessionClock();
+            var runtime = new Runtime(true, 2, clock);
+            var issued = new List<string>();
+            int? active = null;
+            var remaining = 0;
+            var trace = "";
+
+            JsonElement Post(string path, string? token = null)
+            {
+                var request = new Microsoft.AspNetCore.Http.DefaultHttpContext().Request;
+                request.Method = "POST";
+                if (token != null)
+                    request.QueryString = Microsoft.AspNetCore.Http.QueryString.Create("session", token);
+                var result = ControlIdDeviceStub::StubEndpointRouter.Route(request, path, null,
+                    runtime.BeginRequest(path, request.Query));
+                return JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(result).Value);
+            }
+
+            foreach (var action in steps)
+            {
+                trace += action;
+                switch (action)
+                {
+                    case 'L':
+                        var token = Post("/login.fcgi").GetProperty("session").GetString();
+                        Assert.False(string.IsNullOrEmpty(token), trace);
+                        Assert.DoesNotContain(token, issued);
+                        active = issued.Count;
+                        issued.Add(token);
+                        remaining = 2;
+                        break;
+                    case 'O':
+                        Post("/logout.fcgi", issued.LastOrDefault() ?? "unknown");
+                        active = null;
+                        break;
+                    case 'R':
+                        runtime.Reset(1, null);
+                        active = null;
+                        break;
+                    case 'T':
+                        clock.Advance(TimeSpan.FromSeconds(1));
+                        if (--remaining == 0)
+                            active = null;
+                        break;
+                    case 'S':
+                        Post("/logout.fcgi", issued.Count >= 2 ? issued[^2] : "unknown");
+                        break;
+                }
+
+                Assert.True(runtime.Device.ProbeSessionActive == active.HasValue, trace);
+                for (var i = 0; i < issued.Count; i++)
+                {
+                    var valid = Post("/session_is_valid.fcgi", issued[i]).GetProperty("session_is_valid").GetBoolean();
+                    Assert.True(valid == (i == active), $"Trace: {trace}, session index: {i}");
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void Negative_session_lifetime_is_not_silently_disabled()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new Runtime(true, -1));

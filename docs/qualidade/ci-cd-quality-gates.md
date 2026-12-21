@@ -162,6 +162,13 @@ Uma mutação precisa compilar, executar o mesmo conjunto de testes e provocar
 falha de asserção no método previsto. Se o alvo mudar, revise o trecho e o
 comportamento esperado antes de atualizar o teste.
 
+O teste de modelo percorre as 625 sequências de quatro ações (login, logout,
+reinicialização, avanço de um segundo e logout com sessão anterior ou desconhecida).
+Após cada ação, compara o estado e a validade das sessões emitidas com um
+modelo de prazo absoluto de dois segundos em modo estrito. O teste usa o
+roteador em memória, sem transporte HTTP. Para testar apenas a leitura dos
+resultados TRX, execute `python -X utf8 -B tests/scripts/test_stub_trx.py`.
+
 Essa amostra não mede todos os defeitos possíveis, não integra a CI nem
 substitui o ensaio de sessão por modelo e versão de firmware.
 
